@@ -1,0 +1,320 @@
+import type {
+  BoostOrderRecord,
+  FillRecord,
+  LeaderboardRow,
+  MarketWindow,
+  OrderRecord,
+  OrderbookSnapshot,
+  Outcome,
+  PositionRecord,
+  PublicTradeRecord,
+  SeriesConfig,
+  SocialTakeRecord,
+} from "@d5markets/shared";
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+export const WS_BASE =
+  process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:4000/trade-api/ws/v1";
+
+export interface UserSummary {
+  user_id: string;
+  username: string;
+  stellar_address: string;
+  avatar_seed: string;
+  cash: string;
+  buying_power: string;
+  trade_credit: string;
+  elo: number;
+  elo_tier: string;
+  wins: number;
+  losses: number;
+  volume: string;
+  realized_pnl: string;
+  reward_points: number;
+}
+
+export interface ApiKeyInfo {
+  keyId: string;
+  prefix: string;
+  name: string;
+  permissions: string[];
+  mode: string;
+  maxOrderDollars: number;
+  createdTsMs: number;
+}
+
+async function apiFetch<T>(
+  path: string,
+  opts: RequestInit = {},
+  token?: string | null,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(opts.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...opts,
+    headers,
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { message?: string }).message ?? `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export const d5Api = {
+  getExchangeStatus: () =>
+    apiFetch<{
+      exchange_active: boolean;
+      network: string;
+      contracts: Record<string, string>;
+    }>("/trade-api/v1/exchange/status"),
+
+  getSeries: () => apiFetch<{ series: SeriesConfig[] }>("/trade-api/v1/series"),
+
+  getMarkets: (params?: { status?: string; series_ticker?: string; category?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.series_ticker) q.set("series_ticker", params.series_ticker);
+    if (params?.category) q.set("category", params.category);
+    const qs = q.toString();
+    return apiFetch<{ markets: MarketWindow[] }>(
+      `/trade-api/v1/markets${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  getMarket: (ticker: string) =>
+    apiFetch<{
+      market: MarketWindow;
+      price_history: Array<{ price: number; t_ms: number }>;
+    }>(`/trade-api/v1/markets/${encodeURIComponent(ticker)}`),
+
+  getOrderbook: (ticker: string) =>
+    apiFetch<{ orderbook: OrderbookSnapshot }>(
+      `/trade-api/v1/markets/${encodeURIComponent(ticker)}/orderbook`,
+    ),
+
+  getMarketTrades: (ticker: string) =>
+    apiFetch<{ trades: PublicTradeRecord[] }>(
+      `/trade-api/v1/markets/${encodeURIComponent(ticker)}/trades`,
+    ),
+
+  authPasskey: (body: {
+    username?: string;
+    stellar_address: string;
+    credential_id?: string;
+  }) =>
+    apiFetch<{ token: string; user: UserSummary }>("/trade-api/v1/auth/passkey", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  authGuest: (username?: string) =>
+    apiFetch<{ token: string; user: UserSummary }>("/trade-api/v1/auth/guest", {
+      method: "POST",
+      body: JSON.stringify(username ? { username } : {}),
+    }),
+
+  getAccount: (token: string) =>
+    apiFetch<{ account: UserSummary }>("/trade-api/v1/portfolio/account", {}, token),
+
+  faucet: (token: string, amount_dollars = 100) =>
+    apiFetch<{ credited_dollars: string }>(
+      "/trade-api/v1/portfolio/faucet",
+      { method: "POST", body: JSON.stringify({ amount_dollars }) },
+      token,
+    ),
+
+  claimRewards: (token: string) =>
+    apiFetch<{ claimed_dollars: string; points_spent: number; account: UserSummary }>(
+      "/trade-api/v1/portfolio/rewards/claim",
+      { method: "POST", body: "{}" },
+      token,
+    ),
+
+  quickBuy: (
+    token: string,
+    body: {
+      market_ticker: string;
+      outcome: Outcome;
+      amount_dollars: number;
+      max_price?: string;
+    },
+  ) =>
+    apiFetch<{
+      order: OrderRecord;
+      spent_dollars: string;
+      credit_used_dollars: string;
+      cash_used_dollars: string;
+      contracts: string;
+      avg_price: string;
+    }>("/trade-api/v1/portfolio/quick-buy", { method: "POST", body: JSON.stringify(body) }, token),
+
+  placeLimitOrder: (
+    token: string,
+    body: {
+      market_ticker: string;
+      outcome: Outcome;
+      action: "buy" | "sell";
+      price: string;
+      count: string;
+      post_only: boolean;
+      client_order_id: string;
+    },
+  ) =>
+    apiFetch<{ order: OrderRecord }>(
+      "/trade-api/v1/portfolio/orders",
+      { method: "POST", body: JSON.stringify(body) },
+      token,
+    ),
+
+  cancelOrder: (token: string, orderId: string) =>
+    apiFetch<{ order: OrderRecord }>(
+      `/trade-api/v1/portfolio/orders/${encodeURIComponent(orderId)}`,
+      { method: "DELETE" },
+      token,
+    ),
+
+  placeBundle: (
+    token: string,
+    body: {
+      picks: Array<{ market_ticker: string; outcome: Outcome; amount_dollars: number }>;
+      take_body?: string;
+    },
+  ) =>
+    apiFetch<{
+      picks: Array<{
+        status: "filled" | "rejected";
+        market_ticker: string;
+        spent_dollars?: string;
+        contracts?: string;
+        avg_price?: string;
+        error?: string;
+      }>;
+    }>("/trade-api/v1/portfolio/bundle", { method: "POST", body: JSON.stringify(body) }, token),
+
+  getBoostQuote: (marketTicker: string, outcome: Outcome, stake: number) =>
+    apiFetch<{
+      quote: {
+        stake: string;
+        multiplier: string;
+        max_payout: string;
+        rate_per_step: string;
+        step_dollars: string;
+        strike_price: string;
+        contract_ask: string;
+      };
+    }>(
+      `/trade-api/v1/portfolio/boosts/quote?market_ticker=${encodeURIComponent(marketTicker)}&outcome=${outcome}&stake=${stake}`,
+    ),
+
+  placeBoost: (
+    token: string,
+    body: {
+      market_ticker: string;
+      outcome: Outcome;
+      stake: string;
+      client_order_id: string;
+    },
+  ) =>
+    apiFetch<{ boost: BoostOrderRecord }>(
+      "/trade-api/v1/portfolio/boosts",
+      { method: "POST", body: JSON.stringify(body) },
+      token,
+    ),
+
+  cashOutBoost: (token: string, boostId: string) =>
+    apiFetch<{ boost: BoostOrderRecord }>(
+      `/trade-api/v1/portfolio/boosts/${encodeURIComponent(boostId)}/sell`,
+      { method: "POST" },
+      token,
+    ),
+
+  getOrders: (token: string, status?: string) =>
+    apiFetch<{ orders: OrderRecord[] }>(
+      `/trade-api/v1/portfolio/orders${status ? `?status=${status}` : ""}`,
+      {},
+      token,
+    ),
+
+  getPositions: (token: string) =>
+    apiFetch<{ positions: PositionRecord[] }>("/trade-api/v1/portfolio/positions", {}, token),
+
+  getFills: (token: string) =>
+    apiFetch<{ fills: FillRecord[] }>("/trade-api/v1/portfolio/fills", {}, token),
+
+  getBoosts: (token: string) =>
+    apiFetch<{ boosts: BoostOrderRecord[] }>("/trade-api/v1/portfolio/boosts", {}, token),
+
+  getApiKeys: (token: string) =>
+    apiFetch<{ api_keys: ApiKeyInfo[] }>("/trade-api/v1/portfolio/api-keys", {}, token),
+
+  createApiKey: (token: string, name: string) =>
+    apiFetch<{ api_key: string; record: ApiKeyInfo }>(
+      "/trade-api/v1/portfolio/api-keys",
+      { method: "POST", body: JSON.stringify({ name, mode: "live" }) },
+      token,
+    ),
+
+  getFeed: () =>
+    apiFetch<{ trades: PublicTradeRecord[]; takes: SocialTakeRecord[] }>(
+      "/trade-api/v1/social/feed",
+    ),
+
+  postTake: (
+    token: string,
+    body: {
+      market_ticker: string;
+      outcome: Outcome;
+      amount: string;
+      entry_price: string;
+      body: string;
+    },
+  ) =>
+    apiFetch<{ take: SocialTakeRecord }>(
+      "/trade-api/v1/social/takes",
+      { method: "POST", body: JSON.stringify(body) },
+      token,
+    ),
+
+  likeTake: (token: string, takeId: string) =>
+    apiFetch<{ take: SocialTakeRecord }>(
+      `/trade-api/v1/social/takes/${encodeURIComponent(takeId)}/like`,
+      { method: "POST" },
+      token,
+    ),
+
+  getLeaderboard: (mode: "elo" | "pnl" | "tournament") =>
+    apiFetch<{ mode: string; leaderboard: LeaderboardRow[] }>(
+      `/trade-api/v1/social/leaderboard?mode=${mode}`,
+    ),
+
+  getTournament: () =>
+    apiFetch<{
+      tournament: {
+        title: string;
+        prize_pool_usdc: string;
+        prizes: string[];
+        min_volume_dollars: number;
+        starts_ts_ms: number;
+        ends_ts_ms: number;
+        standings: LeaderboardRow[];
+      };
+    }>("/trade-api/v1/social/tournament"),
+
+  getX402Info: () =>
+    apiFetch<{
+      protocol: string;
+      network: string;
+      asset: string;
+      payTo: string;
+      facilitatorMode: string;
+      endpoints: Array<{ method: string; path: string; price: string; description: string }>;
+    }>("/trade-api/v1/x402/info"),
+};

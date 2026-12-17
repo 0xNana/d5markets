@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & Secret Files
+.env
+.env.local
+.env.*.local
+.env.testnet.deployed
+apps/api/.env
+apps/web/.env.local
+!.env.example
+!apps/**/.env.example
+
+# Build & Framework Caches
+.turbo/
+dist/
+build/
+out/
+coverage/
+.next/
+apps/web/.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Rust / Soroban Build Artifacts
+target/
+contracts/target/
+**/*.rs.bk
+
+# Logs & OS Artifacts
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+*.pem
+
+# Local Reference Mirror & Unused Initial Contract Scaffolds
+/reference/
+/vault/
+/oracle-guard/
+/market-settlement/
+/Cargo.toml
+/Cargo.lock

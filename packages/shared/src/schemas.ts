@@ -1,0 +1,99 @@
+import { z } from "zod";
+
+export const OutcomeSchema = z.enum(["up", "down"]);
+export const OrderActionSchema = z.enum(["buy", "sell"]);
+export const TimeInForceSchema = z.enum(["good_till_canceled", "immediate_or_cancel"]);
+
+export const PriceStringSchema = z
+  .string()
+  .regex(/^0\.(0[1-9]|[1-9][0-9])$/, "Price must be between 0.01 and 0.99");
+
+export const CountStringSchema = z
+  .string()
+  .regex(/^\d+(\.\d{1,2})?$/, "Count must have at most 2 decimal places")
+  .refine((v) => {
+    const n = Number(v);
+    return n >= 0.01 && n <= 10_000;
+  }, "Count must be between 0.01 and 10000");
+
+export const ClientOrderIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-zA-Z0-9._:-]+$/, "Invalid client_order_id characters");
+
+export const CreateOrderSchema = z.object({
+  market_ticker: z.string().min(3).max(64),
+  outcome: OutcomeSchema,
+  action: OrderActionSchema,
+  price: PriceStringSchema,
+  count: CountStringSchema,
+  time_in_force: TimeInForceSchema.default("good_till_canceled"),
+  post_only: z.boolean().default(false),
+  client_order_id: ClientOrderIdSchema,
+});
+
+export const BatchCreateOrdersSchema = z.object({
+  orders: z.array(CreateOrderSchema).min(1).max(20),
+});
+
+export const BatchCancelOrdersSchema = z.object({
+  order_ids: z.array(z.string().min(1)).min(1).max(100),
+});
+
+export const MarketQuickBuySchema = z.object({
+  market_ticker: z.string().min(3).max(64),
+  outcome: OutcomeSchema,
+  amount_dollars: z.number().positive().max(10_000),
+  max_price: PriceStringSchema.optional(),
+  client_order_id: ClientOrderIdSchema.optional(),
+});
+
+export const CreateBoostSchema = z.object({
+  market_ticker: z.string().min(3).max(64),
+  outcome: OutcomeSchema,
+  stake: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/)
+    .refine((v) => {
+      const n = Number(v);
+      return n >= 1 && n <= 100;
+    }, "Stake must be between 1 and 100"),
+  expected_price: PriceStringSchema.optional(),
+  expected_max_payout: z.string().optional(),
+  client_order_id: ClientOrderIdSchema,
+});
+
+export const CreateTakeSchema = z.object({
+  market_ticker: z.string().min(3).max(64),
+  outcome: OutcomeSchema,
+  amount: z.string(),
+  entry_price: PriceStringSchema,
+  body: z.string().max(280).default(""),
+  gif_url: z.string().url().nullable().optional(),
+});
+
+export const BundleOrderSchema = z.object({
+  picks: z
+    .array(
+      z.object({
+        market_ticker: z.string().min(3).max(64),
+        outcome: OutcomeSchema,
+        amount_dollars: z.number().positive().max(10_000),
+        max_price: PriceStringSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+  take_body: z.string().max(280).optional(),
+});
+
+export const PasskeyRegisterSchema = z.object({
+  username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+  stellar_address: z.string().min(10).max(64),
+  credential_id: z.string().optional(),
+});
+
+export const FaucetRequestSchema = z.object({
+  amount_dollars: z.number().positive().max(10_000).default(100),
+});

@@ -1,0 +1,222 @@
+export type MarketCategory = "crypto" | "stocks" | "pre-ipo";
+export type CadenceSeconds = 300 | 900 | 3600;
+export type Outcome = "up" | "down";
+export type OrderAction = "buy" | "sell";
+export type TimeInForce = "good_till_canceled" | "immediate_or_cancel";
+export type OrderStatus = "resting" | "executed" | "canceled";
+export type WindowStatus = "pending" | "open" | "closed" | "settling" | "settled";
+
+export interface SeriesConfig {
+  series_ticker: string;
+  symbol: string;
+  name: string;
+  category: MarketCategory;
+  cadence_secs: CadenceSeconds;
+  price_decimals: number;
+  boost_enabled: boolean;
+  boost_step_dollars: number;
+  status: "active" | "paused";
+}
+
+export interface MarketWindow {
+  ticker: string;
+  series_ticker: string;
+  symbol: string;
+  category: MarketCategory;
+  cadence_secs: CadenceSeconds;
+  status: WindowStatus;
+  open_ts_ms: number;
+  close_ts_ms: number;
+  price_to_beat: string | null;
+  final_price: string | null;
+  current_price: string | null;
+  winner: Outcome | null;
+  unchanged: boolean;
+  up_bid: string | null;
+  up_bid_size: string | null;
+  up_ask: string | null;
+  up_ask_size: string | null;
+  down_bid: string | null;
+  down_bid_size: string | null;
+  down_ask: string | null;
+  down_ask_size: string | null;
+  volume_contracts: string;
+  tick_size: "0.01";
+}
+
+export type OrderbookLevel = [price: string, size: string];
+
+export interface OrderbookSnapshot {
+  market_ticker: string;
+  up: OrderbookLevel[];
+  down: OrderbookLevel[];
+  checksum: number;
+}
+
+export interface OrderRecord {
+  order_id: string;
+  client_order_id: string;
+  user_id: string;
+  market_ticker: string;
+  outcome: Outcome;
+  action: OrderAction;
+  price: string;
+  time_in_force: TimeInForce;
+  post_only: boolean;
+  status: OrderStatus;
+  count: string;
+  fill_count: string;
+  remaining_count: string;
+  average_fill_price: string | null;
+  fees_paid: string;
+  created_ts_ms: number;
+  updated_ts_ms: number;
+}
+
+export interface FillRecord {
+  fill_id: string;
+  order_id: string;
+  market_ticker: string;
+  outcome: Outcome;
+  action: OrderAction;
+  is_taker: boolean;
+  price: string;
+  count: string;
+  fee: string;
+  rebate: string;
+  post_position: string;
+  ts_ms: number;
+}
+
+export interface PublicTradeRecord {
+  trade_id: string;
+  market_ticker: string;
+  outcome: Outcome;
+  price: string;
+  count: string;
+  taker_side: Outcome;
+  ts_ms: number;
+}
+
+export interface PositionRecord {
+  market_ticker: string;
+  series_ticker: string;
+  up_contracts: string;
+  down_contracts: string;
+  up_avg_entry: string | null;
+  down_avg_entry: string | null;
+  settled_payout: string | null;
+  realized_pnl: string;
+  claimed: boolean;
+}
+
+export interface BoostOrderRecord {
+  boost_id: string;
+  client_order_id: string;
+  user_id: string;
+  market_ticker: string;
+  outcome: Outcome;
+  kind: "boost";
+  mode: "live" | "shadow";
+  status: "open" | "settled" | "cashed_out";
+  stake: string;
+  bet_cost: string;
+  total_cost: string;
+  multiplier: string;
+  max_payout: string;
+  strike_price: string;
+  price_to_beat: string;
+  step_dollars: string;
+  rate_per_step: string;
+  value: string;
+  sell_proceeds: string;
+  payout: string | null;
+  created_ts_ms: number;
+  close_ts_ms: number;
+}
+
+export interface SocialTakeRecord {
+  take_id: string;
+  user_id: string;
+  username: string;
+  avatar_seed: string;
+  elo: number;
+  elo_tier: string;
+  market_ticker: string;
+  series_ticker: string;
+  outcome: Outcome;
+  amount: string;
+  entry_price: string;
+  is_hot_take: boolean;
+  body: string;
+  gif_url: string | null;
+  likes_count: number;
+  copies_count: number;
+  created_ts_ms: number;
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  user_id: string;
+  username: string;
+  avatar_seed: string;
+  elo: number;
+  elo_tier: string;
+  wins: number;
+  losses: number;
+  pnl: string;
+  volume: string;
+  roi_pct?: string;
+}
+
+export interface PriceTick {
+  symbol: string;
+  price: string;
+  twap_60s: string;
+  t_ms: number;
+}
+
+export type WsClientCommand =
+  | {
+      id: number;
+      cmd: "subscribe";
+      params: {
+        channels: Array<
+          | "orderbook_delta"
+          | "ticker"
+          | "trade"
+          | "window_lifecycle"
+          | "prices"
+          | "user_orders"
+          | "fill"
+          | "market_positions"
+          | "feed"
+        >;
+        market_tickers?: string[];
+        series_tickers?: string[];
+        symbols?: string[];
+      };
+    }
+  | {
+      id: number;
+      cmd: "unsubscribe";
+      params: { sids: number[] };
+    }
+  | {
+      id: number;
+      cmd: "cancel_on_disconnect";
+      params: { enabled: boolean };
+    }
+  | {
+      id: number;
+      cmd: "list_subscriptions";
+    };
+
+export interface WsServerEnvelope<T = unknown> {
+  id?: number;
+  type: string;
+  sid?: number;
+  seq?: number;
+  ts_ms: number;
+  msg: T;
+}

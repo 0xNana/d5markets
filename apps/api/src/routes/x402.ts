@@ -1,0 +1,230 @@
+import express, { type Router } from "express";
+import { paymentMiddleware, x402ResourceServer } from "@x402/express";
+import { HTTPFacilitatorClient, type FacilitatorClient, type RoutesConfig } from "@x402/core/server";
+import type {
+  Network,
+  PaymentPayload,
+  PaymentRequirements,
+  SettleResponse,
+  SupportedResponse,
+  VerifyResponse,
+} from "@x402/core/types";
+import { STELLAR_PUBNET_CAIP2, STELLAR_TESTNET_CAIP2, createEd25519Signer } from "@x402/stellar";
+import { ExactStellarScheme as ExactStellarServerScheme } from "@x402/stellar/exact/server";
+import { ExactStellarScheme as ExactStellarFacilitatorScheme } from "@x402/stellar/exact/facilitator";
+import { MarketQuickBuySchema } from "@d5markets/shared";
+import { config } from "../config.js";
+import type { MatchingEngine } from "../services/matching-engine.js";
+import type { StellarClient } from "../services/stellar-client.js";
+
+/**
+ * In-process Stellar x402 Facilitator backed by @x402/stellar/exact/facilitator
+ * and the d5markets Operator signer so Testnet x402 payments verify & settle natively
+ * on Soroban without needing an external facilitator service.
+ */
+class LocalStellarFacilitatorClient implements FacilitatorClient {
+  private readonly network: Network;
+  private readonly facilitator: ExactStellarFacilitatorScheme;
+
+  constructor(secretKey: string, network: Network) {
+    this.network = network;
+    const signer = createEd25519Signer(secretKey, network);
+    this.facilitator = new ExactStellarFacilitatorScheme([signer], {
+      rpcConfig: {
+        url: config.stellarRpcUrl,
+        horizonUrl: config.stellarHorizonUrl,
+      },
+      areFeesSponsored: true,
+    });
+  }
+
+  async verify(
+    paymentPayload: PaymentPayload,
+    paymentRequirements: PaymentRequirements,
+  ): Promise<VerifyResponse> {
+    return this.facilitator.verify(paymentPayload, paymentRequirements);
+  }
+
+  async settle(
+    paymentPayload: PaymentPayload,
+    paymentRequirements: PaymentRequirements,
+  ): Promise<SettleResponse> {
+    return this.facilitator.settle(paymentPayload, paymentRequirements);
+  }
+
+  async getSupported(): Promise<SupportedResponse> {
+    const extra = this.facilitator.getExtra(this.network);
+    const signers = this.facilitator.getSigners(this.network);
+    return {
+      kinds: [
+        {
+          x402Version: 2,
+          scheme: "exact",
+          network: this.network,
+          ...(extra ? { extra } : {}),
+        },
+      ],
+      extensions: [],
+      signers: {
+        [this.network]: signers,
+      },
+    };
+  }
+}
+
+export function createX402Router(engine: MatchingEngine, stellar: StellarClient): Router {
+  const router = express.Router();
+  const network: Network =
+    config.stellarNetwork === "pubnet" ? STELLAR_PUBNET_CAIP2 : STELLAR_TESTNET_CAIP2;
+
+  const payTo =
+    config.x402PayToAddress ||
+    config.feeCollectorPublicKey ||
+    "GDF2KGOPIPIW7WEHA3ZJKELPEGP7ZWUBHLWSAXJPCWM5GFEMCRQSDPX4";
+
+  const useExternalFacilitator =
+    process.env.X402_USE_EXTERNAL_FACILITATOR === "true" &&
+    Boolean(config.x402FacilitatorUrl) &&
+    config.x402FacilitatorUrl !== "local";
+
+  // Free discovery endpoint for AI agents
+  router.get("/info", (_req, res) => {
+    res.json({
+      protocol: "x402",
+      version: 2,
+      network,
+      asset: config.usdcSacContractId,
+      payTo,
+      facilitatorMode: useExternalFacilitator
+        ? config.x402FacilitatorUrl
+        : "in-process-stellar-facilitator",
+      endpoints: [
+        {
+          method: "GET",
+          path: "/trade-api/v1/x402/alpha-signal",
+          price: "$0.01",
+          description: "Live Reflector 60s TWAP, orderbook imbalance & edge signal for active d5 windows",
+        },
+        {
+          method: "POST",
+          path: "/trade-api/v1/x402/agent-order",
+          price: "$0.02",
+          description: "Pay-per-execution autonomous AI agent order entry on d5markets",
+        },
+      ],
+    });
+  });
+
+  // Configure facilitator client: default to in-process Stellar facilitator when OPERATOR_SECRET_KEY is configured
+  let facilitatorClient: FacilitatorClient;
+  if (!useExternalFacilitator && config.operatorSecretKey.startsWith("S")) {
+    facilitatorClient = new LocalStellarFacilitatorClient(config.operatorSecretKey, network);
+  } else {
+    facilitatorClient = new HTTPFacilitatorClient({
+      url:
+        config.x402FacilitatorUrl === "local" || !config.x402FacilitatorUrl
+          ? "https://x402.org/facilitator"
+          : config.x402FacilitatorUrl,
+    });
+  }
+
+  const resourceServer = new x402ResourceServer(facilitatorClient).register(
+    network,
+    new ExactStellarServerScheme(),
+  );
+
+  const routes: RoutesConfig = {
+    "GET /alpha-signal": {
+      accepts: {
+        scheme: "exact",
+        price: "$0.01",
+        network,
+        payTo,
+      },
+      description: "Live Reflector TWAP + orderbook edge signal across active d5 windows",
+      mimeType: "application/json",
+    },
+    "POST /agent-order": {
+      accepts: {
+        scheme: "exact",
+        price: "$0.02",
+        network,
+        payTo,
+      },
+      description: "Autonomous AI agent quick-buy execution on d5markets",
+      mimeType: "application/json",
+    },
+  };
+
+  router.use(paymentMiddleware(routes, resourceServer, undefined, undefined, true));
+
+  router.get("/alpha-signal", (_req, res) => {
+    const openMarkets = engine.getMarkets({ status: "open" });
+    const signals = openMarkets.map((m) => {
+      const target = Number(m.price_to_beat ?? 0);
+      const twap = stellar.getTwap60s(m.symbol);
+      const deltaPct = target > 0 ? ((twap - target) / target) * 100 : 0;
+      const impliedUpProb = Number(m.up_ask ?? m.up_bid ?? "0.50");
+      // Simple fair probability heuristic from distance to target and seconds remaining
+      const secsLeft = Math.max(1, Math.floor((m.close_ts_ms - Date.now()) / 1000));
+      const modelUpProb = Math.min(
+        0.95,
+        Math.max(0.05, 0.5 + deltaPct * 1.8 * (300 / Math.max(secsLeft, 30))),
+      );
+      const edgeUp = modelUpProb - impliedUpProb;
+      const recommendedSide = edgeUp >= 0 ? "up" : "down";
+
+      return {
+        market_ticker: m.ticker,
+        symbol: m.symbol,
+        cadence_secs: m.cadence_secs,
+        seconds_left: secsLeft,
+        price_to_beat: m.price_to_beat,
+        reflector_twap_60s: twap.toFixed(4),
+        delta_pct: deltaPct.toFixed(4),
+        market_up_ask: m.up_ask,
+        market_down_ask: m.down_ask,
+        model_up_prob: modelUpProb.toFixed(3),
+        recommended_side: recommendedSide,
+        edge_bps: Math.round(Math.abs(edgeUp) * 10_000),
+      };
+    });
+
+    res.json({
+      generated_ts_ms: Date.now(),
+      oracle: config.reflectorOracleId,
+      signals,
+    });
+  });
+
+  router.post("/agent-order", (req, res) => {
+    const parsed = MarketQuickBuySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
+      return;
+    }
+
+    const agentAddr =
+      (req.headers["x-agent-address"] as string | undefined) ??
+      "GD5X402AGENTDEFAULTSTELLARADDRESS00000000000000000000000";
+    const agentUser = engine.ensureUser({
+      username: `Agent_${agentAddr.slice(0, 6)}`,
+      stellarAddress: agentAddr,
+    });
+
+    try {
+      const result = engine.quickMarketTrade(agentUser.userId, parsed.data);
+      res.status(201).json({
+        executed_via: "x402",
+        agent_user_id: agentUser.userId,
+        ...result,
+      });
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 400;
+      const code = (err as { code?: string }).code ?? "ORDER_REJECTED";
+      res.status(status).json({ code, message: (err as Error).message });
+    }
+  });
+
+  return router;
+}

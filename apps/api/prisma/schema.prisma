@@ -1,0 +1,107 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                     String   @id @default(cuid())
+  username               String   @unique
+  stellarAddress         String   @unique
+  credentialId           String?
+  avatarSeed             String
+  cashStroops            BigInt   @default(1000000000)
+  heldStroops            BigInt   @default(0)
+  tradeCreditStroops     BigInt   @default(100000000)
+  elo                    Int      @default(100)
+  wins                   Int      @default(0)
+  losses                 Int      @default(0)
+  settledCount           Int      @default(0)
+  volumeDollars          Float    @default(0)
+  realizedPnlStroops     BigInt   @default(0)
+  takerVolume30dDollars  Float    @default(0)
+  makerContracts30d      Float    @default(0)
+  rewardPoints           Int      @default(0)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  orders   Order[]
+  takes    SocialTake[]
+  apiKeys  ApiKey[]
+}
+
+model ApiKey {
+  id              String   @id @default(cuid())
+  keyHash         String   @unique
+  prefix          String
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  permissions     String[]
+  mode            String   @default("live")
+  maxOrderDollars Float    @default(1000)
+  createdAt       DateTime @default(now())
+}
+
+model MarketWindow {
+  ticker          String   @id
+  seriesTicker    String
+  symbol          String
+  category        String
+  cadenceSecs     Int
+  status          String
+  openTsMs        BigInt
+  closeTsMs       BigInt
+  priceToBeat     String?
+  finalPrice      String?
+  winner          String?
+  unchanged       Boolean  @default(false)
+  volumeContracts String   @default("0.00")
+  onchainOpenTx   String?
+  onchainSettleTx String?
+  createdAt       DateTime @default(now())
+
+  orders Order[]
+}
+
+model Order {
+  id                 String       @id
+  clientOrderId      String
+  userId             String
+  user               User         @relation(fields: [userId], references: [id])
+  marketTicker       String
+  window             MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  outcome            String
+  action             String
+  priceCents         Int
+  timeInForce        String
+  postOnly           Boolean      @default(false)
+  status             String
+  countCenti         Int
+  fillCenti          Int          @default(0)
+  remainingCenti     Int
+  feesPaidStroops    BigInt       @default(0)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@unique([userId, clientOrderId])
+}
+
+model SocialTake {
+  id           String   @id
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  marketTicker String
+  seriesTicker String
+  outcome      String
+  amount       String
+  entryPrice   String
+  isHotTake    Boolean  @default(false)
+  body         String
+  gifUrl       String?
+  likesCount   Int      @default(0)
+  copiesCount  Int      @default(0)
+  createdAt    DateTime @default(now())
+}

@@ -1,0 +1,513 @@
+import crypto from "node:crypto";
+import express, { type NextFunction, type Request, type Response, type Router } from "express";
+import {
+  BatchCancelOrdersSchema,
+  BatchCreateOrdersSchema,
+  BundleOrderSchema,
+  CreateBoostSchema,
+  CreateOrderSchema,
+  CreateTakeSchema,
+  FaucetRequestSchema,
+  MarketQuickBuySchema,
+  PasskeyRegisterSchema,
+  getEloTier,
+  stroopsToDollarsStr,
+} from "@d5markets/shared";
+import { config } from "../config.js";
+import { ApiError, type MatchingEngine } from "../services/matching-engine.js";
+import type { StellarClient } from "../services/stellar-client.js";
+
+interface AuthedRequest extends Request {
+  auth?: {
+    userId: string;
+    apiKeyId?: string;
+    permissions: Array<"read" | "trade">;
+  };
+}
+
+export function createApiRouter(engine: MatchingEngine, stellar: StellarClient): Router {
+  const router = express.Router();
+
+  const requireAuth = (neededPermission?: "read" | "trade") => {
+    return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+      const header = req.headers.authorization;
+      const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : null;
+      if (!token) {
+        res.status(401).json({ code: "UNAUTHORIZED", message: "Missing Bearer token or API key" });
+        return;
+      }
+      const resolved = engine.resolveAuthToken(token);
+      if (!resolved) {
+        res.status(401).json({ code: "UNAUTHORIZED", message: "Invalid Bearer token or API key" });
+        return;
+      }
+      if (neededPermission && !resolved.permissions.includes(neededPermission)) {
+        res.status(403).json({ code: "FORBIDDEN", message: `Requires ${neededPermission} permission` });
+        return;
+      }
+      req.auth = resolved;
+      next();
+    };
+  };
+
+  // --- Exchange & Public Market Data -----------------------------------------
+
+  router.get("/exchange/status", (_req, res) => {
+    res.json({
+      exchange_active: true,
+      trading_active: true,
+      network: config.stellarNetwork,
+      contracts: {
+        vault: config.vaultContractId,
+        oracle_guard: config.oracleGuardContractId,
+        market_settlement: config.marketSettlementContractId,
+        usdc_sac: config.usdcSacContractId,
+        reflector_oracle: config.reflectorOracleId,
+      },
+      ts_ms: Date.now(),
+    });
+  });
+
+  router.get("/series", (_req, res) => {
+    res.json({ series: Array.from(engine.series.values()) });
+  });
+
+  router.get("/series/:ticker", (req, res) => {
+    const s = engine.series.get(String(req.params.ticker));
+    if (!s) {
+      res.status(404).json({ code: "SERIES_NOT_FOUND", message: "Series not found" });
+      return;
+    }
+    res.json({ series: s });
+  });
+
+  router.get("/markets", (req, res) => {
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
+    const seriesTicker =
+      typeof req.query.series_ticker === "string" ? req.query.series_ticker : undefined;
+    const category = typeof req.query.category === "string" ? req.query.category : undefined;
+    const markets = engine.getMarkets({ status, series_ticker: seriesTicker, category });
+    res.json({ markets });
+  });
+
+  router.get("/markets/:ticker", (req, res) => {
+    const market = engine.windows.get(String(req.params.ticker));
+    if (!market) {
+      res.status(404).json({ code: "MARKET_NOT_FOUND", message: "Market not found" });
+      return;
+    }
+    res.json({
+      market,
+      price_history: stellar.getRecentHistory(market.symbol).slice(-120),
+    });
+  });
+
+  router.get("/markets/:ticker/orderbook", (req, res) => {
+    const ticker = String(req.params.ticker);
+    if (!engine.windows.has(ticker)) {
+      res.status(404).json({ code: "MARKET_NOT_FOUND", message: "Market not found" });
+      return;
+    }
+    res.json({ orderbook: engine.getOrderbook(ticker) });
+  });
+
+  router.get("/markets/:ticker/trades", (req, res) => {
+    const ticker = String(req.params.ticker);
+    const limit = Math.min(200, Number(req.query.limit ?? 50) || 50);
+    res.json({ trades: engine.getTradesForMarket(ticker, limit) });
+  });
+
+  router.get("/boosts/trades", (req, res) => {
+    const limit = Math.min(100, Number(req.query.limit ?? 50) || 50);
+    res.json({ boosts: engine.getPublicBoostTrades(limit) });
+  });
+
+  // --- Passkey / Guest Authentication ----------------------------------------
+
+  router.post("/auth/passkey", (req, res) => {
+    const parsed = PasskeyRegisterSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.ensureUser({
+      username: parsed.data.username,
+      stellarAddress: parsed.data.stellar_address,
+      credentialId: parsed.data.credential_id ?? null,
+    });
+    const token = engine.issueSessionToken(user.userId);
+    res.status(201).json({
+      token,
+      user: formatUserSummary(user, engine),
+    });
+  });
+
+  router.post("/auth/guest", (req, res) => {
+    const bodyUsername =
+      typeof req.body?.username === "string" && req.body.username.trim().length >= 3
+        ? req.body.username.trim().slice(0, 24)
+        : undefined;
+    const pseudoAddress = `GD5DEMO${crypto.randomBytes(24).toString("hex").toUpperCase().slice(0, 49)}`;
+    const user = engine.ensureUser({
+      username: bodyUsername,
+      stellarAddress: pseudoAddress,
+    });
+    const token = engine.issueSessionToken(user.userId);
+    res.status(201).json({
+      token,
+      user: formatUserSummary(user, engine),
+    });
+  });
+
+  // --- Portfolio, Balances, Faucet & API Keys --------------------------------
+
+  router.get("/portfolio/account", requireAuth("read"), (req: AuthedRequest, res) => {
+    const user = engine.requireUser(req.auth!.userId);
+    res.json({ account: formatUserSummary(user, engine) });
+  });
+
+  router.get("/portfolio/balance", requireAuth("read"), (req: AuthedRequest, res) => {
+    const user = engine.requireUser(req.auth!.userId);
+    const buyingPower = engine.getAvailableBuyingPowerStroops(user);
+    res.json({
+      balance: {
+        cash: stroopsToDollarsStr(user.cashStroops),
+        held: stroopsToDollarsStr(user.heldStroops),
+        buying_power: stroopsToDollarsStr(buyingPower),
+        trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+        currency: "USDC",
+        network: config.stellarNetwork,
+      },
+    });
+  });
+
+  router.post("/portfolio/faucet", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = FaucetRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.faucetDeposit(req.auth!.userId, parsed.data.amount_dollars);
+    res.json({
+      credited_dollars: parsed.data.amount_dollars.toFixed(2),
+      balance: {
+        cash: stroopsToDollarsStr(user.cashStroops),
+        buying_power: stroopsToDollarsStr(engine.getAvailableBuyingPowerStroops(user)),
+        trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+      },
+    });
+  });
+
+  router.post("/portfolio/rewards/claim", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const result = engine.claimCreatorRewards(req.auth!.userId);
+    res.json({
+      claimed_dollars: result.claimed_dollars,
+      points_spent: result.points_spent,
+      account: formatUserSummary(result.user, engine),
+    });
+  });
+
+  router.get("/portfolio/api-keys", requireAuth("read"), (req: AuthedRequest, res) => {
+    const keys = Array.from(engine.apiKeysByHash.values())
+      .filter((k) => k.userId === req.auth!.userId)
+      .map(({ keyHash: _omit, ...rest }) => rest);
+    res.json({ api_keys: keys });
+  });
+
+  router.post("/portfolio/api-keys", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim() : "Trading Bot";
+    const mode = req.body?.mode === "test" ? "test" : "live";
+    const created = engine.createApiKey(req.auth!.userId, name, ["read", "trade"], mode);
+    res.status(201).json(created);
+  });
+
+  router.get("/portfolio/fee-tier", requireAuth("read"), (req: AuthedRequest, res) => {
+    const user = engine.requireUser(req.auth!.userId);
+    res.json({
+      taker_volume_30d_dollars: user.takerVolume30dDollars.toFixed(2),
+      taker_effective_rate: engine.getUserTakerRate(user).toFixed(4),
+      maker_contracts_30d: user.makerContracts30d.toFixed(2),
+      maker_rebate_pct_crypto: engine.getUserMakerRebatePct(user, "crypto"),
+      maker_rebate_pct_other: engine.getUserMakerRebatePct(user, "stocks"),
+    });
+  });
+
+  // --- Orders & Execution ----------------------------------------------------
+
+  router.get("/portfolio/orders", requireAuth("read"), (req: AuthedRequest, res) => {
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
+    const marketTicker =
+      typeof req.query.market_ticker === "string" ? req.query.market_ticker : undefined;
+    const clientOrderId =
+      typeof req.query.client_order_id === "string" ? req.query.client_order_id : undefined;
+
+    const orders = engine.getOrdersForUser(req.auth!.userId, {
+      status,
+      market_ticker: marketTicker,
+      client_order_id: clientOrderId,
+    });
+    res.json({ orders });
+  });
+
+  router.get("/portfolio/orders/:orderId", requireAuth("read"), (req: AuthedRequest, res) => {
+    const order = engine.getOrderById(req.auth!.userId, String(req.params.orderId));
+    res.json({ order });
+  });
+
+  router.post("/portfolio/orders", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = CreateOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
+      return;
+    }
+    const order = engine.placeOrder(req.auth!.userId, parsed.data, Boolean(req.auth!.apiKeyId));
+    res.status(201).json({ order });
+  });
+
+  router.post("/portfolio/orders/batch", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = BatchCreateOrdersSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_BATCH", message: parsed.error.message });
+      return;
+    }
+    const results = parsed.data.orders.map((item) => {
+      try {
+        return { order: engine.placeOrder(req.auth!.userId, item, Boolean(req.auth!.apiKeyId)) };
+      } catch (err) {
+        return {
+          error: {
+            code: err instanceof ApiError ? err.code : "ORDER_REJECTED",
+            message: (err as Error).message,
+            client_order_id: item.client_order_id,
+          },
+        };
+      }
+    });
+    res.status(207).json({ results });
+  });
+
+  router.post("/portfolio/quick-buy", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = MarketQuickBuySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
+      return;
+    }
+    const result = engine.quickMarketTrade(req.auth!.userId, parsed.data);
+    res.status(201).json(result);
+  });
+
+  router.post("/portfolio/bundle", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = BundleOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_BUNDLE", message: parsed.error.message });
+      return;
+    }
+    const userId = req.auth!.userId;
+    const picks = parsed.data.picks.map((pick) => {
+      try {
+        const resPick = engine.quickMarketTrade(userId, pick);
+        return { status: "filled" as const, market_ticker: pick.market_ticker, ...resPick };
+      } catch (err) {
+        return {
+          status: "rejected" as const,
+          market_ticker: pick.market_ticker,
+          error: (err as Error).message,
+        };
+      }
+    });
+    if (parsed.data.take_body && picks.some((p) => p.status === "filled")) {
+      const firstFilled = picks.find((p) => p.status === "filled");
+      if (firstFilled && "order" in firstFilled) {
+        engine.postTake(userId, {
+          market_ticker: firstFilled.market_ticker,
+          outcome: firstFilled.order.outcome,
+          amount: firstFilled.spent_dollars,
+          entry_price: firstFilled.avg_price,
+          body: parsed.data.take_body,
+        });
+      }
+    }
+    res.status(201).json({ picks });
+  });
+
+  router.delete("/portfolio/orders/:orderId", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const order = engine.cancelOrder(req.auth!.userId, String(req.params.orderId));
+    res.json({ order });
+  });
+
+  router.delete("/portfolio/orders", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const marketTicker =
+      typeof req.query.market_ticker === "string" ? req.query.market_ticker : undefined;
+    const seriesTicker =
+      typeof req.query.series_ticker === "string" ? req.query.series_ticker : undefined;
+    const canceled = engine.cancelAllOrders(req.auth!.userId, {
+      market_ticker: marketTicker,
+      series_ticker: seriesTicker,
+    });
+    res.json({ canceled });
+  });
+
+  router.delete("/portfolio/orders/batch", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = BatchCancelOrdersSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_BATCH", message: parsed.error.message });
+      return;
+    }
+    const results = parsed.data.order_ids.map((orderId) => {
+      try {
+        return { order: engine.cancelOrder(req.auth!.userId, orderId) };
+      } catch (err) {
+        return {
+          error: {
+            code: err instanceof ApiError ? err.code : "ORDER_NOT_FOUND",
+            message: (err as Error).message,
+            order_id: orderId,
+          },
+        };
+      }
+    });
+    res.json({ results });
+  });
+
+  // --- Positions, Fills & Boosts ---------------------------------------------
+
+  router.get("/portfolio/positions", requireAuth("read"), (req: AuthedRequest, res) => {
+    res.json({ positions: engine.getPositionsForUser(req.auth!.userId) });
+  });
+
+  router.get("/portfolio/fills", requireAuth("read"), (req: AuthedRequest, res) => {
+    const limit = Math.min(200, Number(req.query.limit ?? 100) || 100);
+    res.json({ fills: engine.getFillsForUser(req.auth!.userId, limit) });
+  });
+
+  router.get("/portfolio/boosts/quote", (req, res) => {
+    const marketTicker = String(req.query.market_ticker ?? "");
+    const outcome = req.query.outcome === "down" ? "down" : "up";
+    const stake = Number(req.query.stake ?? 10);
+    if (!marketTicker || !Number.isFinite(stake) || stake < 1 || stake > 100) {
+      res.status(400).json({ code: "BAD_REQUEST", message: "Invalid market_ticker or stake (1..100)" });
+      return;
+    }
+    res.json({ quote: engine.getQuoteForBoost(marketTicker, outcome, stake) });
+  });
+
+  router.get("/portfolio/boosts", requireAuth("read"), (req: AuthedRequest, res) => {
+    res.json({ boosts: engine.getBoostsForUser(req.auth!.userId) });
+  });
+
+  router.get("/portfolio/boosts/:boostId", requireAuth("read"), (req: AuthedRequest, res) => {
+    res.json({ boost: engine.getBoostById(req.auth!.userId, String(req.params.boostId)) });
+  });
+
+  router.post("/portfolio/boosts", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = CreateBoostSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_BOOST", message: parsed.error.message });
+      return;
+    }
+    const boost = engine.placeBoostOrder(req.auth!.userId, parsed.data);
+    res.status(201).json({ boost });
+  });
+
+  router.post("/portfolio/boosts/:boostId/sell", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const boost = engine.cashOutBoost(req.auth!.userId, String(req.params.boostId));
+    res.json({ boost });
+  });
+
+  // --- Social Feed, Takes, ELO & Tournament ----------------------------------
+
+  router.get("/social/feed", (req, res) => {
+    const limit = Math.min(100, Number(req.query.limit ?? 50) || 50);
+    res.json(engine.getRecentFeed(limit));
+  });
+
+  router.post("/social/takes", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = CreateTakeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const take = engine.postTake(req.auth!.userId, parsed.data);
+    res.status(201).json({ take });
+  });
+
+  router.post("/social/takes/:takeId/like", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const take = engine.likeTake(req.auth!.userId, String(req.params.takeId));
+    res.json({ take });
+  });
+
+  router.get("/social/leaderboard", (req, res) => {
+    const mode =
+      req.query.mode === "pnl"
+        ? "pnl"
+        : req.query.mode === "tournament"
+          ? "tournament"
+          : "elo";
+    res.json({ mode, leaderboard: engine.getLeaderboard(mode) });
+  });
+
+  router.get("/social/tournament", (_req, res) => {
+    const now = Date.now();
+    const startOfWeek = now - 3 * 24 * 3600_000;
+    const endOfWeek = now + 4 * 24 * 3600_000;
+    res.json({
+      tournament: {
+        title: "Full Orbit 5-Min Sprint",
+        prize_pool_usdc: "1000.00",
+        prizes: ["600.00", "300.00", "100.00"],
+        min_volume_dollars: 50,
+        starts_ts_ms: startOfWeek,
+        ends_ts_ms: endOfWeek,
+        standings: engine.getLeaderboard("tournament"),
+      },
+    });
+  });
+
+  router.get("/social/users/:username", (req, res) => {
+    const uid = engine.usersByUsername.get(String(req.params.username).toLowerCase());
+    if (!uid) {
+      res.status(404).json({ code: "NOT_FOUND", message: "Trader not found" });
+      return;
+    }
+    const user = engine.requireUser(uid);
+    res.json({
+      profile: formatUserSummary(user, engine),
+      positions: engine.getPositionsForUser(uid),
+    });
+  });
+
+  // Error handler for ApiError
+  router.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ApiError) {
+      res.status(err.statusCode).json({ code: err.code, message: err.message });
+      return;
+    }
+    console.error("[api error]", err);
+    res.status(500).json({ code: "INTERNAL_ERROR", message: "Internal server error" });
+  });
+
+  return router;
+}
+
+function formatUserSummary(
+  user: ReturnType<MatchingEngine["requireUser"]>,
+  engine: MatchingEngine,
+) {
+  const tier = getEloTier(user.elo);
+  return {
+    user_id: user.userId,
+    username: user.username,
+    stellar_address: user.stellarAddress,
+    avatar_seed: user.avatarSeed,
+    cash: stroopsToDollarsStr(user.cashStroops),
+    buying_power: stroopsToDollarsStr(engine.getAvailableBuyingPowerStroops(user)),
+    trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+    elo: user.elo,
+    elo_tier: tier.label,
+    wins: user.wins,
+    losses: user.losses,
+    volume: user.volumeDollars.toFixed(2),
+    realized_pnl: stroopsToDollarsStr(user.realizedPnlStroops),
+    reward_points: user.rewardPoints,
+  };
+}

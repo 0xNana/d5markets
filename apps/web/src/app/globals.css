@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+:root {
+  --ph-bg: #0b0b11;
+  --ph-surface: #151520;
+  --ph-raised: #0f0f17;
+  --ph-text: #ffffff;
+  --ph-secondary: rgba(255, 255, 255, 0.7);
+  --ph-label: rgba(255, 255, 255, 0.5);
+  --ph-muted: #a5adbe;
+  --ph-dim: #939bad;
+  --ph-faint: rgba(255, 255, 255, 0.3);
+  --ph-tint: rgba(255, 255, 255, 0.03);
+  --ph-hover: rgba(255, 255, 255, 0.04);
+  --ph-active: rgba(255, 255, 255, 0.08);
+  --ph-border: rgba(255, 255, 255, 0.06);
+  --ph-border-panel: rgba(255, 255, 255, 0.08);
+  --ph-border-input: #1e2433;
+  --ph-border-button: rgba(255, 255, 255, 0.2);
+  --ph-primary: #ffffff;
+  --ph-on-primary: #0b0b11;
+  --ph-up: #00bf63;
+  --ph-down: #e02653;
+  --ph-profit: #2bd57f;
+  --ph-loss: #e02653;
+  --ph-warn: #fbbf24;
+  --ph-accent: #5b9dff;
+  --ph-star: #facc15;
+  --ph-boost: #f5b942;
+  --ph-boost-gold: #f0cd6a;
+  --ph-boost-soft: rgba(230, 194, 90, 0.45);
+  --ph-shadow-card: 0 24px 60px -20px rgba(0, 0, 0, 0.65);
+  --ph-grid-line: rgba(255, 255, 255, 0.045);
+  --ph-hero-glow: radial-gradient(circle, rgba(0, 191, 99, 0.22) 0%, rgba(91, 157, 255, 0.14) 48%, transparent 74%);
+}
+
+html.light {
+  --ph-bg: #f8fafc;
+  --ph-surface: #ffffff;
+  --ph-raised: #f1f5f9;
+  --ph-text: #0f172a;
+  --ph-secondary: #334155;
+  --ph-label: #475569;
+  --ph-muted: #475569;
+  --ph-dim: #64748b;
+  --ph-faint: #94a3b8;
+  --ph-tint: rgba(15, 23, 42, 0.03);
+  --ph-hover: rgba(15, 23, 42, 0.05);
+  --ph-active: rgba(15, 23, 42, 0.08);
+  --ph-border: rgba(15, 23, 42, 0.08);
+  --ph-border-panel: rgba(15, 23, 42, 0.11);
+  --ph-border-input: #cbd5e1;
+  --ph-border-button: rgba(15, 23, 42, 0.22);
+  --ph-primary: #0f172a;
+  --ph-on-primary: #ffffff;
+  --ph-up: #059669;
+  --ph-down: #dc2626;
+  --ph-profit: #047857;
+  --ph-loss: #b91c1c;
+  --ph-warn: #b45309;
+  --ph-accent: #2563eb;
+  --ph-boost: #d97706;
+  --ph-boost-gold: #b45309;
+  --ph-boost-soft: rgba(217, 119, 6, 0.18);
+  --ph-shadow-card: 0 20px 50px -18px rgba(15, 23, 42, 0.12), 0 4px 14px -4px rgba(15, 23, 42, 0.06);
+  --ph-grid-line: rgba(15, 23, 42, 0.045);
+  --ph-hero-glow: radial-gradient(circle, rgba(5, 150, 105, 0.14) 0%, rgba(37, 99, 235, 0.11) 48%, transparent 74%);
+}
+
+.bg-grid-pattern {
+  background-image:
+    linear-gradient(to right, var(--ph-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ph-grid-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--ph-bg);
+  color: var(--ph-text);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ticker-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ticker {
+  display: flex;
+  width: max-content;
+  animation: ticker-scroll 40s linear infinite;
+}
+
+.animate-ticker:hover {
+  animation-play-state: paused;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ph-border-panel);
+  border-radius: 9999px;
+}

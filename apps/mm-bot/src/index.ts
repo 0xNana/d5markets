@@ -1,0 +1,327 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
+import dotenv from "dotenv";
+import WebSocket from "ws";
+import { Keypair } from "@stellar/stellar-sdk";
+import {
+  type MarketWindow,
+  centsToPriceStr,
+} from "@d5markets/shared";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootEnv = path.resolve(__dirname, "../../../.env");
+if (fs.existsSync(rootEnv)) dotenv.config({ path: rootEnv });
+
+const API_URL = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const WS_URL =
+  process.env.WS_URL ?? process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:4000/trade-api/ws/v1";
+
+const BASE_HALF_SPREAD_CENTS = Number(process.env.MM_HALF_SPREAD_CENTS ?? 2);
+const REQUOTE_THRESHOLD_CENTS = Number(process.env.MM_REQUOTE_THRESHOLD_CENTS ?? 2);
+const LEVEL_SIZE_CONTRACTS = Number(process.env.MM_LEVEL_SIZE ?? 50);
+
+interface QuoteState {
+  lastFairCents: number;
+  lastQuotedAtMs: number;
+}
+
+/**
+ * Standard normal CDF approximation (Abramowitz & Stegun) for binary option fair probability.
+ */
+function normalCdf(x: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989422804014327 * Math.exp((-x * x) / 2);
+  const prob =
+    d *
+    t *
+    (0.31938153 +
+      t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x >= 0 ? 1 - prob : prob;
+}
+
+function computeFairUpCents(win: MarketWindow, spotPrice: number): number {
+  const target = Number(win.price_to_beat ?? spotPrice);
+  if (target <= 0 || spotPrice <= 0) return 50;
+
+  const secsLeft = Math.max(5, (win.close_ts_ms - Date.now()) / 1000);
+  const annualVol =
+    win.category === "crypto"
+      ? 0.72
+      : win.category === "stocks"
+        ? 0.35
+        : 0.28;
+  const timeYears = secsLeft / (365 * 24 * 3600);
+  const sigmaT = Math.max(annualVol * Math.sqrt(timeYears), 0.00025);
+  const d2 = Math.log(spotPrice / target) / sigmaT;
+  const prob = normalCdf(d2);
+  return Math.min(96, Math.max(4, Math.round(prob * 100)));
+}
+
+class D5MarketMakerBot {
+  private apiKey = process.env.MM_API_KEY ?? "";
+  private ws: WebSocket | null = null;
+  private openWindows = new Map<string, MarketWindow>();
+  private latestPrices = new Map<string, number>();
+  private quoteStates = new Map<string, QuoteState>();
+  private requoting = new Set<string>();
+  private stopped = false;
+
+  async start(): Promise<void> {
+    await this.authenticate();
+    await this.syncOpenMarkets();
+    this.connectWs();
+
+    // Periodic reconciliation loop in case of missed WS messages
+    setInterval(() => {
+      if (!this.stopped) {
+        void this.syncOpenMarkets();
+      }
+    }, 10_000);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.ws?.close();
+  }
+
+  private async authenticate(): Promise<void> {
+    if (this.apiKey) {
+      console.log("[mm-bot] Using provided MM_API_KEY");
+      return;
+    }
+
+    const mmSecret = process.env.MM_BOT_SECRET_KEY;
+    const stellarAddress =
+      mmSecret && mmSecret.startsWith("S")
+        ? Keypair.fromSecret(mmSecret).publicKey()
+        : Keypair.random().publicKey();
+
+    const authRes = await fetch(`${API_URL}/trade-api/v1/auth/passkey`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: "D5_MarketMaker",
+        stellar_address: stellarAddress,
+      }),
+    });
+    if (!authRes.ok) {
+      throw new Error(`MM auth failed: ${authRes.status} ${await authRes.text()}`);
+    }
+    const authData = (await authRes.json()) as {
+      token: string;
+      user: { user_id: string; username: string };
+    };
+
+    // Fund MM wallet via Testnet faucet
+    await fetch(`${API_URL}/trade-api/v1/portfolio/faucet`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authData.token}`,
+      },
+      body: JSON.stringify({ amount_dollars: 10_000 }),
+    });
+
+    // Mint a dedicated Live Trade API key
+    const keyRes = await fetch(`${API_URL}/trade-api/v1/portfolio/api-keys`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authData.token}`,
+      },
+      body: JSON.stringify({ name: "MM Ladder Quoter", mode: "live" }),
+    });
+    const keyData = (await keyRes.json()) as { api_key: string };
+    this.apiKey = keyData.api_key;
+    console.log(`[mm-bot] Authenticated as ${authData.user.username} (${stellarAddress.slice(0, 8)}...)`);
+  }
+
+  private async syncOpenMarkets(): Promise<void> {
+    const res = await fetch(`${API_URL}/trade-api/v1/markets?status=open`);
+    if (!res.ok) return;
+    const data = (await res.json()) as { markets: MarketWindow[] };
+
+    const activeTickers = new Set<string>();
+    for (const m of data.markets) {
+      activeTickers.add(m.ticker);
+      this.openWindows.set(m.ticker, m);
+      if (m.current_price) {
+        this.latestPrices.set(m.symbol, Number(m.current_price));
+      }
+      await this.maybeRequote(m);
+    }
+
+    // Prune closed windows
+    for (const ticker of this.openWindows.keys()) {
+      if (!activeTickers.has(ticker)) {
+        this.openWindows.delete(ticker);
+        this.quoteStates.delete(ticker);
+      }
+    }
+  }
+
+  private connectWs(): void {
+    const ws = new WebSocket(WS_URL, {
+      headers: { Authorization: `Bearer ${this.apiKey}` },
+    });
+    this.ws = ws;
+
+    ws.on("open", () => {
+      console.log("[mm-bot] Connected to WebSocket; enabling cancel_on_disconnect");
+      ws.send(JSON.stringify({ id: 1, cmd: "cancel_on_disconnect", params: { enabled: true } }));
+      ws.send(
+        JSON.stringify({
+          id: 2,
+          cmd: "subscribe",
+          params: {
+            channels: ["prices", "window_lifecycle", "fill"],
+          },
+        }),
+      );
+    });
+
+    ws.on("message", (raw) => {
+      try {
+        const env = JSON.parse(raw.toString()) as { type: string; msg: Record<string, unknown> };
+        if (env.type === "price") {
+          const sym = String(env.msg.symbol ?? "");
+          const twap = Number(env.msg.twap_60s ?? env.msg.price ?? 0);
+          if (sym && twap > 0) {
+            this.latestPrices.set(sym, twap);
+            for (const win of this.openWindows.values()) {
+              if (win.symbol === sym) {
+                void this.maybeRequote(win);
+              }
+            }
+          }
+        } else if (env.type === "window_lifecycle") {
+          if (env.msg.event === "open" || env.msg.event === "settled") {
+            void this.syncOpenMarkets();
+          }
+        } else if (env.type === "fill") {
+          console.log(
+            `[mm-bot] Fill: ${env.msg.market_ticker} ${env.msg.outcome} ${env.msg.count} @ ${env.msg.price} (rebate: $${env.msg.rebate})`,
+          );
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    });
+
+    ws.on("close", () => {
+      if (!this.stopped) {
+        console.warn("[mm-bot] WebSocket disconnected — reconnecting in 2s...");
+        setTimeout(() => this.connectWs(), 2000);
+      }
+    });
+
+    ws.on("error", (err) => {
+      console.warn("[mm-bot] WS error:", err.message);
+    });
+  }
+
+  private async maybeRequote(win: MarketWindow): Promise<void> {
+    if (this.requoting.has(win.ticker)) return;
+    if (win.status !== "open" || Date.now() >= win.close_ts_ms - 3_000) return;
+
+    const spot = this.latestPrices.get(win.symbol) ?? Number(win.current_price ?? win.price_to_beat ?? 0);
+    if (!spot) return;
+
+    const fairUpCents = computeFairUpCents(win, spot);
+    const prev = this.quoteStates.get(win.ticker);
+    if (
+      prev &&
+      Math.abs(prev.lastFairCents - fairUpCents) < REQUOTE_THRESHOLD_CENTS &&
+      Date.now() - prev.lastQuotedAtMs < 30_000
+    ) {
+      return;
+    }
+
+    this.requoting.add(win.ticker);
+    try {
+      // Cancel existing resting quotes on this window before posting fresh ladder
+      await fetch(
+        `${API_URL}/trade-api/v1/portfolio/orders?market_ticker=${encodeURIComponent(win.ticker)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${this.apiKey}` },
+        },
+      );
+
+      // Build 3-level two-sided post_only ladder around fair value
+      const batchOrders: Array<Record<string, unknown>> = [];
+      const tsNonce = crypto.randomBytes(3).toString("hex");
+
+      for (let lvl = 0; lvl < 3; lvl++) {
+        const offset = BASE_HALF_SPREAD_CENTS + lvl * 3;
+        const size = (LEVEL_SIZE_CONTRACTS * (lvl + 1)).toFixed(2);
+
+        const upBidCents = fairUpCents - offset;
+        if (upBidCents >= 1 && upBidCents <= 98) {
+          batchOrders.push({
+            market_ticker: win.ticker,
+            outcome: "up",
+            action: "buy",
+            price: centsToPriceStr(upBidCents),
+            count: size,
+            time_in_force: "good_till_canceled",
+            post_only: true,
+            client_order_id: `mm-${win.ticker}-u${lvl}-${tsNonce}`.slice(0, 64),
+          });
+        }
+
+        const downBidCents = 100 - fairUpCents - offset;
+        if (downBidCents >= 1 && downBidCents <= 98) {
+          batchOrders.push({
+            market_ticker: win.ticker,
+            outcome: "down",
+            action: "buy",
+            price: centsToPriceStr(downBidCents),
+            count: size,
+            time_in_force: "good_till_canceled",
+            post_only: true,
+            client_order_id: `mm-${win.ticker}-d${lvl}-${tsNonce}`.slice(0, 64),
+          });
+        }
+      }
+
+      if (batchOrders.length > 0) {
+        const batchRes = await fetch(`${API_URL}/trade-api/v1/portfolio/orders/batch`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${this.apiKey}`,
+          },
+          body: JSON.stringify({ orders: batchOrders }),
+        });
+        if (batchRes.ok) {
+          this.quoteStates.set(win.ticker, {
+            lastFairCents: fairUpCents,
+            lastQuotedAtMs: Date.now(),
+          });
+        }
+      }
+    } catch (err) {
+      console.warn(`[mm-bot] Requote failed for ${win.ticker}:`, (err as Error).message);
+    } finally {
+      this.requoting.delete(win.ticker);
+    }
+  }
+}
+
+const bot = new D5MarketMakerBot();
+bot.start().catch((err) => {
+  console.error("[mm-bot] Fatal error:", err);
+  process.exit(1);
+});
+
+process.on("SIGINT", () => {
+  bot.stop();
+  process.exit(0);
+});
+process.on("SIGTERM", () => {
+  bot.stop();
+  process.exit(0);
+});
