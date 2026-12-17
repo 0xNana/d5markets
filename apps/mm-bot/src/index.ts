@@ -69,7 +69,7 @@ class D5MarketMakerBot {
   private stopped = false;
 
   async start(): Promise<void> {
-    await this.authenticate();
+    await this.authenticateWithRetry();
     await this.syncOpenMarkets();
     this.connectWs();
 
@@ -84,6 +84,22 @@ class D5MarketMakerBot {
   stop(): void {
     this.stopped = true;
     this.ws?.close();
+  }
+
+  private async authenticateWithRetry(): Promise<void> {
+    const maxAttempts = 20;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await this.authenticate();
+        return;
+      } catch (err) {
+        if (attempt === maxAttempts) throw err;
+        console.warn(
+          `[mm-bot] Waiting for API at ${API_URL} (attempt ${attempt}/${maxAttempts}): ${(err as Error).message}`,
+        );
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
   }
 
   private async authenticate(): Promise<void> {

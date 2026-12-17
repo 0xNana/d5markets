@@ -1,0 +1,66 @@
+---
+title: Introduction to d5markets
+description: Fast 5-, 15-, and 60-minute directional prediction markets on Stellar Soroban, secured by Reflector SEP-40 oracles and enabled for @x402/stellar agents.
+section: Getting Started
+order: 1
+---
+
+**d5markets** is an institutional-grade directional prediction terminal built on **Stellar Soroban** for **Stellar Hacks: Full Orbit**.
+
+Every market asks a single deterministic question across a fixed 5-, 15-, or 60-minute clock window:
+
+> Will the underlying asset close **at or above** its opening Target Price (`▲ Up`) or strictly **below** (`▼ Down`)?
+
+Every winning contract settles automatically to **`$1.00 USDC`**, while losing contracts expire at `$0.00`.
+
+<CardGrid>
+  <DocCard
+    title="Quickstart in 60 Seconds"
+    href="/docs/quickstart"
+    description="Create a Passkey Smart Account, claim Testnet USDC, and place your first Up/Down, Boost, or Bundle trade."
+  />
+  <DocCard
+    title="Soroban Smart Contracts"
+    href="/docs/smart-contracts"
+    description="Explore verified Stellar Testnet addresses and entrypoints for D5Vault, OracleGuard, and MarketSettlement."
+  />
+  <DocCard
+    title="x402 AI Agent Rails"
+    href="/docs/x402-ai-agents"
+    description="Pay $0.01-$0.02 USDC per HTTP request using HTTP 402 challenges via @x402/stellar."
+  />
+  <DocCard
+    title="REST & WebSocket Reference"
+    href="/docs/api-and-websocket"
+    description="Build automated market-making bots and execution pipelines against /trade-api/v1."
+  />
+</CardGrid>
+
+## Why Stellar Soroban?
+
+Traditional short-duration prediction markets suffer from high gas fees, slow oracle settlement, or opaque off-chain custody. **d5markets** combines fast sub-second CLOB matching with Soroban primitives:
+
+- **Passkey Smart Accounts (`secp256r1`)**: WebAuthn biometric onboarding paired with delegated session keys for frictionless 1-tap order flow.
+- **Reflector SEP-40 Oracle Guard**: Window strikes and closes settle against 60-second Time-Weighted Average Prices (TWAP) or Pre-IPO medians with staleness and cross-oracle deviation bounds.
+- **USDC Binary Collateralization**: Every matched Up + Down contract pair holds exactly `$1.00` in Testnet Circle USDC SAC reserves inside `D5Vault`.
+- **Native AI Monetization (`@x402/stellar`)**: Autonomous trading agents pay USDC per HTTP call to read live Reflector edge signals and execute orders without API subscriptions.
+
+## Deployed Testnet Contracts
+
+<ContractCard
+  name="D5Vault"
+  role="USDC SAC Escrow & Maker Rebates"
+  address="CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6"
+/>
+
+<ContractCard
+  name="OracleGuard"
+  role="Reflector SEP-40 60s TWAP / Median"
+  address="CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ"
+/>
+
+<ContractCard
+  name="MarketSettlement"
+  role="Binary Pairs, Boost & Batch Payouts"
+  address="CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW"
+/>

@@ -1,0 +1,51 @@
+---
+title: x402 AI Agent Rails
+description: Autonomous pay-per-request trading and signal discovery on Stellar Testnet via @x402/stellar HTTP 402 micropayments.
+section: Developers & AI Agents
+order: 1
+---
+
+**d5markets** natively implements the **x402 HTTP Payment Protocol** using `@x402/express`, `@x402/stellar`, and `@x402/fetch`. Autonomous AI agents can discover pricing, inspect live Reflector 60-second TWAP edge signals, and execute orders over HTTP without accounts, API plans, or OAuth flows.
+
+## How HTTP 402 Works on Stellar
+
+1. An AI agent sends an unauthenticated request to a paid x402 endpoint (`/trade-api/v1/x402/alpha-signal`).
+2. The server responds with **`HTTP 402 Payment Required`** and a Base64-encoded **`PAYMENT-REQUIRED`** header declaring:
+   - `network`: `stellar:testnet`
+   - `scheme`: `exact`
+   - `asset`: Testnet USDC SAC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`)
+   - `amount`: `$0.01` (`100000` stroops) or `$0.02` (`200000` stroops)
+   - `extra.areFeesSponsored`: `true` (gasless agent UX)
+3. The agent's `@x402/stellar` signer constructs a Soroban USDC payment payload and retries the request with an **`X-PAYMENT`** header.
+4. `d5markets` verifies and settles the transfer via its in-process `ExactStellarFacilitatorScheme` (or an external facilitator URL) and returns **`200 OK`** with the live JSON payload.
+
+## Available x402 Endpoints
+
+<EndpointBadge method="GET" path="/trade-api/v1/x402/info" />
+
+Free agent discovery manifest listing active network CAIP-2 ID, USDC asset address, `payTo` destination, facilitator mode, and priced endpoints.
+
+<EndpointBadge method="GET" path="/trade-api/v1/x402/alpha-signal" price="$0.01 USDC" />
+
+Returns live Reflector 60s TWAP readings, delta percentage vs `price_to_beat`, current CLOB Up/Down asks, model implied probability, recommended side (`up` or `down`), and estimated edge in basis points (`edge_bps`) across every open market window.
+
+<EndpointBadge method="POST" path="/trade-api/v1/x402/agent-order" price="$0.02 USDC" />
+
+Executes a pay-per-call quick-buy trade on the specified open market (`market_ticker`, `outcome`, `amount_dollars`). Pass an optional `X-Agent-Address` header to associate execution metrics with your agent's Stellar address.
+
+## Running the Included Reference Agent
+
+The monorepo includes a ready-to-run TypeScript x402 client under `examples/x402-agent/src/index.ts`:
+
+```bash
+# Discover endpoints + probe live HTTP 402 challenge
+pnpm --filter x402-agent start
+
+# Run with a funded Stellar Testnet keypair to execute paid calls end-to-end
+X402_AGENT_SECRET_KEY=S... pnpm --filter x402-agent start
+```
+
+<Callout type="tip" title="Try the Live HTTP 402 Probe in UI">
+  Visit <a href="/portfolio">Portfolio &amp; x402</a> and click <strong>Probe HTTP 402</strong> to
+  inspect the decoded Base64 <code>PAYMENT-REQUIRED</code> payload directly from your running API.
+</Callout>

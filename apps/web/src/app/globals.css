@@ -1,37 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --ph-bg: #0b0b11;
-  --ph-surface: #151520;
-  --ph-raised: #0f0f17;
-  --ph-text: #ffffff;
-  --ph-secondary: rgba(255, 255, 255, 0.7);
-  --ph-label: rgba(255, 255, 255, 0.5);
-  --ph-muted: #a5adbe;
-  --ph-dim: #939bad;
-  --ph-faint: rgba(255, 255, 255, 0.3);
+  --ph-bg: #090a0f;
+  --ph-surface: #11131a;
+  --ph-raised: #171923;
+  --ph-text: #f8fafc;
+  --ph-secondary: rgba(248, 250, 252, 0.78);
+  --ph-label: rgba(248, 250, 252, 0.56);
+  --ph-muted: #9aa3b5;
+  --ph-dim: #7f889b;
+  --ph-faint: rgba(248, 250, 252, 0.3);
   --ph-tint: rgba(255, 255, 255, 0.03);
-  --ph-hover: rgba(255, 255, 255, 0.04);
-  --ph-active: rgba(255, 255, 255, 0.08);
-  --ph-border: rgba(255, 255, 255, 0.06);
-  --ph-border-panel: rgba(255, 255, 255, 0.08);
-  --ph-border-input: #1e2433;
-  --ph-border-button: rgba(255, 255, 255, 0.2);
+  --ph-hover: rgba(255, 255, 255, 0.045);
+  --ph-active: rgba(255, 255, 255, 0.09);
+  --ph-border: rgba(255, 255, 255, 0.07);
+  --ph-border-panel: rgba(255, 255, 255, 0.11);
+  --ph-border-input: #232738;
+  --ph-border-button: rgba(255, 255, 255, 0.22);
   --ph-primary: #ffffff;
-  --ph-on-primary: #0b0b11;
+  --ph-on-primary: #090a0f;
   --ph-up: #00bf63;
   --ph-down: #e02653;
   --ph-profit: #2bd57f;
-  --ph-loss: #e02653;
+  --ph-loss: #f43f5e;
   --ph-warn: #fbbf24;
   --ph-accent: #5b9dff;
   --ph-star: #facc15;
   --ph-boost: #f5b942;
   --ph-boost-gold: #f0cd6a;
-  --ph-boost-soft: rgba(230, 194, 90, 0.45);
-  --ph-shadow-card: 0 24px 60px -20px rgba(0, 0, 0, 0.65);
-  --ph-grid-line: rgba(255, 255, 255, 0.045);
-  --ph-hero-glow: radial-gradient(circle, rgba(0, 191, 99, 0.22) 0%, rgba(91, 157, 255, 0.14) 48%, transparent 74%);
+  --ph-boost-soft: rgba(230, 194, 90, 0.4);
+  --ph-shadow-card: 0 22px 48px -20px rgba(0, 0, 0, 0.65);
 }
 
 html.light {
@@ -45,12 +43,12 @@ html.light {
   --ph-dim: #64748b;
   --ph-faint: #94a3b8;
   --ph-tint: rgba(15, 23, 42, 0.03);
-  --ph-hover: rgba(15, 23, 42, 0.05);
+  --ph-hover: rgba(15, 23, 42, 0.045);
   --ph-active: rgba(15, 23, 42, 0.08);
   --ph-border: rgba(15, 23, 42, 0.08);
-  --ph-border-panel: rgba(15, 23, 42, 0.11);
+  --ph-border-panel: rgba(15, 23, 42, 0.12);
   --ph-border-input: #cbd5e1;
-  --ph-border-button: rgba(15, 23, 42, 0.22);
+  --ph-border-button: rgba(15, 23, 42, 0.24);
   --ph-primary: #0f172a;
   --ph-on-primary: #ffffff;
   --ph-up: #059669;
@@ -61,17 +59,8 @@ html.light {
   --ph-accent: #2563eb;
   --ph-boost: #d97706;
   --ph-boost-gold: #b45309;
-  --ph-boost-soft: rgba(217, 119, 6, 0.18);
-  --ph-shadow-card: 0 20px 50px -18px rgba(15, 23, 42, 0.12), 0 4px 14px -4px rgba(15, 23, 42, 0.06);
-  --ph-grid-line: rgba(15, 23, 42, 0.045);
-  --ph-hero-glow: radial-gradient(circle, rgba(5, 150, 105, 0.14) 0%, rgba(37, 99, 235, 0.11) 48%, transparent 74%);
-}
-
-.bg-grid-pattern {
-  background-image:
-    linear-gradient(to right, var(--ph-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--ph-grid-line) 1px, transparent 1px);
-  background-size: 44px 44px;
+  --ph-boost-soft: rgba(217, 119, 6, 0.2);
+  --ph-shadow-card: 0 20px 44px -18px rgba(15, 23, 42, 0.1), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
 }
 
 * {

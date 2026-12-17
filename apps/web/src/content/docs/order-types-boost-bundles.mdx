@@ -1,0 +1,40 @@
+---
+title: Order Types, Boost & Bundles
+description: Master 1c-99c CLOB orders, 1-tap Market fills, Post-Only Limits, capped 100x Boost options, and 20-market Bundle sweeps.
+section: Trading Mechanics
+order: 2
+---
+
+**d5markets** supports four distinct execution styles tuned for both rapid directional conviction and precision liquidity provision.
+
+## 1. Binary CLOB (`1¢` to `99¢`)
+
+Every contract trades between **`$0.01` (`1¢`)** and **`$0.99` (`99¢`)**:
+
+- A complementary pair always sums to `$1.00`: if a buyer bids `54¢` for `▲ Up` and another bids `46¢` for `▼ Down`, both orders match on-book and lock `$1.00` in collateral.
+- The contract price equals the market's implied probability. Buying `▲ Up` at `40¢` pays `$1.00` on a win (`2.50×` return).
+
+## 2. Market (`1-tap` or Custom Size) vs. Limit (`Post-Only`)
+
+- **Market Buy**: Sweeps resting opposing liquidity immediately using `immediate_or_cancel` execution up to your spent dollar cap. Enable **⚡ 1-tap** in the ticket to execute `$1`, `$5`, `$10`, or `$25` orders in a single click.
+- **Limit Order**: Rests at your exact price (`1¢–99¢`) in FIFO time priority.
+  - With **Post-Only** checked (default for Limit buys), the engine rejects any order that would immediately cross the spread, guaranteeing **`0%` taker fee** and eligibility for **Maker Rebates**.
+  - Clicking any bid level inside the **Order Book** card switches the ticket to Limit mode pre-populated with that side and price.
+
+## 3. Boost (Up to `100×`, Zero Margin Calls)
+
+When **Boost** is toggled on in Market Buy mode (`$1–$100` stake):
+
+1. A portion of your stake hedges a base binary contract leg while the remainder funds a linear option spread above (`▲ Up`) or below (`▼ Down`) your **live entry strike**.
+2. Every fixed price step (`step_dollars`) the underlying moves past your strike adds `rate_per_step` to your live payout, capped cleanly at **`100×` your stake**.
+3. Your downside is **strictly capped at your initial stake**—there are no liquidations during volatile intra-window wicks.
+4. **Early Cash-Out**: Lock in accrued Boost gains any time before the final `60 seconds` of a window.
+
+<Callout type="warn" title="Last-Minute Boost Window">
+  New Boost entries and Boost early cash-outs close during the final <strong>60 seconds</strong> of
+  every window to protect against late-window option pinning.
+</Callout>
+
+## 4. Multi-Market Bundles (`/explore`)
+
+Use the **Bundle Sweeper** on the [Browse & Bundles](/explore) page to toggle Bundle Mode, add up to **`20` active markets** with independent `▲ Up` / `▼ Down` picks and dollar allocations, attach an optional social Take, and execute the entire basket in one `POST /trade-api/v1/portfolio/bundle` call.

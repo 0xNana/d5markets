@@ -1,0 +1,46 @@
+---
+title: How Windows Work
+description: Deterministic clock-aligned intervals, 60s Reflector TWAP/median oracle protection, and settlement tie rules.
+section: Trading Mechanics
+order: 1
+---
+
+Every asset series on **d5markets** runs continuously on a fixed UTC clock grid so windows roll seamlessly from one round to the next.
+
+## Supported Markets & Cadences
+
+| Asset | Category | Cadences | Boost Enabled | Step Size |
+| :--- | :--- | :--- | :--- | :--- |
+| **BTC** | Crypto | `5 min`, `15 min` | Yes | `$10.00` |
+| **ETH** | Crypto | `5 min`, `15 min` | Yes | `$2.00` |
+| **SOL** | Crypto | `5 min` | Yes | `$0.25` |
+| **XLM** | Crypto | `5 min` | Yes | `$0.01` |
+| **AAPL / NVDA / TSLA** | Stocks | `15 min` | Yes (`AAPL`, `NVDA`) | `$0.10-$0.25` |
+| **OPENAI / ANTHROPIC** | Pre-IPO | `60 min` | No | — |
+
+## Strike Locking (`Price to Beat`)
+
+When a window opens at timestamp `T`:
+
+1. `WindowScheduler` reads the rolling 60-second price window from **OracleGuard** (`Reflector SEP-40` for core crypto pairs).
+2. If the previous round just settled, the new window's **Price to beat** inherits cleanly from the prior round's settlement price, creating an unbroken reference chain across windows.
+3. For crypto and equity windows, settlement prices use a **60-second TWAP**; Pre-IPO synthetic valuation feeds (`OPENAI`, `ANTHROPIC`) use a **60-second median** to dampen outliers.
+
+## The `Up` Tie Rule
+
+Resolution is deterministic to 4 decimal places (`market-settlement::resolves_up`):
+
+```rust
+pub fn resolves_up(price_to_beat: i128, final_price: i128) -> bool {
+    final_price >= price_to_beat
+}
+```
+
+- If `final_price >= price_to_beat` (including an exact unchanged close), **▲ Up wins** and pays `$1.00` per `Up` contract.
+- **▼ Down wins** only when `final_price < price_to_beat`.
+
+<Callout type="info" title="Oracle Staleness & Cross-Oracle Deviation Bounds">
+  <code>OracleGuard</code> enforces configurable staleness limits (default <code>300s</code>) and
+  cross-oracle deviation checks (default <code>200 bps</code>). If a primary feed exceeds tolerance
+  or goes stale, settlement blocks rather than settling on manipulated prices.
+</Callout>

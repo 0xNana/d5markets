@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#090a0f"/>
+  <rect x="8" y="8" width="496" height="496" rx="104" stroke="#ffffff" stroke-opacity="0.14" stroke-width="6"/>
+  <!-- Crisp geometric lowercase 'd' -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M214 114H250V364H214V340C199 357 177 368 151 368C105 368 72 332 72 280C72 228 105 192 151 192C177 192 199 203 214 220V114ZM158 225C129 225 109 247 109 280C109 313 129 335 158 335C187 335 214 313 214 280C214 247 187 225 158 225Z" fill="#ffffff"/>
+  <!-- Geometric '5' -->
+  <path d="M294 148H434V184H329V236C341 229 356 225 373 225C416 225 446 254 446 296C446 340 413 370 364 370C321 370 291 346 284 310H322C328 327 343 336 364 336C391 336 409 320 409 296C409 273 391 257 365 257C347 257 332 265 324 277H290L294 148Z" fill="#ffffff"/>
+  <!-- Minimal Up / Down settlement split accent -->
+  <rect x="76" y="408" width="236" height="12" rx="6" fill="#00bf63"/>
+  <rect x="320" y="408" width="116" height="12" rx="6" fill="#e02653"/>
+</svg>

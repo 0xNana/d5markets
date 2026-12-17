@@ -142,7 +142,7 @@ function SidebarSparkline({
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isLanding = pathname === "/";
+  const isStandalone = pathname === "/" || pathname.startsWith("/docs");
 
   const user = useD5Store((s) => s.user);
   const theme = useD5Store((s) => s.theme);
@@ -178,7 +178,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { data: sideBoardData } = useQuery({
     queryKey: ["sidebar-leaderboard", boardMode],
     queryFn: () => d5Api.getLeaderboard(boardMode),
-    enabled: !isLanding && sideTab === "leaderboard",
+    enabled: !isStandalone && sideTab === "leaderboard",
     refetchInterval: 15_000,
   });
 
@@ -591,7 +591,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
-  if (isLanding) {
+  if (isStandalone) {
     return (
       <div className="min-h-screen flex flex-col bg-[var(--ph-bg)] text-[var(--ph-text)]">
         {children}
@@ -630,7 +630,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
 
           <Link href="/trade" className="flex items-center gap-2 font-bold tracking-tight text-base">
-            <span className="h-7 w-7 rounded-lg bg-[var(--ph-up)] text-[#0b0b11] flex items-center justify-center text-xs font-black">
+            <span className="h-7 w-7 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-xs font-black">
               d5
             </span>
             <span>d5markets</span>
@@ -916,6 +916,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-3.5 shrink-0 pl-4">
           <Link href="/" className="hover:text-[var(--ph-text)]">
             Overview
+          </Link>
+          <Link href="/docs" className="hover:text-[var(--ph-text)]">
+            Docs
           </Link>
           <Link href="/explore" className="hover:text-[var(--ph-text)]">
             Explore

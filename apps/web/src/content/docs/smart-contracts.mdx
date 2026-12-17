@@ -1,0 +1,63 @@
+---
+title: Stellar Soroban Smart Contracts
+description: Architecture, invariants, public entrypoints, and verified Stellar Testnet addresses for D5Vault, OracleGuard, and MarketSettlement.
+section: Stellar Protocol
+order: 1
+---
+
+**d5markets** runs three modular Soroban smart contracts written in Rust (`soroban-sdk 28`, OpenZeppelin `stellar-access` & `stellar-contract-utils`) and deployed live on **Stellar Testnet**.
+
+## Verified Testnet Deployments
+
+<ContractCard
+  name="D5Vault"
+  role="USDC SAC Escrow, Window Pools & Rebates"
+  address="CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6"
+/>
+
+<ContractCard
+  name="OracleGuard"
+  role="Reflector SEP-40 TWAP/Median & Deviation Guard"
+  address="CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ"
+/>
+
+<ContractCard
+  name="MarketSettlement"
+  role="Windows, Binary Pairs, Boost & Batch Payouts"
+  address="CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW"
+/>
+
+**External Stellar Testnet Dependencies:**
+- **USDC Stellar Asset Contract (SAC)**: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
+- **Reflector CEX/DEX Oracle (SEP-40)**: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` (`14` decimal precision)
+
+---
+
+## 1. D5Vault (`contracts/vault`)
+
+Manages Circle USDC SAC escrow, per-window pool segregation (`pool_id`), available user balances, maker rebates, and protocol fees.
+
+- `initialize(admin, usdc_token, fee_collector)` — Sets SAC token, admin, and fee collector.
+- `deposit(user, amount)` / `withdraw(user, to, amount)` — Pulls/pushes USDC SAC funds with overflow-checked `i128` stroop math and pause guards.
+- `lock_to_pool(settler, user, pool_id, amount)` — Moves collateral from a trader's available balance into the market window pool (`pool_balance(pool_id)`).
+- `payout_from_pool(settler, pool_id, to, amount)` — Disburses settled winnings from the isolated window pool.
+- `distribute_fee_and_rebate(settler, payer, maker, total_fee, rebate_amount)` — Routes net taker fee to `collected_fees` and credits maker rebates directly.
+
+## 2. OracleGuard (`contracts/oracle-guard`)
+
+Protects settlement against flash wicks, stale feeds, and single-oracle divergence.
+
+- `configure_feed(symbol, asset, cadence_mode, fallback_enabled)` — Maps asset symbols to SEP-40 `Asset::Other(Symbol)` feeds and selects `TWAP` vs `Median` mode.
+- `update_guard_params(max_staleness_secs, max_deviation_bps, secondary_oracle)` — Sets staleness (`300s` default) and cross-oracle divergence caps (`200 bps` default).
+- `get_guarded_spot(symbol)` — Reads live SEP-40 `lastprice` with staleness & deviation validation.
+- `compute_window_price(symbol, boundary_ts)` — Computes 60-second historical TWAP or median via SEP-40 `prices(asset, records)` and snapshots the boundary price on-chain.
+
+## 3. MarketSettlement (`contracts/market-settlement`)
+
+Coordinates rolling windows, `$1.00` binary pairs, Boost orders, and payouts.
+
+- `create_series(series_id, feed_symbol, cadence_secs)` — Registers `BTC5M`, `BTC15M`, `ETH5M`, `SOL5M`, and `XLM5M`.
+- `open_window(operator, series_id, window_id, open_ts, close_ts, prev_window_id)` — Chains `price_to_beat` from the prior settled window or queries `OracleGuard::compute_window_price`.
+- `mint_pair(window_id, up_buyer, down_buyer, contracts, up_price_cents)` — Splits `$1.00` collateral across opposing buyers (`up_price + down_price = $1.00`) and locks the pair inside `D5Vault`.
+- `place_boost` / `cash_out_boost` / `claim_boost` — Issues capped-downside Boost spreads up to `100×` and handles early exits prior to the final `60` seconds.
+- `settle_window(window_id)` & `settle_payout_batch(window_id, users)` — Evaluates `resolves_up(price_to_beat, final_price)` (`final >= target`) and settles winning batches atomically.

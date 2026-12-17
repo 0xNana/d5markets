@@ -1,0 +1,40 @@
+---
+title: Social Feed, Elo Rating & Portfolio
+description: How directional Takes, 1-click Copy Trading, Bronze-to-Prophet Elo tiers, and Portfolio P&L analytics work.
+section: Getting Started
+order: 3
+---
+
+Beyond pure order book execution, **d5markets** turns short-horizon trading into a transparent competitive arena.
+
+## Social Takes & 1-Click Copy Trading
+
+After any quick-buy or Boost trade, the terminal invites you to attach a short **Take** (`<= 280` characters) explaining your thesis.
+
+- Every Take published posts live to `/feed`, the market **Takes** tab, and the floating sidebar's **Feed** tab, awarding **`+10` Creator Rewards points**.
+- Other traders browsing [Live Feed](/feed) can **Like** Takes (`+2 pts` to the author) or execute a **1-Click Copy Trade**, opening an equivalent `$5.00` opposing-book fill on the same window (`+5 pts` to the author).
+
+## Competitive Elo Tiers (`Bronze 1` → `Prophet`)
+
+Every settled window updates each participant's skill rating (`elo`) using implied odds difficulty (`entryPriceCents`), dollar conviction, and outcome accuracy:
+
+| Tier | Minimum Elo | Divisions |
+| :--- | :--- | :--- |
+| **Prophet** | `2000+` | Apex tier |
+| **Diamond** | `1500+` | `1` · `2` · `3` (`1840+`) |
+| **Emerald** | `1050+` | `1` · `2` · `3` (`1350+`) |
+| **Platinum** | `675+` | `1` · `2` · `3` (`925+`) |
+| **Gold** | `375+` | `1` · `2` · `3` (`575+`) |
+| **Silver** | `150+` | `1` · `2` · `3` (`300+`) |
+| **Bronze** | `0+` | `1` (`< 50`) · `2` (`50+`) · `3` (`100+`) |
+
+Track live standings sorted by **Realized P&L**, **Elo Rating**, or **Volume** on the [Leaderboard](/leaderboard).
+
+## Portfolio, P&L Curve & x402 Console
+
+Visit [Portfolio & x402](/portfolio) to monitor:
+
+- **Cumulative P&L Baseline Chart**: Powered by `lightweight-charts`, plotting realized P&L across settled fills.
+- **Open Positions, Resting Limits & Fill History**: With one-click order cancellation and market exit.
+- **Creator Rewards Claim**: Redeem `500` points for `$5.00` Trade Credit.
+- **API Keys & Live x402 Probe**: Generate bot credentials and inspect live HTTP `402` challenges from `/trade-api/v1/x402/alpha-signal`.

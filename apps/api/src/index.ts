@@ -13,13 +13,14 @@ import { createX402Router } from "./routes/x402.js";
 
 async function main(): Promise<void> {
   const app = express();
-  app.use(helmet());
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cors({ origin: config.corsOrigin === "*" ? true : config.corsOrigin.split(","), credentials: true }));
   app.use(express.json());
 
   // Optional Redis connection for pub/sub & health checks (non-fatal if offline)
   let redisConnected = false;
   const redis = new Redis(config.redisUrl, {
+    family: 0,
     lazyConnect: true,
     maxRetriesPerRequest: 1,
     retryStrategy: () => null,

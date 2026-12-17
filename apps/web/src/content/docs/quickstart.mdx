@@ -1,0 +1,39 @@
+---
+title: Quickstart Guide
+description: Connect with a Passkey Smart Account, fund your account with Testnet USDC, and place your first trade on d5markets.
+section: Getting Started
+order: 2
+---
+
+Start trading 5-minute directional markets on **d5markets** in under a minute.
+
+## 1. Sign In with a Passkey Smart Account
+
+Open the [Trading Terminal](/trade) and click **Login** in the top-right header:
+
+- **WebAuthn Passkey (`secp256r1`)**: Generates a Stellar address and registers a biometric credential via `navigator.credentials.create` alongside a delegated session token for 1-tap order flow.
+- **Instant Demo Session**: Prefer zero prompts? Choose the Demo sign-in path in the modal to spin up a fresh trader handle funded with demo cash and trade credit immediately.
+
+<Callout type="tip" title="Trade Credit Priority">
+  New accounts start with a <strong>$10.00 Trade Credit</strong> bonus alongside cash balance.
+  Trade Credit is consumed automatically before cash on eligible quick buys, and any profits paid
+  at settlement belong to you in full.
+</Callout>
+
+## 2. Fund Your Balance via Testnet Faucet
+
+Click your **Cash** pill in the header at any time to open the Testnet deposit modal or hit the faucet CTA. Your **Buying Power** updates immediately so you can quote resting Limit bids or take liquidity via Market orders.
+
+## 3. Pick a Rolling Window & Trade
+
+1. Select any asset from the **floating left sidebar shell** (for example `BTC`, `ETH`, `SOL`, `XLM`, `AAPL`, `NVDA`, or `OPENAI`).
+2. Review the **To beat** strike price, live **1 Hz Spot** trace, and the **60s TWAP** readout above the chart.
+3. Choose an interval tab (`5 min`, `15 min`, or `60 min`).
+4. In the right **Order Ticket**, choose **▲ Up** or **▼ Down**:
+   - **Market Mode**: Enter a dollar amount (or tap `+$1`, `+$5`, `+$10`, `+$100`) or enable **⚡ 1-tap** to buy with a single click.
+   - **Limit Mode**: Click any depth level in the **Order Book** accordion to prefill price and side, toggle **Post-Only** for `0%` maker fees + rebates, and submit.
+   - **Boost Mode**: Toggle **Boost** in Market mode for up to `100×` capped linear upside per dollar step above your entry strike.
+
+## 4. Track Settlement & Claim Creator Rewards
+
+When the countdown reaches `0:00`, **OracleGuard** resolves the window automatically and credits winning positions `$1.00` per contract. Share a **Take** after your fill to earn `+10 pts` toward **Creator Rewards** (`500 pts = $5.00` trade credit in [Portfolio](/portfolio)).

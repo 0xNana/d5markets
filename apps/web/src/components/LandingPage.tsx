@@ -6,7 +6,7 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
-  Bot,
+  BookOpen,
   Check,
   ChevronDown,
   Copy,
@@ -49,17 +49,6 @@ const CONTRACTS = [
 ];
 
 const TAPE_SYMBOLS = ["BTC", "ETH", "SOL", "XLM", "AAPL", "NVDA", "OPENAI"];
-
-const ASSET_BADGE_COLORS: Record<string, string> = {
-  BTC: "bg-[#f7931a]/15 text-[#f7931a] border-[#f7931a]/30",
-  ETH: "bg-[#627eea]/15 text-[#7c94ff] border-[#627eea]/30",
-  SOL: "bg-[#14f195]/15 text-[#059669] border-[#14f195]/30",
-  XLM: "bg-[#5b9dff]/15 text-[#2563eb] border-[#5b9dff]/30",
-  AAPL: "bg-slate-400/15 text-[var(--ph-text)] border-slate-400/25",
-  NVDA: "bg-[#76b900]/15 text-[#65a30d] border-[#76b900]/30",
-  TSLA: "bg-[#e31937]/15 text-[#e11d48] border-[#e31937]/30",
-  OPENAI: "bg-emerald-500/15 text-[var(--ph-profit)] border-emerald-500/30",
-};
 
 const BASE_SPOT: Record<string, number> = {
   BTC: 96420.5,
@@ -210,7 +199,7 @@ function MiniCurve({
       >
         <defs>
           <linearGradient id={safeId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.26" />
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.18" />
             <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
           </linearGradient>
         </defs>
@@ -230,12 +219,12 @@ function MiniCurve({
           d={linePath}
           fill="none"
           stroke={strokeColor}
-          strokeWidth="2.1"
+          strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx={lastPt.x} cy={lastPt.y} r="4" fill={strokeColor} />
-        <circle cx={lastPt.x} cy={lastPt.y} r="8" fill={strokeColor} fillOpacity="0.2" />
+        <circle cx={lastPt.x} cy={lastPt.y} r="3.75" fill={strokeColor} />
+        <circle cx={lastPt.x} cy={lastPt.y} r="7.5" fill={strokeColor} fillOpacity="0.18" />
       </svg>
       {showFooter && (
         <div className="flex items-center justify-between text-[10px] text-[var(--ph-dim)] px-1 pt-1">
@@ -449,13 +438,13 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--ph-bg)] text-[var(--ph-text)] transition-colors duration-200">
-      {/* Live Oracle Ticker Strip */}
-      <div className="border-b border-[var(--ph-border)] bg-[var(--ph-raised)] text-[11px] py-1.5 px-4">
+      {/* Live Market Ticker Strip */}
+      <div className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)] text-[11px] py-1.5 px-4">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-2 shrink-0">
             <span
               className={`h-2 w-2 rounded-full ${
-                wsOnline ? "bg-[var(--ph-up)] animate-pulse" : "bg-[var(--ph-accent)] animate-pulse"
+                wsOnline ? "bg-[var(--ph-up)] animate-pulse" : "bg-[var(--ph-dim)]"
               }`}
             />
             <span className="font-semibold text-[var(--ph-secondary)]">
@@ -492,15 +481,15 @@ export function LandingPage() {
         </div>
       </div>
 
-      {/* Consistent Institutional Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/90 backdrop-blur-md">
+      {/* Institutional Sticky Header */}
+      <header className="sticky top-0 z-40 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 shrink-0">
             <Link
               href="/"
               className="flex items-center gap-2 font-bold text-base tracking-tight"
             >
-              <span className="h-7 w-7 rounded-lg bg-[var(--ph-up)] text-[#0b0b11] flex items-center justify-center text-xs font-black">
+              <span className="h-7 w-7 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-xs font-black">
                 d5
               </span>
               <span>d5markets</span>
@@ -523,6 +512,9 @@ export function LandingPage() {
             <a href="#contracts" className="hover:text-[var(--ph-text)] transition">
               Contracts
             </a>
+            <Link href="/docs" className="hover:text-[var(--ph-text)] transition">
+              Docs
+            </Link>
             <a href="#faq" className="hover:text-[var(--ph-text)] transition">
               FAQ
             </a>
@@ -547,18 +539,13 @@ export function LandingPage() {
       </header>
 
       <main className="flex-1">
-        {/* Hero Section */}
-        <section className="relative overflow-hidden border-b border-[var(--ph-border)] bg-grid-pattern">
-          <div
-            className="pointer-events-none absolute -top-44 left-1/2 -translate-x-1/2 h-[480px] w-[960px] rounded-full blur-3xl"
-            style={{ background: "var(--ph-hero-glow)" }}
-          />
-
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-22 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        {/* Clean Institutional Hero (zero background glow gradients or green boxes) */}
+        <section className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-7 space-y-6">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ph-profit)]">
-                  <span className="h-2 w-2 rounded-full bg-[var(--ph-up)] animate-pulse" />
+                <span className="h-2 w-2 rounded-full bg-[var(--ph-up)]" />
+                <span className="font-semibold text-[var(--ph-text)]">
                   {wsOnline ? "Live on Stellar Testnet" : "Stellar Testnet Verified"}
                 </span>
                 <span className="text-[var(--ph-faint)]">•</span>
@@ -567,10 +554,10 @@ export function LandingPage() {
                 </span>
               </div>
 
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06]">
-                5-Minute Directional Markets Built for{" "}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-[var(--ph-up)] via-[var(--ph-profit)] to-[var(--ph-accent)]">
-                  Speed &amp; Certainty.
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06] text-[var(--ph-text)]">
+                5-Minute Directional Markets{" "}
+                <span className="text-[var(--ph-muted)]">
+                  Built for Speed &amp; Certainty.
                 </span>
               </h1>
 
@@ -578,10 +565,10 @@ export function LandingPage() {
                 Trade fully collateralized{" "}
                 <strong className="text-[var(--ph-text)]">$1.00 USDC</strong>{" "}
                 Up/Down interval contracts across crypto, US equities, and Pre-IPO
-                valuations. Authenticate with a{" "}
+                valuations. Sign in with a{" "}
                 <strong className="text-[var(--ph-text)]">Passkey Smart Account</strong>,
                 amplify moves up to{" "}
-                <strong className="text-[var(--ph-boost-gold)]">100× with Boost</strong>,
+                <strong className="text-[var(--ph-text)]">100× with Boost</strong>,
                 or route AI agents via{" "}
                 <strong className="text-[var(--ph-text)]">x402 micropayments</strong>.
               </p>
@@ -589,43 +576,45 @@ export function LandingPage() {
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   href="/trade"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] font-bold text-sm hover:opacity-95 transition shadow-sm"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-bold text-sm hover:opacity-90 transition"
                 >
                   Start Trading <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   href="/explore"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold hover:border-[var(--ph-border-button)] transition"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
                 >
-                  <Layers className="h-4 w-4 text-[var(--ph-accent)]" /> Explore &amp; Bundles
+                  <Layers className="h-4 w-4 text-[var(--ph-muted)]" /> Explore &amp; Bundles
                 </Link>
                 <Link
-                  href="/portfolio"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] text-sm font-medium text-[var(--ph-secondary)] hover:text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
+                  href="/docs/quickstart"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
                 >
-                  <Bot className="h-4 w-4 text-[var(--ph-boost-gold)]" /> x402 Console
+                  <BookOpen className="h-4 w-4 text-[var(--ph-muted)]" /> Read Docs
                 </Link>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-[var(--ph-border)] max-w-2xl">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-6 border-t border-[var(--ph-border)] max-w-2xl">
                 <div>
-                  <div className="text-xl font-bold tabular-nums">$1.00</div>
+                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
+                    $1.00
+                  </div>
                   <div className="text-xs text-[var(--ph-dim)]">USDC pair reserve</div>
                 </div>
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-profit)]">
+                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
                     0% Maker
                   </div>
                   <div className="text-xs text-[var(--ph-dim)]">+ fee rebates</div>
                 </div>
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-boost-gold)]">
+                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
                     100×
                   </div>
                   <div className="text-xs text-[var(--ph-dim)]">Capped Boost payoff</div>
                 </div>
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-accent)]">
+                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
                     {openMarkets.length}
                   </div>
                   <div className="text-xs text-[var(--ph-dim)]">Rolling windows</div>
@@ -633,14 +622,14 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Flagship Live Terminal Preview */}
+            {/* Flagship Live Terminal Preview Card */}
             <div className="lg:col-span-5">
               <div
                 className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-5 space-y-4"
                 style={{ boxShadow: "var(--ph-shadow-card)" }}
               >
                 {heroTabs.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 pb-1 border-b border-[var(--ph-border)]">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--ph-border)]">
                     <div className="flex items-center gap-1 overflow-x-auto">
                       {heroTabs.map((m) => {
                         const active = flagship?.ticker === m.ticker;
@@ -660,7 +649,7 @@ export function LandingPage() {
                         );
                       })}
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--ph-down)]/12 text-[var(--ph-loss)] tabular-nums shrink-0">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] tabular-nums shrink-0">
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-down)] animate-pulse" />
                       {flagship ? formatTimer(windowRemainingMs) : "LIVE"}
                     </span>
@@ -699,10 +688,10 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                {/* Window Progress Bar */}
+                {/* Subtle Window Progress Bar */}
                 <div className="h-1 w-full rounded-full bg-[var(--ph-raised)] overflow-hidden">
                   <div
-                    className="h-full bg-[var(--ph-accent)] transition-all duration-500"
+                    className="h-full bg-[var(--ph-text)]/45 transition-all duration-500"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -726,7 +715,7 @@ export function LandingPage() {
                     </span>
                     <span className="text-[var(--ph-loss)]">Down {downPct}% ▼</span>
                   </div>
-                  <div className="h-2 w-full rounded-full overflow-hidden bg-[var(--ph-down)]/85 flex">
+                  <div className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--ph-down)]/80 flex">
                     <div
                       className="h-full bg-[var(--ph-up)] transition-all duration-300"
                       style={{ width: `${upPct}%` }}
@@ -734,26 +723,27 @@ export function LandingPage() {
                   </div>
                 </div>
 
+                {/* Neutral Surface Execution Buttons (consistent with Light & Dark tokens) */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <Link
                     href={flagship ? `/trade/${flagship.series_ticker}` : "/trade"}
-                    className="py-2.5 px-3 rounded-xl bg-[var(--ph-up)]/12 border border-[var(--ph-up)]/35 hover:bg-[var(--ph-up)]/20 text-center transition"
+                    className="py-2.5 px-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] hover:border-[var(--ph-border-button)] text-center transition"
                   >
                     <div className="text-xs font-bold text-[var(--ph-profit)]">
                       ▲ Buy Up · {upAskCents}¢
                     </div>
-                    <div className="text-[10px] text-[var(--ph-dim)]">
+                    <div className="text-[10px] text-[var(--ph-dim)] mt-0.5 tabular-nums">
                       Pays {(100 / Math.max(1, upAskCents)).toFixed(2)}× if Up wins
                     </div>
                   </Link>
                   <Link
                     href={flagship ? `/trade/${flagship.series_ticker}` : "/trade"}
-                    className="py-2.5 px-3 rounded-xl bg-[var(--ph-down)]/12 border border-[var(--ph-down)]/35 hover:bg-[var(--ph-down)]/20 text-center transition"
+                    className="py-2.5 px-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] hover:border-[var(--ph-border-button)] text-center transition"
                   >
                     <div className="text-xs font-bold text-[var(--ph-loss)]">
                       ▼ Buy Down · {downAskCents}¢
                     </div>
-                    <div className="text-[10px] text-[var(--ph-dim)]">
+                    <div className="text-[10px] text-[var(--ph-dim)] mt-0.5 tabular-nums">
                       Pays {(100 / Math.max(1, downAskCents)).toFixed(2)}× if Down wins
                     </div>
                   </Link>
@@ -763,9 +753,9 @@ export function LandingPage() {
                   <span>Unchanged close settles ▲ Up</span>
                   <Link
                     href={flagship ? `/trade/${flagship.series_ticker}` : "/trade"}
-                    className="inline-flex items-center gap-1 text-[var(--ph-accent)] font-semibold hover:underline"
+                    className="inline-flex items-center gap-1 text-[var(--ph-text)] font-semibold hover:underline"
                   >
-                    Open full terminal <ArrowUpRight className="h-3 w-3" />
+                    Open terminal <ArrowUpRight className="h-3 w-3" />
                   </Link>
                 </div>
               </div>
@@ -776,12 +766,12 @@ export function LandingPage() {
         {/* Verified On-Chain Settlement Contracts */}
         <section
           id="contracts"
-          className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)]/50"
+          className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)]"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ph-dim)]">
-                <Lock className="h-3.5 w-3.5 text-[var(--ph-profit)]" />
+                <Lock className="h-3.5 w-3.5 text-[var(--ph-muted)]" />
                 <span>Verified Soroban Contracts · Stellar Testnet</span>
               </div>
               <span className="text-xs text-[var(--ph-muted)]">
@@ -795,17 +785,19 @@ export function LandingPage() {
               {CONTRACTS.map((c) => (
                 <div
                   key={c.name}
-                  className="rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 flex items-center justify-between gap-2"
+                  className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] p-4 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-[var(--ph-up)]" />
-                      <span className="text-xs font-bold">{c.name}</span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-up)]" />
+                      <span className="text-xs font-bold text-[var(--ph-text)]">
+                        {c.name}
+                      </span>
                     </div>
                     <div className="text-[11px] text-[var(--ph-dim)] truncate mt-0.5">
                       {c.role}
                     </div>
-                    <code className="text-[11px] font-mono text-[var(--ph-accent)] block truncate mt-1.5">
+                    <code className="text-[11px] font-mono text-[var(--ph-secondary)] block truncate mt-1.5">
                       {c.id}
                     </code>
                   </div>
@@ -813,7 +805,7 @@ export function LandingPage() {
                     <button
                       type="button"
                       onClick={() => copyContract(c.id)}
-                      className="p-1.5 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
+                      className="p-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
                       title="Copy contract ID"
                     >
                       {copiedId === c.id ? (
@@ -826,7 +818,7 @@ export function LandingPage() {
                       href={`https://stellar.expert/explorer/testnet/contract/${c.id}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="p-1.5 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
+                      className="p-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
                       title="View on Stellar Expert"
                     >
                       <ExternalLink className="h-3.5 w-3.5 text-[var(--ph-dim)]" />
@@ -838,129 +830,126 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Live Interval Markets Matrix with Mini Sparklines */}
-        <section id="markets" className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Live Interval Markets
-              </h2>
-              <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
-                Real-time 1 Hz performance curves &amp; implied probabilities across 5m, 15m, and 60m windows
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {(["all", "crypto", "stocks", "pre-ipo"] as const).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setMarketFilter(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
-                    marketFilter === cat
-                      ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
-                      : "bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[var(--ph-muted)] hover:text-[var(--ph-text)]"
-                  }`}
-                >
-                  {cat === "pre-ipo" ? "Pre-IPO" : cat}
-                </button>
-              ))}
-              <Link
-                href="/explore"
-                className="ml-2 text-xs font-semibold text-[var(--ph-accent)] hover:underline"
-              >
-                Explore all &amp; Bundles →
-              </Link>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {filteredMarkets.slice(0, 8).map((m) => {
-              const target = Number(m.price_to_beat ?? BASE_SPOT[m.symbol] ?? 0);
-              const curr = getSpotNum(m.symbol, m.current_price);
-              const green = curr >= target;
-              const { upAskCents: uC, downAskCents: dC } = computeDynamicAskCents(
-                m.up_ask,
-                m.down_ask,
-                target,
-                curr,
-              );
-              const uShare = Math.round((uC / Math.max(1, uC + dC)) * 100);
-              const badgeCls =
-                ASSET_BADGE_COLORS[m.symbol] ??
-                "bg-[var(--ph-raised)] text-[var(--ph-text)] border-[var(--ph-border)]";
-
-              return (
+        {/* Live Interval Markets Matrix */}
+        <section id="markets" className="bg-[var(--ph-bg)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                  Live Interval Markets
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
+                  Real-time 1 Hz performance curves &amp; implied probabilities across 5m, 15m, and 60m windows
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(["all", "crypto", "stocks", "pre-ipo"] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setMarketFilter(cat)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
+                      marketFilter === cat
+                        ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
+                        : "bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[var(--ph-muted)] hover:text-[var(--ph-text)]"
+                    }`}
+                  >
+                    {cat === "pre-ipo" ? "Pre-IPO" : cat}
+                  </button>
+                ))}
                 <Link
-                  key={m.ticker}
-                  href={`/trade/${m.series_ticker}`}
-                  className="group rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 space-y-3 hover:border-[var(--ph-border-button)] transition"
+                  href="/explore"
+                  className="ml-2 text-xs font-semibold text-[var(--ph-text)] hover:underline"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`h-7 w-7 rounded-lg border flex items-center justify-center text-[10px] font-bold shrink-0 ${badgeCls}`}
-                      >
-                        {m.symbol.slice(0, 3)}
-                      </span>
-                      <span className="font-bold text-sm group-hover:text-[var(--ph-accent)] transition truncate">
-                        {m.symbol} · {m.cadence_secs / 60}m
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--ph-raised)] text-[var(--ph-dim)] tabular-nums shrink-0">
-                      {formatTimer(m.close_ts_ms - nowMs)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-baseline justify-between text-xs tabular-nums">
-                    <span className="text-[var(--ph-dim)]">
-                      Beat ${formatPrice(target, m.symbol)}
-                    </span>
-                    <span
-                      className={
-                        green
-                          ? "text-[var(--ph-profit)] font-bold"
-                          : "text-[var(--ph-loss)] font-bold"
-                      }
-                    >
-                      ${formatPrice(curr, m.symbol)}
-                    </span>
-                  </div>
-
-                  <MiniCurve
-                    id={`card-${m.ticker}`}
-                    points={getCurvePoints(m.symbol)}
-                    targetPrice={target}
-                    currentPrice={curr}
-                    isUp={green}
-                    heightClass="h-12"
-                  />
-
-                  <div className="space-y-1.5">
-                    <div className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--ph-down)]/80 flex">
-                      <div
-                        className="h-full bg-[var(--ph-up)] transition-all duration-300"
-                        style={{ width: `${uShare}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[11px] font-semibold tabular-nums">
-                      <span className="text-[var(--ph-profit)]">
-                        ▲ {uC}¢ ({(100 / Math.max(1, uC)).toFixed(2)}×)
-                      </span>
-                      <span className="text-[var(--ph-loss)]">
-                        ▼ {dC}¢ ({(100 / Math.max(1, dC)).toFixed(2)}×)
-                      </span>
-                    </div>
-                  </div>
+                  Explore all &amp; Bundles →
                 </Link>
-              );
-            })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {filteredMarkets.slice(0, 8).map((m) => {
+                const target = Number(m.price_to_beat ?? BASE_SPOT[m.symbol] ?? 0);
+                const curr = getSpotNum(m.symbol, m.current_price);
+                const green = curr >= target;
+                const { upAskCents: uC, downAskCents: dC } = computeDynamicAskCents(
+                  m.up_ask,
+                  m.down_ask,
+                  target,
+                  curr,
+                );
+                const uShare = Math.round((uC / Math.max(1, uC + dC)) * 100);
+
+                return (
+                  <Link
+                    key={m.ticker}
+                    href={`/trade/${m.series_ticker}`}
+                    className="group rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 space-y-3 hover:border-[var(--ph-border-button)] transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="h-7 w-7 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] flex items-center justify-center text-[10px] font-bold shrink-0">
+                          {m.symbol.slice(0, 3)}
+                        </span>
+                        <span className="font-bold text-sm truncate">
+                          {m.symbol} · {m.cadence_secs / 60}m
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-dim)] tabular-nums shrink-0">
+                        {formatTimer(m.close_ts_ms - nowMs)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between text-xs tabular-nums">
+                      <span className="text-[var(--ph-dim)]">
+                        Beat ${formatPrice(target, m.symbol)}
+                      </span>
+                      <span
+                        className={
+                          green
+                            ? "text-[var(--ph-profit)] font-bold"
+                            : "text-[var(--ph-loss)] font-bold"
+                        }
+                      >
+                        ${formatPrice(curr, m.symbol)}
+                      </span>
+                    </div>
+
+                    <MiniCurve
+                      id={`card-${m.ticker}`}
+                      points={getCurvePoints(m.symbol)}
+                      targetPrice={target}
+                      currentPrice={curr}
+                      isUp={green}
+                      heightClass="h-12"
+                    />
+
+                    <div className="space-y-1.5">
+                      <div className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--ph-down)]/80 flex">
+                        <div
+                          className="h-full bg-[var(--ph-up)] transition-all duration-300"
+                          style={{ width: `${uShare}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] font-semibold tabular-nums">
+                        <span className="text-[var(--ph-profit)]">
+                          ▲ {uC}¢ ({(100 / Math.max(1, uC)).toFixed(2)}×)
+                        </span>
+                        <span className="text-[var(--ph-loss)]">
+                          ▼ {dC}¢ ({(100 / Math.max(1, dC)).toFixed(2)}×)
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         </section>
 
         {/* Institutional Window Lifecycle */}
         <section
           id="lifecycle"
-          className="border-t border-[var(--ph-border)] bg-[var(--ph-surface)]/40"
+          className="border-t border-[var(--ph-border)] bg-[var(--ph-surface)]"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-8">
             <div className="max-w-2xl">
@@ -979,36 +968,35 @@ export function LandingPage() {
                   icon: ShieldCheck,
                   title: "Lock Strike via Reflector TWAP",
                   desc: "On every 5m, 15m, or 60m grid boundary, OracleGuard snapshots the 60-second Reflector SEP-40 TWAP with staleness & deviation bounds.",
-                  accent: "text-[var(--ph-accent)]",
                 },
                 {
                   step: "02",
                   icon: Sparkles,
                   title: "Trade CLOB, 100× Boost, or Bundles",
                   desc: "Post resting 1¢–99¢ limits at 0% maker fee + rebates, toggle capped 100× Boost spreads, or sweep 20 markets in one atomic Bundle.",
-                  accent: "text-[var(--ph-boost-gold)]",
                 },
                 {
                   step: "03",
                   icon: Lock,
                   title: "Atomic USDC Payout on Soroban",
                   desc: "When a window closes, winning contracts automatically redeem for $1.00 USDC via MarketSettlement + D5Vault and update live Elo tiers.",
-                  accent: "text-[var(--ph-profit)]",
                 },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
                   <div
                     key={item.step}
-                    className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 space-y-3"
+                    className="rounded-2xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] p-6 space-y-3"
                   >
                     <div className="flex items-center justify-between">
-                      <span className={`text-xs font-mono font-bold ${item.accent}`}>
+                      <span className="text-xs font-mono font-bold text-[var(--ph-dim)]">
                         STEP {item.step}
                       </span>
-                      <Icon className={`h-4 w-4 ${item.accent}`} />
+                      <span className="h-8 w-8 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] flex items-center justify-center">
+                        <Icon className="h-4 w-4 text-[var(--ph-text)]" />
+                      </span>
                     </div>
-                    <h3 className="text-base font-bold">{item.title}</h3>
+                    <h3 className="text-base font-bold text-[var(--ph-text)]">{item.title}</h3>
                     <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
                       {item.desc}
                     </p>
@@ -1020,11 +1008,11 @@ export function LandingPage() {
         </section>
 
         {/* Dual-Track Ecosystem: Human Traders vs @x402/stellar AI Agents */}
-        <section id="agents" className="border-t border-[var(--ph-border)]">
+        <section id="agents" className="border-t border-[var(--ph-border)] bg-[var(--ph-bg)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 space-y-4">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ph-profit)]">
-                <Fingerprint className="h-4 w-4" /> Human Trading Terminal
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ph-dim)] uppercase tracking-wider">
+                <Fingerprint className="h-4 w-4 text-[var(--ph-text)]" /> Human Trading Terminal
               </div>
               <h3 className="text-xl font-bold">
                 Passkey Smart Accounts + Social Elo Arena
@@ -1036,21 +1024,21 @@ export function LandingPage() {
               </p>
               <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                 <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
-                  <Activity className="h-4 w-4 text-[var(--ph-accent)] mb-1.5" />
+                  <Activity className="h-4 w-4 text-[var(--ph-text)] mb-1.5" />
                   <div className="font-bold">Depth Order Book</div>
                   <div className="text-[var(--ph-dim)] mt-0.5">Click any bid level to fill Limit</div>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
-                  <Trophy className="h-4 w-4 text-[var(--ph-boost-gold)] mb-1.5" />
-                  <div className="font-bold">Bronze → Master Elo</div>
+                  <Trophy className="h-4 w-4 text-[var(--ph-text)] mb-1.5" />
+                  <div className="font-bold">Bronze → Prophet Elo</div>
                   <div className="text-[var(--ph-dim)] mt-0.5">Ranked live settlement stats</div>
                 </div>
               </div>
             </div>
 
             <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 space-y-4">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ph-boost-gold)]">
-                <Terminal className="h-4 w-4" /> @x402/stellar AI Agent Rails
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ph-dim)] uppercase tracking-wider">
+                <Terminal className="h-4 w-4 text-[var(--ph-text)]" /> @x402/stellar AI Agent Rails
               </div>
               <h3 className="text-xl font-bold">
                 HTTP 402 Pay-Per-Call Signals &amp; Execution
@@ -1067,18 +1055,26 @@ export function LandingPage() {
 ← PAYMENT-REQUIRED: stellar:testnet · 0.01 USDC
 → Retry with X-PAYMENT → 200 OK { twap_60s, edge_bps }`}
               </pre>
-              <Link
-                href="/portfolio"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ph-accent)] hover:underline"
-              >
-                Probe live HTTP 402 challenge in Portfolio <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href="/portfolio"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ph-text)] hover:underline"
+                >
+                  Probe live HTTP 402 in Portfolio <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link
+                  href="/docs/x402-ai-agents"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ph-muted)] hover:text-[var(--ph-text)] transition"
+                >
+                  x402 Docs <ArrowUpRight className="h-3 w-3" />
+                </Link>
+              </div>
             </div>
           </div>
         </section>
 
         {/* Protocol FAQ Accordion */}
-        <section id="faq" className="border-t border-[var(--ph-border)] bg-[var(--ph-surface)]/40">
+        <section id="faq" className="border-t border-[var(--ph-border)] bg-[var(--ph-surface)]">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-6">
             <div className="text-center space-y-1.5">
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -1095,7 +1091,7 @@ export function LandingPage() {
                 return (
                   <div
                     key={item.q}
-                    className="rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] overflow-hidden"
+                    className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] overflow-hidden"
                   >
                     <button
                       type="button"
@@ -1122,11 +1118,11 @@ export function LandingPage() {
         </section>
 
         {/* Pre-Footer Conversion Banner */}
-        <section className="border-t border-[var(--ph-border)]">
+        <section className="border-t border-[var(--ph-border)] bg-[var(--ph-bg)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14">
             <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-8 sm:p-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
               <div className="space-y-2 max-w-xl">
-                <div className="text-xs font-bold uppercase tracking-wider text-[var(--ph-profit)]">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--ph-dim)]">
                   Stellar Testnet · Open Access
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -1138,14 +1134,14 @@ export function LandingPage() {
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <Link
-                  href="/explore"
+                  href="/docs/quickstart"
                   className="px-5 py-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] text-xs sm:text-sm font-semibold hover:border-[var(--ph-border-button)] transition"
                 >
-                  Browse Markets
+                  Read Docs
                 </Link>
                 <Link
                   href="/trade"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] text-xs sm:text-sm font-bold hover:opacity-95 transition"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs sm:text-sm font-bold hover:opacity-90 transition"
                 >
                   Enter Trading Terminal <ArrowRight className="h-4 w-4" />
                 </Link>
@@ -1161,7 +1157,7 @@ export function LandingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-10 border-b border-[var(--ph-border)]">
             <div className="lg:col-span-4 space-y-4">
               <Link href="/" className="inline-flex items-center gap-2 font-bold text-base tracking-tight">
-                <span className="h-7 w-7 rounded-lg bg-[var(--ph-up)] text-[#0b0b11] flex items-center justify-center text-xs font-black">
+                <span className="h-7 w-7 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-xs font-black">
                   d5
                 </span>
                 <span>d5markets</span>
@@ -1174,7 +1170,7 @@ export function LandingPage() {
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[11px]">
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    wsOnline ? "bg-[var(--ph-up)] animate-pulse" : "bg-[var(--ph-accent)]"
+                    wsOnline ? "bg-[var(--ph-up)] animate-pulse" : "bg-[var(--ph-dim)]"
                   }`}
                 />
                 <span className="font-semibold text-[var(--ph-secondary)]">
@@ -1226,8 +1222,9 @@ export function LandingPage() {
                     </a>
                   </li>
                 ))}
-                <li><a href="#lifecycle" className="hover:text-[var(--ph-text)] transition">Reflector SEP-40</a></li>
-                <li><a href="#contracts" className="hover:text-[var(--ph-text)] transition">USDC SAC Collateral</a></li>
+                <li><Link href="/docs/smart-contracts" className="hover:text-[var(--ph-text)] transition">Contract Reference</Link></li>
+                <li><Link href="/docs/how-windows-work" className="hover:text-[var(--ph-text)] transition">Reflector SEP-40</Link></li>
+                <li><Link href="/docs/fees-and-rebates" className="hover:text-[var(--ph-text)] transition">Fees &amp; Rebates</Link></li>
               </ul>
             </div>
 
@@ -1236,11 +1233,11 @@ export function LandingPage() {
                 Developers
               </div>
               <ul className="space-y-2 text-xs text-[var(--ph-muted)]">
-                <li><Link href="/portfolio" className="hover:text-[var(--ph-text)] transition">HTTP 402 Probe</Link></li>
-                <li><a href="#agents" className="hover:text-[var(--ph-text)] transition">@x402/stellar Spec</a></li>
-                <li><Link href="/portfolio" className="hover:text-[var(--ph-text)] transition">API Key Manager</Link></li>
-                <li><Link href="/trade" className="hover:text-[var(--ph-text)] transition">Testnet USDC Faucet</Link></li>
-                <li><a href="#faq" className="hover:text-[var(--ph-text)] transition">Settlement Rules</a></li>
+                <li><Link href="/docs" className="hover:text-[var(--ph-text)] transition">Documentation</Link></li>
+                <li><Link href="/docs/quickstart" className="hover:text-[var(--ph-text)] transition">Quickstart Guide</Link></li>
+                <li><Link href="/docs/x402-ai-agents" className="hover:text-[var(--ph-text)] transition">@x402/stellar Spec</Link></li>
+                <li><Link href="/docs/api-and-websocket" className="hover:text-[var(--ph-text)] transition">REST &amp; WS API</Link></li>
+                <li><Link href="/portfolio" className="hover:text-[var(--ph-text)] transition">API Keys &amp; 402 Probe</Link></li>
               </ul>
             </div>
           </div>
