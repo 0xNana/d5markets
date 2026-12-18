@@ -543,17 +543,6 @@ export function LandingPage() {
         <section className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-xs">
-                <span className="h-2 w-2 rounded-full bg-[var(--ph-up)]" />
-                <span className="font-semibold text-[var(--ph-text)]">
-                  {wsOnline ? "Live on Stellar Testnet" : "Stellar Testnet Verified"}
-                </span>
-                <span className="text-[var(--ph-faint)]">•</span>
-                <span className="text-[var(--ph-muted)]">
-                  Reflector SEP-40 TWAP · @x402/stellar
-                </span>
-              </div>
-
               <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06] text-[var(--ph-text)]">
                 5-Minute Directional Markets{" "}
                 <span className="text-[var(--ph-muted)]">
