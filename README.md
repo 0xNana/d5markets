@@ -30,7 +30,7 @@ d5markets/
 | Contract | Testnet Address | Role |
 | :--- | :--- | :--- |
 | **`D5Vault`** | `CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6` | Holds Testnet USDC SAC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`), locks window pools, distributes maker rebates & protocol fees |
-| **`OracleGuard`** | `CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ` | Queries Reflector SEP-40 (`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`) for 60s TWAP/Median with staleness & cross-oracle deviation guards |
+| **`OracleGuard`** | `CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ` | Queries Reflector SEP-40 (`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`) for 60s TWAP/Median with staleness guards. Optional `SECONDARY_ORACLE_ID` enables a cross-oracle deviation check at deploy time; leave it unset for single-oracle Testnet. |
 | **`MarketSettlement`** | `CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW` | Series (`BTC5M`, `BTC15M`, `ETH5M`, `SOL5M`, `XLM5M`), binary pairs, Boost orders, `Up` tie rule (`final >= target`), batch payouts |
 
 ---
@@ -50,6 +50,12 @@ pnpm --filter api prisma:generate
 pnpm --filter api prisma:migrate
 ```
 If `DATABASE_URL` is unset, the API logs a warning and keeps matching state in memory.
+
+On boot the API seeds labeled **Demo** takes and fills with stable IDs so `/feed` looks active without claiming organic users. Restarts do not duplicate those rows when Postgres persistence is enabled.
+
+Boost step sizes used by the matching engine: BTC `$100`, ETH `$10`, SOL `$1`, XLM `$0.01`, AAPL/NVDA `$1`. OPENAI Boost is disabled. Max Boost payout is `100×` stake.
+
+`SECONDARY_ORACLE_ID` is optional. `scripts/deploy-testnet.sh` passes it to `OracleGuard.initialize` only when set. The API reports the configured value on `/trade-api/v1/exchange/status` and continues single-oracle reads when it is empty.
 *(Deployed Testnet contract IDs are already populated in `.env`, `apps/api/.env`, and `apps/web/.env.local`; run `pnpm deploy:testnet` to deploy fresh instances.)*
 
 ### 3. Build & Run Everything

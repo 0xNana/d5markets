@@ -104,6 +104,8 @@ export interface PublicTradeRecord {
   count: string;
   taker_side: Outcome;
   ts_ms: number;
+  /** True when this print was seeded as labeled demo activity, not a live matching fill. */
+  is_demo: boolean;
 }
 
 export interface PositionRecord {
@@ -161,6 +163,21 @@ export interface SocialTakeRecord {
   likes_count: number;
   copies_count: number;
   created_ts_ms: number;
+  /** True when this take was seeded as labeled demo activity, not posted by a live trader. */
+  is_demo: boolean;
+}
+
+export interface TournamentSnapshot {
+  title: string;
+  kind: "sliding";
+  demo_cash: true;
+  prize_pool_usdc: null;
+  prizes: string[];
+  min_volume_dollars: number;
+  window_ms: number;
+  starts_ts_ms: number;
+  ends_ts_ms: number;
+  standings: LeaderboardRow[];
 }
 
 export interface LeaderboardRow {

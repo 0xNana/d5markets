@@ -18,6 +18,8 @@ Every asset series on **d5markets** runs continuously on a fixed UTC clock grid 
 | **AAPL / NVDA** | Stocks | `15 min` | Yes | `$1.00` |
 | **OPENAI** | Pre-IPO | `15 min` | No | — |
 
+Boost payouts add `rate_per_step` for each full step the settlement price moves past the entry strike, then cap at `100×` the stake. These step sizes are the same constants the matching engine uses.
+
 ## Strike Locking (`Price to Beat`)
 
 When a window opens at timestamp `T`:

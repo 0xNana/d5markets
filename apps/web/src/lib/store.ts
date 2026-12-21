@@ -211,10 +211,14 @@ export const useD5Store = create<D5Store>((set) => ({
   setFeed: (feedTrades, feedTakes) => set({ feedTrades, feedTakes }),
 
   pushTrade: (trade) =>
-    set((s) => ({ feedTrades: [trade, ...s.feedTrades].slice(0, 80) })),
+    set((s) => ({
+      feedTrades: [trade, ...s.feedTrades.filter((t) => t.trade_id !== trade.trade_id)].slice(0, 80),
+    })),
 
   pushTake: (take) =>
-    set((s) => ({ feedTakes: [take, ...s.feedTakes].slice(0, 80) })),
+    set((s) => ({
+      feedTakes: [take, ...s.feedTakes.filter((t) => t.take_id !== take.take_id)].slice(0, 80),
+    })),
 
   toggleWatchlist: (symbol) =>
     set((s) => {

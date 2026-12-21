@@ -10,6 +10,7 @@ import { MatchingEngine } from "./services/matching-engine.js";
 import { WindowScheduler } from "./services/window-scheduler.js";
 import { WebAuthnService } from "./services/webauthn.js";
 import { PersistenceService } from "./services/persistence.js";
+import { seedDemoSocialActivity } from "./services/demo-social.js";
 import { createApiRouter } from "./routes/api.js";
 import { createX402Router } from "./routes/x402.js";
 
@@ -85,6 +86,13 @@ async function main(): Promise<void> {
 
   const scheduler = new WindowScheduler(engine, stellar, wsHub);
   await scheduler.start();
+  const demoSeed = seedDemoSocialActivity(engine);
+  if (demoSeed.takesAdded > 0 || demoSeed.tradesAdded > 0) {
+    console.log(
+      `[demo] Seeded ${demoSeed.takesAdded} labeled demo takes and ${demoSeed.tradesAdded} labeled demo fills`,
+    );
+  }
+  persistence?.scheduleFlush(engine, webauthn);
 
   app.get("/health", (_req, res) => {
     res.json({

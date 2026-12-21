@@ -34,6 +34,7 @@ export class PersistenceService {
       boosts,
       takes,
       likes,
+      copies,
     ] = await Promise.all([
       this.prisma.user.findMany(),
       this.prisma.webAuthnCredential.findMany(),
@@ -47,6 +48,7 @@ export class PersistenceService {
       this.prisma.boostPosition.findMany(),
       this.prisma.socialTake.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
       this.prisma.takeLike.findMany(),
+      this.prisma.takeCopy.findMany(),
     ]);
 
     const snapshot: EngineSnapshot = {
@@ -169,6 +171,7 @@ export class PersistenceService {
         count: t.count,
         taker_side: t.takerSide as "up" | "down",
         ts_ms: Number(t.tsMs),
+        is_demo: Boolean(t.isDemo) || t.id.startsWith("tr_demo_"),
       })),
       positions: positions.map((p) => ({
         userId: p.userId,
@@ -221,9 +224,11 @@ export class PersistenceService {
           likes_count: t.likesCount,
           copies_count: t.copiesCount,
           created_ts_ms: t.createdAt.getTime(),
+          is_demo: Boolean(t.isDemo) || t.id.startsWith("tk_demo_"),
         };
       }),
       takeLikes: likes.map((l) => `${l.takeId}:${l.userId}`),
+      takeCopies: copies.map((c) => `${c.takeId}:${c.userId}`),
     };
 
     engine.loadSnapshot(snapshot);
@@ -485,8 +490,11 @@ export class PersistenceService {
               count: trade.count,
               takerSide: trade.taker_side,
               tsMs: BigInt(trade.ts_ms),
+              isDemo: Boolean(trade.is_demo),
             },
-            update: {},
+            update: {
+              isDemo: Boolean(trade.is_demo),
+            },
           });
         }
 
@@ -564,11 +572,13 @@ export class PersistenceService {
               gifUrl: take.gif_url,
               likesCount: take.likes_count,
               copiesCount: take.copies_count,
+              isDemo: Boolean(take.is_demo),
               createdAt: new Date(take.created_ts_ms),
             },
             update: {
               likesCount: take.likes_count,
               copiesCount: take.copies_count,
+              isDemo: Boolean(take.is_demo),
             },
           });
         }
@@ -577,6 +587,16 @@ export class PersistenceService {
           const [takeId, userId] = like.split(":");
           if (!takeId || !userId) continue;
           await tx.takeLike.upsert({
+            where: { takeId_userId: { takeId, userId } },
+            create: { takeId, userId },
+            update: {},
+          });
+        }
+
+        for (const copy of snapshot.takeCopies ?? []) {
+          const [takeId, userId] = copy.split(":");
+          if (!takeId || !userId) continue;
+          await tx.takeCopy.upsert({
             where: { takeId_userId: { takeId, userId } },
             create: { takeId, userId },
             update: {},

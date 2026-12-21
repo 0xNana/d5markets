@@ -6,6 +6,7 @@ import {
   BundleOrderSchema,
   CreateBoostSchema,
   CreateOrderSchema,
+  CopyTakeSchema,
   CreateTakeSchema,
   BotAuthSchema,
   FaucetRequestSchema,
@@ -77,6 +78,15 @@ export function createApiRouter(
         market_settlement: config.marketSettlementContractId,
         usdc_sac: config.usdcSacContractId,
         reflector_oracle: config.reflectorOracleId,
+        secondary_oracle: config.secondaryOracleId,
+      },
+      oracle_guard: {
+        primary_oracle: config.reflectorOracleId,
+        secondary_oracle: config.secondaryOracleId,
+        deviation_guard_enabled: Boolean(config.secondaryOracleId),
+        note: config.secondaryOracleId
+          ? "SECONDARY_ORACLE_ID is set. Cross-oracle deviation checks apply only if OracleGuard was initialized with this secondary."
+          : "SECONDARY_ORACLE_ID is unset. OracleGuard runs in single-oracle mode.",
       },
       ts_ms: Date.now(),
     });
@@ -554,6 +564,16 @@ export function createApiRouter(
     res.json({ take });
   });
 
+  router.post("/social/takes/:takeId/copy", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = CopyTakeSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const result = engine.copyTake(req.auth!.userId, String(req.params.takeId), parsed.data.amount_dollars);
+    res.status(201).json(result);
+  });
+
   router.get("/social/leaderboard", (req, res) => {
     const mode =
       req.query.mode === "pnl"
@@ -565,20 +585,7 @@ export function createApiRouter(
   });
 
   router.get("/social/tournament", (_req, res) => {
-    const now = Date.now();
-    const startOfWeek = now - 3 * 24 * 3600_000;
-    const endOfWeek = now + 4 * 24 * 3600_000;
-    res.json({
-      tournament: {
-        title: "Full Orbit 5-Min Sprint",
-        prize_pool_usdc: "1000.00",
-        prizes: ["600.00", "300.00", "100.00"],
-        min_volume_dollars: 50,
-        starts_ts_ms: startOfWeek,
-        ends_ts_ms: endOfWeek,
-        standings: engine.getLeaderboard("tournament"),
-      },
-    });
+    res.json({ tournament: engine.getSlidingTournament() });
   });
 
   router.get("/social/users/:username", (req, res) => {

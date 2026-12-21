@@ -25,7 +25,6 @@ export default function LeaderboardPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-      {/* Tournament Banner */}
       {tourn && (
         <div className="rounded-2xl bg-gradient-to-r from-[#5b9dff]/20 via-[#c678dd]/15 to-[#00bf63]/15 border border-[#5b9dff]/30 p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
@@ -37,21 +36,11 @@ export default function LeaderboardPage() {
               </span>
             </div>
             <p className="text-xs text-[var(--ph-muted)]">
-              Ranked by ROI · Min ${tourn.min_volume_dollars} demo volume to qualify · Display prize pool $
-              {tourn.prize_pool_usdc} (demo)
+              Ranked by demo-cash ROI on settled windows from{" "}
+              {new Date(tourn.starts_ts_ms).toLocaleString()} to{" "}
+              {new Date(tourn.ends_ts_ms).toLocaleString()}. Min $
+              {tourn.min_volume_dollars} settled demo volume to qualify. No cash prize pool.
             </p>
-          </div>
-
-          <div className="flex items-center gap-3 text-xs">
-            {tourn.prizes.map((p, i) => (
-              <div
-                key={i}
-                className="px-3 py-2 rounded-xl bg-[var(--ph-surface)]/80 border border-[var(--ph-border-panel)] text-center"
-              >
-                <div className="text-[10px] text-[var(--ph-dim)]">#{i + 1} Prize</div>
-                <div className="font-bold text-[var(--ph-warn)]">${p}</div>
-              </div>
-            ))}
           </div>
         </div>
       )}
@@ -72,7 +61,7 @@ export default function LeaderboardPage() {
             [
               ["elo", "All-Time ELO"],
               ["pnl", "Realized P&L"],
-              ["tournament", "Tournament ROI"],
+              ["tournament", "7-day ROI"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -91,7 +80,6 @@ export default function LeaderboardPage() {
         </div>
       </div>
 
-      {/* Table */}
       <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] overflow-hidden">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[var(--ph-border)] text-[var(--ph-dim)] bg-[var(--ph-raised)]">
@@ -107,33 +95,43 @@ export default function LeaderboardPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr
-                key={r.user_id}
-                className="border-b border-[var(--ph-border)] last:border-0 hover:bg-[var(--ph-hover)]"
-              >
-                <td className="py-3 px-4 font-bold tabular-nums">{r.rank}</td>
-                <td className="py-3 px-4 font-semibold">{r.username}</td>
-                <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[11px]">
-                    {r.elo_tier}
-                  </span>
-                </td>
-                <td className="py-3 px-4 text-right tabular-nums text-[var(--ph-muted)]">
-                  {r.wins}–{r.losses}
-                </td>
-                <td
-                  className={`py-3 px-4 text-right font-semibold tabular-nums ${
-                    Number(r.pnl) >= 0 ? "text-[var(--ph-profit)]" : "text-[var(--ph-down)]"
-                  }`}
-                >
-                  {Number(r.pnl) >= 0 ? `+$${r.pnl}` : `-$${Math.abs(Number(r.pnl)).toFixed(2)}`}
-                </td>
-                <td className="py-3 px-4 text-right font-bold tabular-nums">
-                  {mode === "tournament" ? `${r.roi_pct ?? "0.0"}%` : r.elo}
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-8 px-4 text-center text-[var(--ph-dim)]">
+                  {mode === "tournament"
+                    ? "No traders have $50+ settled demo volume in the last 7 days yet."
+                    : "No ranked traders yet."}
                 </td>
               </tr>
-            ))}
+            ) : (
+              rows.map((r) => (
+                <tr
+                  key={r.user_id}
+                  className="border-b border-[var(--ph-border)] last:border-0 hover:bg-[var(--ph-hover)]"
+                >
+                  <td className="py-3 px-4 font-bold tabular-nums">{r.rank}</td>
+                  <td className="py-3 px-4 font-semibold">{r.username}</td>
+                  <td className="py-3 px-4">
+                    <span className="px-2 py-0.5 rounded bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[11px]">
+                      {r.elo_tier}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right tabular-nums text-[var(--ph-muted)]">
+                    {r.wins}–{r.losses}
+                  </td>
+                  <td
+                    className={`py-3 px-4 text-right font-semibold tabular-nums ${
+                      Number(r.pnl) >= 0 ? "text-[var(--ph-profit)]" : "text-[var(--ph-down)]"
+                    }`}
+                  >
+                    {Number(r.pnl) >= 0 ? `+$${r.pnl}` : `-$${Math.abs(Number(r.pnl)).toFixed(2)}`}
+                  </td>
+                  <td className="py-3 px-4 text-right font-bold tabular-nums">
+                    {mode === "tournament" ? `${r.roi_pct ?? "0.0"}%` : r.elo}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

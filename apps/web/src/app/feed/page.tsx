@@ -14,31 +14,28 @@ export default function FeedPage() {
   const setAuth = useD5Store((s) => s.setAuth);
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
   const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
+  const setFeed = useD5Store((s) => s.setFeed);
 
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
-  const handleCopyTrade = async (seriesTicker: string, outcome: "up" | "down") => {
+  const handleCopyTrade = async (takeId: string, seriesTicker: string, outcome: "up" | "down") => {
     if (!token) {
       setLoginModalOpen(true);
       return;
     }
-    const openWin = markets.find(
-      (m) => m.series_ticker === seriesTicker && m.status === "open",
-    );
-    if (!openWin) {
-      setCopyStatus("No open window right now for that series.");
-      return;
-    }
     try {
-      const res = await d5Api.quickBuy(token, {
-        market_ticker: openWin.ticker,
-        outcome,
-        amount_dollars: 5,
-      });
+      const res = await d5Api.copyTake(token, takeId, 5);
       const acct = await d5Api.getAccount(token);
       setAuth(token, acct.account, passkeyMethod);
+      const feed = await d5Api.getFeed();
+      setFeed(feed.trades, feed.takes);
+      const rewardNote = res.credited_copy
+        ? res.reward_points_awarded > 0
+          ? ` Author +${res.reward_points_awarded} creator pts.`
+          : " Copy counted."
+        : " Already copied this take; fill still executed.";
       setCopyStatus(
-        `Copied! Bought $${res.spent_dollars} ${outcome.toUpperCase()} on ${openWin.symbol} @ ${Math.round(Number(res.avg_price) * 100)}¢`,
+        `Copied! Bought $${res.spent_dollars} ${outcome.toUpperCase()} on ${seriesTicker} @ ${Math.round(Number(res.avg_price) * 100)}¢.${rewardNote}`,
       );
     } catch (err) {
       setCopyStatus((err as Error).message);
@@ -50,7 +47,8 @@ export default function FeedPage() {
       <div>
         <h1 className="text-xl font-bold tracking-tight">Live Trade Feed</h1>
         <p className="text-xs text-[var(--ph-dim)]">
-          Real-time interval fills, trader takes, and 1-click copy trading
+          Interval fills, trader takes, and 1-click copy trading. Rows marked Demo are simulated
+          seed activity, not organic users.
         </p>
       </div>
 
@@ -72,11 +70,16 @@ export default function FeedPage() {
                   {take.username.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <div className="text-sm font-semibold flex items-center gap-1.5">
+                  <div className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
                     {take.username}
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-raised)] text-[var(--ph-muted)]">
                       {take.elo_tier} · {take.elo} ELO
                     </span>
+                    {take.is_demo && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-warn)]/15 text-[var(--ph-warn)] font-semibold">
+                        Demo
+                      </span>
+                    )}
                     {take.is_hot_take && (
                       <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-warn)]/15 text-[var(--ph-warn)]">
                         <Flame className="h-3 w-3" /> Hot take
@@ -91,7 +94,7 @@ export default function FeedPage() {
 
               <button
                 type="button"
-                onClick={() => handleCopyTrade(take.series_ticker, take.outcome)}
+                onClick={() => handleCopyTrade(take.take_id, take.series_ticker, take.outcome)}
                 className="px-3 py-1.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] hover:border-[var(--ph-up)] text-xs font-semibold flex items-center gap-1.5 transition"
               >
                 <Copy className="h-3.5 w-3.5" /> Copy $5
@@ -126,6 +129,10 @@ export default function FeedPage() {
               >
                 <Heart className="h-3.5 w-3.5" /> {take.likes_count}
               </button>
+              <span className="flex items-center gap-1">
+                <Copy className="h-3.5 w-3.5" /> {take.copies_count}{" "}
+                {take.copies_count === 1 ? "copy" : "copies"}
+              </span>
             </div>
           </div>
         ))}
@@ -149,7 +156,12 @@ export default function FeedPage() {
               >
                 {t.outcome === "up" ? "▲ Up" : "▼ Down"} {t.count} @ {Math.round(Number(t.price) * 100)}¢
               </span>
-              <span className="text-[var(--ph-dim)] tabular-nums">
+              <span className="text-[var(--ph-dim)] tabular-nums flex items-center gap-2">
+                {t.is_demo && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-warn)]/15 text-[var(--ph-warn)] font-semibold">
+                    Demo fill
+                  </span>
+                )}
                 {new Date(t.ts_ms).toLocaleTimeString()}
               </span>
             </div>

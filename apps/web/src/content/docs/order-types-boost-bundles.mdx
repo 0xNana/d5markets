@@ -26,7 +26,16 @@ Every contract trades between **`$0.01` (`1¢`)** and **`$0.99` (`99¢`)**:
 When **Boost** is toggled on in Market Buy mode (`$1–$100` stake):
 
 1. A portion of your stake hedges a base binary contract leg while the remainder funds a linear option spread above (`▲ Up`) or below (`▼ Down`) your **live entry strike**.
-2. Every fixed price step (`step_dollars`) the underlying moves past your strike adds `rate_per_step` to your live payout, capped cleanly at **`100×` your stake**.
+2. Every fixed price step (`step_dollars`) the underlying moves past your strike adds `rate_per_step` to your live payout, capped cleanly at **`100×` your stake**. Step sizes are series-specific, not a flat `$1` move:
+
+| Series | Boost step |
+| :--- | :--- |
+| `btc-5m`, `btc-15m` | `$100.00` |
+| `eth-5m` | `$10.00` |
+| `sol-5m` | `$1.00` |
+| `xlm-5m` | `$0.01` |
+| `aapl-15m`, `nvda-15m` | `$1.00` |
+| `openai-15m` | Boost disabled |
 3. Your downside is **strictly capped at your initial stake**—there are no liquidations during volatile intra-window wicks.
 4. **Early Cash-Out**: Lock in accrued Boost gains any time before the final `60 seconds` of a window.
 

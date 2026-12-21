@@ -27,7 +27,7 @@ Create programmatic API keys under [Portfolio & API Keys](/portfolio) or via `PO
 
 <EndpointBadge method="GET" path="/trade-api/v1/exchange/status" />
 
-Returns exchange trading status, Stellar network, deployed contract IDs, and server timestamp.
+Returns exchange trading status, Stellar network, deployed contract IDs, optional `SECONDARY_ORACLE_ID`, and server timestamp. When `SECONDARY_ORACLE_ID` is unset, OracleGuard stays in single-oracle mode.
 
 <EndpointBadge method="GET" path="/trade-api/v1/series" />
 
@@ -63,11 +63,19 @@ Executes a multi-market Bundle sweep across up to `20` picks in one call with an
 
 <EndpointBadge method="POST" path="/trade-api/v1/portfolio/boosts" />
 
-Places a capped-downside Boost order (`stake` `$1-$100`, up to `100×`), and `POST /trade-api/v1/portfolio/boosts/:boostId/cashout` locks in gains prior to the final `60s`.
+Places a capped-downside Boost order (`stake` `$1-$100`, up to `100×`). Step sizes come from the series (`BTC $100`, `ETH $10`, `SOL $1`, `XLM $0.01`, `AAPL/NVDA $1`). `POST /trade-api/v1/portfolio/boosts/:boostId/sell` locks in gains prior to the final `60s`.
 
 <EndpointBadge method="POST" path="/trade-api/v1/portfolio/rewards/claim" />
 
 Converts `500` Creator Rewards points into `$5.00` Trade Credit.
+
+<EndpointBadge method="POST" path="/trade-api/v1/social/takes/:takeId/copy" />
+
+Copies a take with a `$5` quick-buy on the current open window for that series. The first successful copy by a trader increments `copies_count` and awards the author `+5` Creator Rewards points.
+
+<EndpointBadge method="GET" path="/trade-api/v1/social/tournament" />
+
+Returns the sliding 7-day demo-cash ROI board from persisted settled windows. There is no cash prize pool.
 
 ---
 

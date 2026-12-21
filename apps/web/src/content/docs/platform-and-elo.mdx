@@ -12,7 +12,8 @@ Beyond pure order book execution, **d5markets** turns short-horizon trading into
 After any quick-buy or Boost trade, the terminal invites you to attach a short **Take** (`<= 280` characters) explaining your thesis.
 
 - Every Take published posts live to `/feed`, the market **Takes** tab, and the floating sidebar's **Feed** tab, awarding **`+10` Creator Rewards points**.
-- Other traders browsing [Live Feed](/feed) can **Like** Takes (`+2 pts` to the author) or execute a **1-Click Copy Trade**, opening an equivalent `$5.00` opposing-book fill on the same window (`+5 pts` to the author).
+- Other traders browsing [Live Feed](/feed) can **Like** Takes (`+2 pts` to the author) or execute a **1-Click Copy Trade** via `POST /social/takes/:takeId/copy`. The first copy by a trader opens a `$5.00` fill on the current open window for that series, increments `copies_count`, and awards the author `+5 pts`.
+- Seeded feed rows are labeled **Demo**. Those takes and fills are simulated personas for an active board, not organic users, and they stay off the leaderboard.
 
 ## Competitive Elo Tiers (`Bronze 1` → `Prophet`)
 
@@ -28,7 +29,7 @@ Every settled binary window and Boost outcome updates each participant's skill r
 | **Silver** | `150+` | `1` · `2` · `3` (`300+`) |
 | **Bronze** | `0+` | `1` (`< 50`) · `2` (`50+`) · `3` (`100+`) |
 
-Track live standings sorted by **Realized P&L**, **Elo Rating**, or **Volume** on the [Leaderboard](/leaderboard).
+Track live standings sorted by **Realized P&L**, **Elo Rating**, or **7-day sliding ROI** on the [Leaderboard](/leaderboard). The sliding board uses persisted settled-window demo-cash PnL from the last 7 days, requires `$50` settled volume, and does not advertise a cash prize pool.
 
 ## Portfolio, P&L Curve & x402 Console
 

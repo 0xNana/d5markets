@@ -162,6 +162,7 @@ model Trade {
   count         String
   takerSide     String
   tsMs          BigInt
+  isDemo        Boolean  @default(false)
 }
 
 model Position {
@@ -219,15 +220,26 @@ model SocialTake {
   gifUrl       String?
   likesCount   Int      @default(0)
   copiesCount  Int      @default(0)
+  isDemo       Boolean  @default(false)
   createdAt    DateTime @default(now())
 
-  likes TakeLike[]
+  likes  TakeLike[]
+  copies TakeCopy[]
 }
 
 model TakeLike {
   takeId String
   take   SocialTake @relation(fields: [takeId], references: [id], onDelete: Cascade)
   userId String
+
+  @@id([takeId, userId])
+}
+
+model TakeCopy {
+  takeId    String
+  take      SocialTake @relation(fields: [takeId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime   @default(now())
 
   @@id([takeId, userId])
 }
