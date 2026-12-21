@@ -5,16 +5,30 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   Copy,
+  ExternalLink,
   Fingerprint,
   KeyRound,
   Search,
-  Sparkles,
   Wallet,
   X,
 } from "lucide-react";
 import { d5Api } from "@/lib/api";
-import { createOrConnectPasskeyWallet, formatShortAddress } from "@/lib/passkey";
+import {
+  createOrConnectPasskeyWallet,
+  formatShortAddress,
+  type PasskeyProgressStep,
+} from "@/lib/passkey";
 import { useD5Store } from "@/lib/store";
+
+const PASSKEY_STEP_LABEL: Record<PasskeyProgressStep, string> = {
+  passkey: "Waiting for passkey…",
+  verifying: "Verifying WebAuthn credential…",
+  deploying: "Deploying secp256r1 smart account…",
+  connecting: "Reconnecting smart account…",
+  session: "Enabling trading session key…",
+};
+
+type DepositStep = "idle" | "funding" | "signing" | "confirming" | "confirmed";
 
 export function PasskeyLoginModal() {
   const open = useD5Store((s) => s.loginModalOpen);
@@ -22,28 +36,41 @@ export function PasskeyLoginModal() {
   const setAuth = useD5Store((s) => s.setAuth);
 
   const [username, setUsername] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<"passkey" | "guest" | null>(null);
+  const [progress, setProgress] = useState<PasskeyProgressStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
 
   if (!open) return null;
 
   const handlePasskey = async () => {
-    setLoading(true);
+    setLoading("passkey");
     setError(null);
+    setProgress("passkey");
     try {
-      const wallet = await createOrConnectPasskeyWallet(username || undefined);
+      const wallet = await createOrConnectPasskeyWallet(username || undefined, setProgress);
       setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setLoading(false);
+      setLoading(null);
+      setProgress(null);
     }
   };
 
   const handleGuest = async () => {
-    setLoading(true);
+    setLoading("guest");
     setError(null);
+    setProgress(null);
     try {
       const res = await d5Api.authGuest(username || undefined);
       setAuth(res.token, res.user, "delegated-session");
@@ -51,22 +78,27 @@ export function PasskeyLoginModal() {
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setLoading(false);
+      setLoading(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 shadow-2xl">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-[var(--ph-up)]/15 text-[var(--ph-up)] flex items-center justify-center">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="d5-login-title"
+    >
+      <div className="w-full max-w-md rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-5 sm:p-6 shadow-2xl">
+        <div className="flex items-start justify-between mb-5 gap-3">
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] flex items-center justify-center shrink-0">
               <Fingerprint className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold">Sign in to d5markets</h2>
-              <p className="text-xs text-[var(--ph-dim)]">
-                Passkey smart account · Guest stays demo-only
+              <h2 id="d5-login-title" className="text-base font-semibold tracking-tight">Sign in to d5markets</h2>
+              <p className="text-xs text-[var(--ph-dim)] mt-0.5">
+                Passkey smart account recommended · Guest stays demo-only
               </p>
             </div>
           </div>
@@ -74,6 +106,7 @@ export function PasskeyLoginModal() {
             type="button"
             onClick={() => setOpen(false)}
             className="p-1.5 rounded-lg text-[var(--ph-dim)] hover:bg-[var(--ph-hover)]"
+            aria-label="Close sign-in"
           >
             <X className="h-4 w-4" />
           </button>
@@ -86,7 +119,7 @@ export function PasskeyLoginModal() {
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           placeholder="e.g. StellarWhale"
-          className="w-full rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2.5 text-sm outline-none focus:border-[var(--ph-accent)] mb-4"
+          className="w-full rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2.5 text-sm outline-none focus:border-[var(--ph-accent)] mb-4"
         />
 
         {error && (
@@ -95,28 +128,57 @@ export function PasskeyLoginModal() {
           </div>
         )}
 
+        {loading === "passkey" && progress && (
+          <div className="mb-3 rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2.5">
+            <div className="text-[11px] font-semibold text-[var(--ph-text)]">
+              {PASSKEY_STEP_LABEL[progress]}
+            </div>
+            <div className="mt-2 h-1 rounded-full bg-[var(--ph-border)] overflow-hidden">
+              <div
+                className="h-full bg-[var(--ph-text)]/70 transition-all"
+                style={{
+                  width:
+                    progress === "passkey"
+                      ? "20%"
+                      : progress === "verifying"
+                        ? "45%"
+                        : progress === "deploying" || progress === "connecting"
+                          ? "70%"
+                          : "90%",
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         <button
           type="button"
-          disabled={loading}
+          disabled={Boolean(loading)}
           onClick={handlePasskey}
-          className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-semibold py-2.5 text-sm hover:opacity-90 disabled:opacity-50 transition mb-2.5"
+          className="w-full flex items-center justify-center gap-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-semibold py-2.5 text-sm hover:opacity-90 disabled:opacity-50 transition"
         >
           <Fingerprint className="h-4 w-4" />
-          {loading ? "Waiting for passkey..." : "Continue with Passkey"}
+          {loading === "passkey" ? "Continuing with passkey…" : "Continue with Passkey"}
         </button>
+        <div className="mt-1.5 mb-3 text-center text-[10px] uppercase tracking-[0.12em] text-[var(--ph-dim)]">
+          Recommended
+        </div>
 
         <button
           type="button"
-          disabled={loading}
+          disabled={Boolean(loading)}
           onClick={handleGuest}
-          className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-button)] text-[var(--ph-text)] font-medium py-2.5 text-sm hover:bg-[var(--ph-hover)] disabled:opacity-50 transition"
+          className="w-full flex items-center justify-center gap-2 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] text-[var(--ph-text)] font-medium py-2.5 text-sm hover:bg-[var(--ph-hover)] disabled:opacity-50 transition"
         >
           <KeyRound className="h-4 w-4" />
-          Instant Demo Session ($100 demo cash + $10 credit)
+          {loading === "guest" ? "Starting guest demo…" : "Guest Demo"}
         </button>
+        <p className="mt-2 text-[11px] text-[var(--ph-dim)] text-center">
+          Guest Demo starts with $100 demo cash + $10 credit. No vault deposit.
+        </p>
 
         <p className="mt-4 text-[11px] text-[var(--ph-dim)] text-center leading-relaxed">
-          Passkey sign-in verifies WebAuthn, then deploys or reconnects a secp256r1 smart account when the factory and vault are configured. Guest mode stays demo cash only.
+          Passkey sign-in verifies WebAuthn, then deploys or reconnects a secp256r1 smart account when the factory and vault are configured.
         </p>
       </div>
     </div>
@@ -265,6 +327,7 @@ export function DepositModal() {
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [depositAmount, setDepositAmount] = useState("10");
+  const [depositStep, setDepositStep] = useState<DepositStep>("idle");
   const [vaultInfo, setVaultInfo] = useState<{
     vault_available: string | null;
     wallet_usdc: string | null;
@@ -283,6 +346,15 @@ export function DepositModal() {
     }).catch(() => undefined);
   }, [open, token, isSmartAccount]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
+
   if (!open || !user || !token) return null;
 
   const handleFaucet = async (amount: number) => {
@@ -300,51 +372,100 @@ export function DepositModal() {
     }
   };
 
+  const handleVaultDeposit = async () => {
+    const amount = Number(depositAmount) || 10;
+    setBusy(true);
+    setNotice(null);
+    setLastTx(null);
+    try {
+      setDepositStep("funding");
+      await d5Api.fundTestnetUsdc(token, amount);
+      setDepositStep("signing");
+      const { depositVaultWithPasskey } = await import("@/lib/smart-account");
+      const hash = await depositVaultWithPasskey(amount);
+      setDepositStep("confirming");
+      const confirmed = await d5Api.confirmVaultDeposit(token, hash, amount);
+      setAuth(token, confirmed.account, passkeyMethod);
+      setLastTx(hash);
+      setDepositStep("confirmed");
+      setNotice("Deposited Testnet USDC into D5Vault.");
+      const info = await d5Api.getVault(token).catch(() => null);
+      if (info) {
+        setVaultInfo({
+          vault_available: info.vault_available,
+          wallet_usdc: info.wallet_usdc,
+          last_vault_tx: info.last_vault_tx,
+        });
+      }
+    } catch (err) {
+      setDepositStep("idle");
+      setNotice((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copyAddress = () => {
     navigator.clipboard.writeText(user.stellar_address);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const confirmedTx = lastTx ?? vaultInfo?.last_vault_tx ?? user.last_vault_tx ?? null;
+  const depositStepLabel =
+    depositStep === "funding"
+      ? "Funding smart account with Testnet USDC…"
+      : depositStep === "signing"
+        ? "Waiting for passkey signature on D5Vault.deposit…"
+        : depositStep === "confirming"
+          ? "Confirming vault deposit with the API…"
+          : depositStep === "confirmed"
+            ? "Deposit confirmed"
+            : null;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       onClick={() => setOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="d5-deposit-title"
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 shadow-2xl"
+        className="w-full max-w-md rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-5 sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <Wallet className="h-4 w-4 text-[var(--ph-up)]" />
-            <h2 className="text-base font-semibold">Demo cash &amp; Testnet addresses</h2>
+            <Wallet className="h-4 w-4 text-[var(--ph-muted)]" />
+            <h2 id="d5-deposit-title" className="text-base font-semibold">Cash and D5Vault</h2>
           </div>
           <button
             type="button"
             onClick={() => setOpen(false)}
             className="p-1.5 rounded-lg text-[var(--ph-dim)] hover:bg-[var(--ph-hover)]"
+            aria-label="Close cash modal"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] mb-4">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] mb-4">
           <button
             type="button"
             onClick={() => setTab("faucet")}
-            className={`py-1.5 text-xs font-medium rounded-lg transition ${
+            className={`py-1.5 text-xs font-medium rounded-md transition ${
               tab === "faucet"
                 ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
                 : "text-[var(--ph-dim)]"
             }`}
           >
-            Demo Faucet
+            Demo cash
           </button>
           <button
             type="button"
             onClick={() => setTab("crypto")}
-            className={`py-1.5 text-xs font-medium rounded-lg transition ${
+            className={`py-1.5 text-xs font-medium rounded-md transition ${
               tab === "crypto"
                 ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
                 : "text-[var(--ph-dim)]"
@@ -356,7 +477,7 @@ export function DepositModal() {
 
         {tab === "faucet" ? (
           <div>
-            <p className="text-xs text-[var(--ph-muted)] mb-3">
+            <p className="text-xs text-[var(--ph-muted)] mb-3 leading-relaxed">
               Credits <strong>demo cash</strong> on the off-chain matching engine. This does not mint or deposit Testnet USDC into <code className="font-mono">D5Vault</code>.
             </p>
             <div className="grid grid-cols-3 gap-2 mb-3">
@@ -366,15 +487,14 @@ export function DepositModal() {
                   type="button"
                   disabled={busy}
                   onClick={() => handleFaucet(amt)}
-                  className="py-2.5 rounded-xl bg-[var(--ph-up)]/15 border border-[var(--ph-up)]/40 text-[var(--ph-profit)] font-semibold text-sm hover:bg-[var(--ph-up)]/25 disabled:opacity-50 transition"
+                  className="py-2.5 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] text-[var(--ph-text)] font-semibold text-sm hover:border-[var(--ph-border-button)] disabled:opacity-50 transition tabular-nums"
                 >
                   +${amt}
                 </button>
               ))}
             </div>
             {notice && (
-              <div className="rounded-lg bg-[var(--ph-up)]/10 border border-[var(--ph-up)]/30 px-3 py-2 text-xs text-[var(--ph-profit)] flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <div className="rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
                 {notice}
               </div>
             )}
@@ -416,45 +536,35 @@ export function DepositModal() {
                   <input
                     value={depositAmount}
                     onChange={(e) => setDepositAmount(e.target.value)}
-                    className="flex-1 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none"
+                    className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums"
                   />
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setNotice(null);
-                      try {
-                        await d5Api.fundTestnetUsdc(token, Number(depositAmount) || 10);
-                        const { depositVaultWithPasskey } = await import("@/lib/smart-account");
-                        const hash = await depositVaultWithPasskey(Number(depositAmount) || 10);
-                        const confirmed = await d5Api.confirmVaultDeposit(token, hash, Number(depositAmount) || 10);
-                        setAuth(token, confirmed.account, passkeyMethod);
-                        setLastTx(hash);
-                        setNotice(`Deposited Testnet USDC into D5Vault.`);
-                      } catch (err) {
-                        setNotice((err as Error).message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    className="px-3 py-2 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] text-xs font-bold disabled:opacity-50"
+                    onClick={() => void handleVaultDeposit()}
+                    className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
                   >
-                    {busy ? "Signing..." : "Deposit"}
+                    {busy ? "Working…" : "Deposit"}
                   </button>
                 </div>
-                {(lastTx || vaultInfo?.last_vault_tx) && (
+                {depositStepLabel && (
+                  <div className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
+                    {depositStepLabel}
+                  </div>
+                )}
+                {confirmedTx && (
                   <a
-                    className="block text-xs text-[var(--ph-accent)] hover:underline"
-                    href={`https://stellar.expert/explorer/testnet/tx/${lastTx ?? vaultInfo?.last_vault_tx}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ph-accent)]/35 bg-[var(--ph-accent)]/10 px-3 py-2.5 text-xs font-semibold text-[var(--ph-accent)] hover:border-[var(--ph-accent)]/60"
+                    href={`https://stellar.expert/explorer/testnet/tx/${confirmedTx}`}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    View confirmed Stellar Expert tx
+                    <span>View confirmed Stellar Expert tx</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                   </a>
                 )}
                 {notice && (
-                  <div className="rounded-lg bg-[var(--ph-up)]/10 border border-[var(--ph-up)]/30 px-3 py-2 text-xs text-[var(--ph-profit)]">
+                  <div className="rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
                     {notice}
                   </div>
                 )}

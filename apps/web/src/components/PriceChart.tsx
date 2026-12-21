@@ -250,7 +250,7 @@ export function PriceChart({
 
   return (
     <div className="space-y-3">
-      <div ref={containerRef} className="w-full h-[300px]" />
+      <div ref={containerRef} className="w-full h-[240px] sm:h-[300px]" />
 
       {/* Chart Footer Controls matching updown.fast */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[var(--ph-border)] text-xs">

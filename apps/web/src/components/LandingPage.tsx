@@ -12,16 +12,15 @@ import {
   Copy,
   ExternalLink,
   Fingerprint,
-  Layers,
   Lock,
   Moon,
   ShieldCheck,
-  Sparkles,
   Sun,
   Terminal,
   Trophy,
 } from "lucide-react";
 import type { CadenceSeconds, MarketWindow } from "@d5markets/shared";
+import { API_BASE } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 
 const CONTRACTS = [
@@ -96,7 +95,8 @@ const FAQS = [
   },
 ];
 
-function formatTimer(ms: number): string {
+function formatTimer(ms: number, ready = true): string {
+  if (!ready) return "—";
   const sec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -242,9 +242,15 @@ export function LandingPage() {
   const wsOnline = useD5Store((s) => s.wsOnline);
   const theme = useD5Store((s) => s.theme);
   const setTheme = useD5Store((s) => s.setTheme);
+  const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [health, setHealth] = useState<{
+    ok: boolean;
+    openWindows: number | null;
+    exchangeActive: boolean | null;
+  } | null>(null);
   const [selectedHeroSeries, setSelectedHeroSeries] = useState<string>("btc-5m");
   const [marketFilter, setMarketFilter] = useState<
     "all" | "crypto" | "stocks" | "pre-ipo"
@@ -265,8 +271,52 @@ export function LandingPage() {
   });
 
   useEffect(() => {
-    const clock = setInterval(() => setNowMs(Date.now()), 500);
-    return () => clearInterval(clock);
+    const kick = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const clock = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => {
+      window.clearTimeout(kick);
+      window.clearInterval(clock);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadHealth = async () => {
+      try {
+        const [healthRes, statusRes] = await Promise.all([
+          fetch(`${API_BASE}/health`, { cache: "no-store" }),
+          fetch(`${API_BASE}/trade-api/v1/exchange/status`, { cache: "no-store" }),
+        ]);
+        const healthJson = (await healthRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          open_windows?: number;
+        };
+        const statusJson = (await statusRes.json().catch(() => ({}))) as {
+          exchange_active?: boolean;
+        };
+        if (!cancelled) {
+          setHealth({
+            ok: Boolean(healthRes.ok && healthJson.ok),
+            openWindows:
+              typeof healthJson.open_windows === "number" ? healthJson.open_windows : null,
+            exchangeActive:
+              typeof statusJson.exchange_active === "boolean"
+                ? statusJson.exchange_active
+                : null,
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setHealth({ ok: false, openWindows: null, exchangeActive: null });
+        }
+      }
+    };
+    void loadHealth();
+    const timer = setInterval(() => void loadHealth(), 20_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -445,15 +495,15 @@ export function LandingPage() {
     <div className="min-h-screen flex flex-col bg-[var(--ph-bg)] text-[var(--ph-text)] transition-colors duration-200">
       {/* Live Market Ticker Strip */}
       <div className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)] text-[11px] py-1.5 px-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 overflow-x-auto no-scrollbar">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 overflow-x-auto">
           <div className="flex items-center gap-2 shrink-0">
             <span
-              className={`h-2 w-2 rounded-full ${
-                wsOnline ? "bg-[var(--ph-up)] animate-pulse" : "bg-[var(--ph-dim)]"
+              className={`h-1.5 w-1.5 rounded-full ${
+                wsOnline || health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
               }`}
             />
-            <span className="font-semibold text-[var(--ph-secondary)]">
-              {wsOnline ? "Stellar Testnet Live" : "Oracle Stream Preview"}
+            <span className="font-semibold text-[var(--ph-secondary)] tracking-wide">
+              {wsOnline ? "Live · Stellar Testnet" : health?.ok ? "API healthy · preview marks" : "Oracle stream preview"}
             </span>
           </div>
           <div className="flex items-center gap-5 shrink-0 tabular-nums">
@@ -487,35 +537,35 @@ export function LandingPage() {
       </div>
 
       {/* Institutional Sticky Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 shrink-0">
+      <header className="sticky top-0 z-40 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/92 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 shrink-0 min-w-0">
             <Link
               href="/"
-              className="flex items-center gap-2 font-bold text-base tracking-tight"
+              className="flex items-center gap-2 font-semibold text-[15px] tracking-tight"
             >
-              <span className="h-7 w-7 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-xs font-black">
+              <span className="h-7 w-7 rounded-md bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-[11px] font-black">
                 d5
               </span>
               <span>d5markets</span>
             </Link>
-            <span className="hidden sm:inline-flex items-center text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[var(--ph-muted)]">
-              Built on Stellar Soroban
+            <span className="hidden md:inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border)] text-[var(--ph-muted)]">
+              Stellar Testnet
             </span>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-medium text-[var(--ph-muted)]">
+          <nav className="hidden lg:flex items-center gap-5 text-[12px] font-medium text-[var(--ph-muted)]">
             <a href="#markets" className="hover:text-[var(--ph-text)] transition">
               Markets
             </a>
-            <a href="#lifecycle" className="hover:text-[var(--ph-text)] transition">
-              How It Works
-            </a>
-            <a href="#agents" className="hover:text-[var(--ph-text)] transition">
-              x402 Agents
-            </a>
             <a href="#contracts" className="hover:text-[var(--ph-text)] transition">
               Contracts
+            </a>
+            <a href="#lifecycle" className="hover:text-[var(--ph-text)] transition">
+              How it works
+            </a>
+            <a href="#agents" className="hover:text-[var(--ph-text)] transition">
+              x402
             </a>
             <Link href="/docs" className="hover:text-[var(--ph-text)] transition">
               Docs
@@ -525,19 +575,22 @@ export function LandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
-            {renderThemeToggle()}
-            <Link
-              href="/explore"
-              className="hidden sm:inline-flex px-3.5 py-2 rounded-xl border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-xs font-semibold hover:border-[var(--ph-border-button)] transition"
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block">{renderThemeToggle()}</div>
+            <button
+              type="button"
+              onClick={() => setLoginModalOpen(true)}
+              className="inline-flex px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-xs font-semibold hover:border-[var(--ph-border-button)] transition"
             >
-              Browse
-            </Link>
+              Sign in
+            </button>
             <Link
               href="/trade"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold hover:opacity-90 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold hover:opacity-90 transition"
             >
-              Launch Terminal <ArrowRight className="h-3.5 w-3.5" />
+              <span className="sm:hidden">Trade</span>
+              <span className="hidden sm:inline">Launch Terminal</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
@@ -546,85 +599,85 @@ export function LandingPage() {
       <main className="flex-1">
         {/* Clean Institutional Hero (zero background glow gradients or green boxes) */}
         <section className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-7 space-y-6">
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06] text-[var(--ph-text)]">
-                5-Minute Directional Markets{" "}
-                <span className="text-[var(--ph-muted)]">
-                  Built for Speed &amp; Certainty.
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            <div className="lg:col-span-6 space-y-5">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ph-muted)]">
+                <span className={`h-1.5 w-1.5 rounded-full ${health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"}`} />
+                5- and 15-minute Up/Down windows
+              </div>
+              <h1 className="text-[2.15rem] sm:text-5xl lg:text-[3.15rem] font-semibold tracking-[-0.03em] leading-[1.05] text-[var(--ph-text)]">
+                Fast interval markets
+                <span className="block text-[var(--ph-muted)] font-medium">
+                  with verifiable Stellar settlement.
                 </span>
               </h1>
 
-              <p className="text-base sm:text-lg text-[var(--ph-secondary)] max-w-2xl leading-relaxed">
-                Trade{" "}
-                <strong className="text-[var(--ph-text)]">$1.00 demo-cash</strong>{" "}
-                Up/Down interval contracts across crypto, US equities, and Pre-IPO
-                valuations. Sign in with a{" "}
-                <strong className="text-[var(--ph-text)]">passkey smart account</strong>,
-                amplify moves up to{" "}
-                <strong className="text-[var(--ph-text)]">100× with Boost</strong>,
-                or route AI agents via{" "}
-                <strong className="text-[var(--ph-text)]">x402 Stellar payments</strong>.
+              <p className="text-[15px] sm:text-base text-[var(--ph-secondary)] max-w-xl leading-relaxed">
+                Trade live BTC 5m/15m, ETH, SOL, and XLM 5m windows, plus AAPL, NVDA, and OPENAI 15m.
+                Guest sessions use <strong className="text-[var(--ph-text)] font-semibold">demo cash</strong>.
+                Passkey smart accounts can deposit{" "}
+                <strong className="text-[var(--ph-text)] font-semibold">Testnet USDC into D5Vault</strong>.
+                Boost caps upside at 100×. Agents pay per request over x402.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <Link
                   href="/trade"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-bold text-sm hover:opacity-90 transition"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-bold text-sm hover:opacity-90 transition"
                 >
-                  Start Trading <ArrowRight className="h-4 w-4" />
+                  Launch Terminal <ArrowRight className="h-4 w-4" />
                 </Link>
-                <Link
-                  href="/explore"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
+                <a
+                  href="#contracts"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
                 >
-                  <Layers className="h-4 w-4 text-[var(--ph-muted)]" /> Explore &amp; Bundles
-                </Link>
+                  <Lock className="h-4 w-4 text-[var(--ph-muted)]" /> Explore Contracts
+                </a>
                 <Link
-                  href="/docs/quickstart"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
+                  href="/docs"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
                 >
-                  <BookOpen className="h-4 w-4 text-[var(--ph-muted)]" /> Read Docs
+                  <BookOpen className="h-4 w-4 text-[var(--ph-muted)]" /> Docs
                 </Link>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-6 border-t border-[var(--ph-border)] max-w-2xl">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-[var(--ph-border)] max-w-xl">
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
+                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
                     $1.00
                   </div>
-                  <div className="text-xs text-[var(--ph-dim)]">Demo payout / contract</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Demo payout / contract</div>
                 </div>
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
-                    0% Maker
+                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
+                    0% maker
                   </div>
-                  <div className="text-xs text-[var(--ph-dim)]">+ fee rebates</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Resting orders + rebates</div>
                 </div>
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
+                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
                     100×
                   </div>
-                  <div className="text-xs text-[var(--ph-dim)]">Capped Boost payoff</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Capped Boost payoff</div>
                 </div>
                 <div>
-                  <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
-                    {openMarkets.length}
+                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
+                    {health?.openWindows ?? openMarkets.length}
                   </div>
-                  <div className="text-xs text-[var(--ph-dim)]">Rolling windows</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Live 5m / 15m windows</div>
                 </div>
               </div>
             </div>
 
             {/* Flagship Live Terminal Preview Card */}
-            <div className="lg:col-span-5">
+            <div className="lg:col-span-6">
               <div
-                className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-5 space-y-4"
+                className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 sm:p-5 space-y-4"
                 style={{ boxShadow: "var(--ph-shadow-card)" }}
               >
                 {heroTabs.length > 0 && (
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--ph-border)]">
-                    <div className="flex items-center gap-1 overflow-x-auto">
+                    <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1 pr-1">
                       {heroTabs.map((m) => {
                         const active = flagship?.ticker === m.ticker;
                         return (
@@ -632,20 +685,20 @@ export function LandingPage() {
                             key={m.ticker}
                             type="button"
                             onClick={() => setSelectedHeroSeries(m.series_ticker)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition shrink-0 ${
+                            className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition shrink-0 ${
                               active
                                 ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
                                 : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
                             }`}
                           >
-                            {m.symbol} · {m.cadence_secs / 60}m
+                            {m.symbol} {m.cadence_secs / 60}m
                           </button>
                         );
                       })}
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] tabular-nums shrink-0">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-down)] animate-pulse" />
-                      {flagship ? formatTimer(windowRemainingMs) : "LIVE"}
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] tabular-nums shrink-0">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-up)]" />
+                      {flagship ? formatTimer(windowRemainingMs, nowMs > 0) : "LIVE"}
                     </span>
                   </div>
                 )}
@@ -757,38 +810,61 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Verified On-Chain Settlement Contracts */}
+        {/* Verifiable on Stellar Testnet */}
         <section
           id="contracts"
           className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)]"
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ph-dim)]">
-                <Lock className="h-3.5 w-3.5 text-[var(--ph-muted)]" />
-                <span>Verified Soroban Contracts · Stellar Testnet</span>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--ph-dim)]">
+                  Verifiable on Stellar Testnet
+                </div>
+                <h2 className="text-lg sm:text-xl font-semibold tracking-tight mt-1">
+                  Three deployed Soroban contracts, live API health
+                </h2>
               </div>
-              <span className="text-xs text-[var(--ph-muted)]">
-                USDC SAC:{" "}
-                <code className="font-mono text-[var(--ph-text)]">
-                  CBIELTK6…MXQDAMA
-                </code>
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                    health?.ok
+                      ? "border-[var(--ph-up)]/30 bg-[var(--ph-up)]/10 text-[var(--ph-profit)]"
+                      : "border-[var(--ph-border-panel)] bg-[var(--ph-raised)] text-[var(--ph-muted)]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
+                    }`}
+                  />
+                  {health == null
+                    ? "Checking /health"
+                    : health.ok
+                      ? `API healthy${health.openWindows != null ? ` · ${health.openWindows} windows` : ""}`
+                      : "API unreachable from this session"}
+                </span>
+                <span className="text-[11px] text-[var(--ph-muted)]">
+                  USDC SAC{" "}
+                  <code className="font-mono text-[var(--ph-text)]">CBIELTK6…MXQDAMA</code>
+                </span>
+              </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {CONTRACTS.map((c) => (
                 <div
                   key={c.name}
-                  className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] p-4 flex items-center justify-between gap-2"
+                  className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3.5 flex items-start justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-up)]" />
-                      <span className="text-xs font-bold text-[var(--ph-text)]">
+                      <span className="text-xs font-semibold text-[var(--ph-text)]">
                         {c.name}
                       </span>
                     </div>
-                    <div className="text-[11px] text-[var(--ph-dim)] truncate mt-0.5">
+                    <div className="text-[11px] text-[var(--ph-dim)] mt-0.5">
                       {c.role}
                     </div>
                     <code className="text-[11px] font-mono text-[var(--ph-secondary)] block truncate mt-1.5">
@@ -799,7 +875,7 @@ export function LandingPage() {
                     <button
                       type="button"
                       onClick={() => copyContract(c.id)}
-                      className="p-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
+                      className="p-1.5 rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
                       title="Copy contract ID"
                     >
                       {copiedId === c.id ? (
@@ -812,8 +888,8 @@ export function LandingPage() {
                       href={`https://stellar.expert/explorer/testnet/contract/${c.id}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="p-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
-                      title="View on Stellar Expert"
+                      className="p-1.5 rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
+                      title="View on Stellar Expert Testnet"
                     >
                       <ExternalLink className="h-3.5 w-3.5 text-[var(--ph-dim)]" />
                     </a>
@@ -821,19 +897,55 @@ export function LandingPage() {
                 </div>
               ))}
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {[
+                {
+                  icon: Fingerprint,
+                  title: "Passkey Smart Accounts",
+                  desc: "WebAuthn secp256r1 sign-in deploys or reconnects a smart account. Passkey users can deposit Testnet USDC into D5Vault. Guest sessions stay on demo cash.",
+                },
+                {
+                  icon: ShieldCheck,
+                  title: "On-Chain Window Lifecycle",
+                  desc: "Crypto windows submit open_window and settle_window when confirmation succeeds. Strikes and closes read OracleGuard / Reflector, with a labeled Local TWAP fallback.",
+                },
+                {
+                  icon: Terminal,
+                  title: "x402 Agent Rail",
+                  desc: "Autonomous agents hit HTTP 402, pay Testnet USDC per request, and trade the off-chain book bound to the verified payer address.",
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="rounded-xl border border-[var(--ph-border)] bg-[var(--ph-bg)] p-4"
+                  >
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <Icon className="h-4 w-4 text-[var(--ph-muted)]" />
+                      {item.title}
+                    </div>
+                    <p className="text-[12px] text-[var(--ph-muted)] leading-relaxed mt-2">
+                      {item.desc}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
 
         {/* Live Interval Markets Matrix */}
         <section id="markets" className="bg-[var(--ph-bg)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-6">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-14 space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Live Interval Markets
+                <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
+                  Live 5m and 15m markets
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
-                  Real-time 1 Hz performance curves &amp; implied probabilities across 5m and 15m windows
+                  BTC, ETH, SOL, XLM, AAPL, NVDA, and OPENAI windows with live marks and implied prices
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -877,19 +989,20 @@ export function LandingPage() {
                   <Link
                     key={m.ticker}
                     href={`/trade/${m.series_ticker}`}
-                    className="group rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 space-y-3 hover:border-[var(--ph-border-button)] transition"
+                    className="group rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-3.5 space-y-3 hover:border-[var(--ph-border-button)] hover:bg-[var(--ph-raised)]/40 transition"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="h-7 w-7 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] flex items-center justify-center text-[10px] font-bold shrink-0">
+                        <span className="h-7 w-7 rounded-md bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] flex items-center justify-center text-[10px] font-bold shrink-0">
                           {m.symbol.slice(0, 3)}
                         </span>
-                        <span className="font-bold text-sm truncate">
+                        <span className="font-semibold text-sm truncate">
                           {m.symbol} · {m.cadence_secs / 60}m
                         </span>
                       </div>
-                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-dim)] tabular-nums shrink-0">
-                        {formatTimer(m.close_ts_ms - nowMs)}
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2 py-0.5 rounded-full bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-dim)] tabular-nums shrink-0">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-up)]" />
+                        {formatTimer(m.close_ts_ms - nowMs, nowMs > 0)}
                       </span>
                     </div>
 
@@ -947,11 +1060,11 @@ export function LandingPage() {
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-8">
             <div className="max-w-2xl">
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Institutional Window Lifecycle
+              <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
+                Window lifecycle
               </h2>
               <p className="text-sm text-[var(--ph-muted)] mt-1">
-                Every centralized bottleneck replaced with deterministic Soroban settlement primitives.
+                Matching stays fast off-chain. Crypto windows also submit Soroban open and settle calls when confirmation succeeds.
               </p>
             </div>
 
@@ -960,20 +1073,20 @@ export function LandingPage() {
                 {
                   step: "01",
                   icon: ShieldCheck,
-                  title: "Lock Strike via Reflector TWAP",
-                  desc: "On every 5m or 15m grid boundary, the API locks a 60-second TWAP from the live feed. Crypto windows are also submitted to MarketSettlement when on-chain confirmation succeeds.",
+                  title: "Lock the strike",
+                  desc: "On every 5m or 15m boundary, the API locks a 60-second TWAP. Crypto windows also submit to MarketSettlement when on-chain confirmation succeeds. OracleGuard is used when Reflector history is sufficient.",
                 },
                 {
                   step: "02",
-                  icon: Sparkles,
-                  title: "Trade CLOB, 100× Boost, or Bundles",
-                  desc: "Post resting 1¢–99¢ limits at 0% maker fee + rebates, toggle capped 100× Boost spreads, or sweep 20 markets in one atomic Bundle.",
+                  icon: Activity,
+                  title: "Trade the book or Boost",
+                  desc: "Post resting 1¢–99¢ limits at 0% maker fee plus rebates, toggle capped 100× Boost, or sweep live windows in a Bundle.",
                 },
                 {
                   step: "03",
                   icon: Lock,
-                  title: "Atomic USDC Payout on Soroban",
-                  desc: "When a window closes, the matching engine credits $1.00 demo cash per winning contract and updates Elo. On-chain settle_window hashes are shown when confirmation succeeds.",
+                  title: "Settle and credit",
+                  desc: "Guest and demo fills credit $1.00 demo cash per winning contract. Vault-funded crypto fills can mint pairs on-chain. Confirmed settle hashes link to Stellar Expert.",
                 },
               ].map((item) => {
                 const Icon = item.icon;
@@ -1075,7 +1188,7 @@ export function LandingPage() {
                 Protocol Mechanics &amp; FAQ
               </h2>
               <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                Transparent on-chain rules, collateralization guarantees, and x402 agent pricing.
+                Honest settlement rules, demo cash vs Testnet USDC, and x402 agent pricing.
               </p>
             </div>
 
@@ -1119,11 +1232,11 @@ export function LandingPage() {
                 <div className="text-xs font-bold uppercase tracking-wider text-[var(--ph-dim)]">
                   Stellar Testnet · Open Access
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Ready to trade the next 5-minute window?
+                <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
+                  Open the next 5-minute window
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                  Create a passkey smart account or guest demo handle in seconds, then trade the live 5- and 15-minute windows.
+                  Sign in with a passkey smart account or start a guest demo session, then trade the live 5- and 15-minute windows.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1135,9 +1248,9 @@ export function LandingPage() {
                 </Link>
                 <Link
                   href="/trade"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs sm:text-sm font-bold hover:opacity-90 transition"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs sm:text-sm font-bold hover:opacity-90 transition"
                 >
-                  Enter Trading Terminal <ArrowRight className="h-4 w-4" />
+                  Launch Terminal <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
             </div>

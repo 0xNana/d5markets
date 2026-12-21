@@ -26,7 +26,7 @@ export default function LeaderboardPage() {
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
       {tourn && (
-        <div className="rounded-2xl bg-gradient-to-r from-[#5b9dff]/20 via-[#c678dd]/15 to-[#00bf63]/15 border border-[#5b9dff]/30 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Trophy className="h-5 w-5 text-[var(--ph-warn)]" />
@@ -80,8 +80,8 @@ export default function LeaderboardPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] overflow-hidden">
-        <table className="w-full text-left text-xs">
+      <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] overflow-x-auto">
+        <table className="w-full text-left text-xs min-w-[560px]">
           <thead className="border-b border-[var(--ph-border)] text-[var(--ph-dim)] bg-[var(--ph-raised)]">
             <tr>
               <th className="py-3 px-4">#</th>
