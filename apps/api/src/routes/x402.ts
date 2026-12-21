@@ -240,6 +240,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
     ) {
       const seed = Math.min(config.x402AgentDemoSeedDollars, 1_000);
       agentUser.cashStroops += BigInt(Math.round(seed * 10_000_000));
+      engine.markDirty();
     }
 
     if (engine.getAvailableBuyingPowerStroops(agentUser) <= 0n) {

@@ -33,4 +33,5 @@ COPY --from=builder /app/packages/shared ./packages/shared
 COPY --from=builder /app/apps/mm-bot ./apps/mm-bot
 
 WORKDIR /app/apps/mm-bot
+EXPOSE 4010
 CMD ["node", "dist/index.js"]

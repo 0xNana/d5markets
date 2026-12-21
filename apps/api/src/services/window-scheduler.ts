@@ -41,6 +41,15 @@ export class WindowScheduler {
     const symbols = Array.from(new Set(Array.from(this.engine.series.values()).map((s) => s.symbol)));
     await Promise.all(symbols.map((sym) => this.stellar.fetchSpotPrice(sym)));
 
+    for (const series of this.engine.series.values()) {
+      const latestFinal = this.engine.getLatestSettledFinal(series.series_ticker);
+      if (latestFinal) this.lastFinalBySeries.set(series.series_ticker, latestFinal);
+      const openWin = this.engine
+        .getMarkets({ status: "open", series_ticker: series.series_ticker })
+        .sort((a, b) => b.open_ts_ms - a.open_ts_ms)[0];
+      if (openWin) this.latestOpenBySeries.set(series.series_ticker, openWin.ticker);
+    }
+
     await this.reconcileWindows();
 
     // 1 Hz price feed & live BBO updates
@@ -85,6 +94,7 @@ export class WindowScheduler {
             win.current_price = twapStr;
           }
         }
+        this.engine.markDirty();
       }
     } finally {
       this.runningTick = false;

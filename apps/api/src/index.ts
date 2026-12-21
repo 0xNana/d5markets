@@ -8,6 +8,8 @@ import { WsHub } from "./services/ws-hub.js";
 import { StellarClient } from "./services/stellar-client.js";
 import { MatchingEngine } from "./services/matching-engine.js";
 import { WindowScheduler } from "./services/window-scheduler.js";
+import { WebAuthnService } from "./services/webauthn.js";
+import { PersistenceService } from "./services/persistence.js";
 import { createApiRouter } from "./routes/api.js";
 import { createX402Router } from "./routes/x402.js";
 
@@ -38,6 +40,43 @@ async function main(): Promise<void> {
   const wsHub = new WsHub();
   const stellar = new StellarClient();
   const engine = new MatchingEngine(wsHub);
+  const webauthn = new WebAuthnService();
+
+  let persistence: PersistenceService | null = null;
+  let persistenceMode: "postgres" | "memory" = "memory";
+  if (!config.databaseUrl) {
+    console.warn("[db] DATABASE_URL is not set — using in-memory persistence (state resets on restart)");
+  } else {
+    try {
+      persistence = await PersistenceService.connect(config.databaseUrl);
+      await persistence.hydrate(engine, webauthn);
+      persistenceMode = "postgres";
+      const schedule = () => persistence?.scheduleFlush(engine, webauthn);
+      engine.setPersistHook(schedule);
+      webauthn.setPersistHook(schedule);
+      persistence.scheduleFlush(engine, webauthn);
+      console.log("[db] Postgres persistence enabled");
+    } catch (err) {
+      console.error("[db] DATABASE_URL is set but Postgres could not be initialized:", err);
+      process.exit(1);
+    }
+  }
+
+  // Re-seed system accounts if they were missing from a fresh database
+  engine.ensureUser({
+    userId: "usr_mm_bot",
+    username: "d5_Liquidity",
+    stellarAddress: "GD5MMBOTLIQUIDITYPROVIDERSTELLARTESTNET0000000000000001",
+    initialCashStroops: 1_000_000n * 10_000_000n,
+    elo: 1420,
+  });
+  engine.ensureUser({
+    userId: "usr_alpha_bot",
+    username: "StellarQuoter",
+    stellarAddress: "GD5ALPHAQUOTERSTELLARTESTNET00000000000000000000000002",
+    initialCashStroops: 250_000n * 10_000_000n,
+    elo: 1680,
+  });
 
   wsHub.setAuthResolver((token) => engine.resolveAuthToken(token));
   wsHub.setCancelOnDisconnectHandler((userId) => {
@@ -53,13 +92,14 @@ async function main(): Promise<void> {
       service: "d5markets-api",
       network: config.stellarNetwork,
       redis: redisConnected,
+      persistence: persistenceMode,
       open_windows: engine.getMarkets({ status: "open" }).length,
       ts_ms: Date.now(),
     });
   });
 
   app.use("/trade-api/v1/x402", createX402Router(engine, stellar));
-  app.use("/trade-api/v1", createApiRouter(engine, stellar));
+  app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn));
 
   const server = http.createServer(app);
   server.on("upgrade", (req, socket, head) => {
@@ -81,7 +121,11 @@ async function main(): Promise<void> {
     scheduler.stop();
     server.close();
     redis.disconnect();
-    process.exit(0);
+    void persistence?.flush(engine, webauthn).finally(() => {
+      void persistence?.close();
+      process.exit(0);
+    });
+    if (!persistence) process.exit(0);
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
