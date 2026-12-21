@@ -78,7 +78,6 @@ d5markets/
 │   ├── mm-bot/                 # Market maker quoting 3-level ladders; optional demo taker
 │   └── web/                    # Next.js 16 trading terminal, passkeys, docs
 ├── examples/x402-agent/        # Reference agent that pays HTTP 402 with Testnet USDC
-├── docs/VIDEO_SCRIPT.md        # 2.5–3 minute founder demo script
 └── scripts/deploy-testnet.sh   # Build, deploy, initialize, and wire the three contracts
 ```
 
@@ -313,9 +312,8 @@ This submission is a **Testnet** product. The grant path is to take the rails th
 
 ---
 
-## Contributing, license, demo video
+## Contributing and license
 
 - Contributor guide: [CONTRIBUTING.md](./CONTRIBUTING.md)
 - Code of conduct: [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 - License: [Apache License 2.0](./LICENSE)
-- Founder demo script: [docs/VIDEO_SCRIPT.md](./docs/VIDEO_SCRIPT.md)
