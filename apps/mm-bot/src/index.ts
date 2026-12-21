@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
@@ -20,10 +21,24 @@ const WS_URL =
 const BASE_HALF_SPREAD_CENTS = Number(process.env.MM_HALF_SPREAD_CENTS ?? 2);
 const REQUOTE_THRESHOLD_CENTS = Number(process.env.MM_REQUOTE_THRESHOLD_CENTS ?? 2);
 const LEVEL_SIZE_CONTRACTS = Number(process.env.MM_LEVEL_SIZE ?? 50);
+const HEALTH_PORT = Number(process.env.PORT ?? 4010);
+const ENABLE_DEMO_TAKER = process.env.ENABLE_DEMO_TAKER === "true";
+const DEMO_TAKER_MAX_CONTRACTS = Number(process.env.DEMO_TAKER_MAX_CONTRACTS ?? 4);
+const DEMO_TAKER_INTERVAL_MS = Number(process.env.DEMO_TAKER_INTERVAL_MS ?? 12_000);
 
 interface QuoteState {
   lastFairCents: number;
   lastQuotedAtMs: number;
+}
+
+interface BotHealth {
+  ok: boolean;
+  authenticated: boolean;
+  wsConnected: boolean;
+  openWindows: number;
+  lastQuoteAtMs: number | null;
+  lastError: string | null;
+  demoTaker: boolean;
 }
 
 /**
@@ -58,21 +73,105 @@ function computeFairUpCents(win: MarketWindow, spotPrice: number): number {
   return Math.min(96, Math.max(4, Math.round(prob * 100)));
 }
 
+class ApiSession {
+  token = "";
+  apiKey = process.env.MM_API_KEY ?? "";
+  authenticating: Promise<void> | null = null;
+
+  constructor(
+    readonly username: string,
+    readonly label: string,
+  ) {}
+
+  get bearer(): string {
+    return this.apiKey || this.token;
+  }
+
+  async authenticate(): Promise<void> {
+    if (this.authenticating) return this.authenticating;
+    this.authenticating = this.doAuthenticate().finally(() => {
+      this.authenticating = null;
+    });
+    return this.authenticating;
+  }
+
+  private async doAuthenticate(): Promise<void> {
+    const botSecret = process.env.MM_BOT_AUTH_SECRET ?? "d5-mm-bot-dev-secret";
+    const authRes = await fetch(`${API_URL}/trade-api/v1/auth/bot`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-mm-bot-secret": botSecret,
+      },
+      body: JSON.stringify({ username: this.username }),
+    });
+    if (!authRes.ok) {
+      throw new Error(`${this.label} auth failed: ${authRes.status} ${await authRes.text()}`);
+    }
+    const authData = (await authRes.json()) as {
+      token: string;
+      user: { user_id: string; username: string };
+    };
+    this.token = authData.token;
+
+    const keyRes = await fetch(`${API_URL}/trade-api/v1/portfolio/api-keys`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.token}`,
+      },
+      body: JSON.stringify({ name: `${this.label} key`, mode: "live" }),
+    });
+    if (!keyRes.ok) {
+      throw new Error(`${this.label} API key mint failed: ${keyRes.status} ${await keyRes.text()}`);
+    }
+    const keyData = (await keyRes.json()) as { api_key: string };
+    this.apiKey = keyData.api_key;
+    console.log(`[${this.label}] Authenticated as ${authData.user.username}`);
+  }
+
+  async fetch(pathname: string, init: RequestInit = {}, retry = true): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (this.bearer) headers.set("Authorization", `Bearer ${this.bearer}`);
+    const res = await fetch(`${API_URL}${pathname}`, { ...init, headers });
+    if (res.status === 401 && retry) {
+      console.warn(`[${this.label}] Received 401 — refreshing bot session`);
+      this.apiKey = "";
+      this.token = "";
+      await this.authenticate();
+      return this.fetch(pathname, init, false);
+    }
+    return res;
+  }
+}
+
 class D5MarketMakerBot {
-  private apiKey = process.env.MM_API_KEY ?? "";
+  private readonly session = new ApiSession("D5_MarketMaker", "mm-bot");
+  private readonly takerSession = new ApiSession("D5_DemoTaker", "demo-taker");
   private ws: WebSocket | null = null;
   private openWindows = new Map<string, MarketWindow>();
   private latestPrices = new Map<string, number>();
   private quoteStates = new Map<string, QuoteState>();
   private requoting = new Set<string>();
   private stopped = false;
+  private lastQuoteAtMs: number | null = null;
+  private lastError: string | null = null;
+  private healthServer: http.Server | null = null;
+  private demoTimer: NodeJS.Timeout | null = null;
 
   async start(): Promise<void> {
+    this.startHealthServer();
     await this.authenticateWithRetry();
+    if (ENABLE_DEMO_TAKER) {
+      await this.takerSession.authenticate();
+      this.demoTimer = setInterval(() => {
+        if (!this.stopped) void this.runDemoTaker();
+      }, DEMO_TAKER_INTERVAL_MS);
+      console.log("[mm-bot] Demo taker enabled");
+    }
     await this.syncOpenMarkets();
     this.connectWs();
 
-    // Periodic reconciliation loop in case of missed WS messages
     setInterval(() => {
       if (!this.stopped) {
         void this.syncOpenMarkets();
@@ -83,15 +182,51 @@ class D5MarketMakerBot {
   stop(): void {
     this.stopped = true;
     this.ws?.close();
+    this.healthServer?.close();
+    if (this.demoTimer) clearInterval(this.demoTimer);
+  }
+
+  health(): BotHealth {
+    return {
+      ok: Boolean(this.session.bearer) && !this.stopped,
+      authenticated: Boolean(this.session.bearer),
+      wsConnected: this.ws?.readyState === WebSocket.OPEN,
+      openWindows: this.openWindows.size,
+      lastQuoteAtMs: this.lastQuoteAtMs,
+      lastError: this.lastError,
+      demoTaker: ENABLE_DEMO_TAKER,
+    };
+  }
+
+  private startHealthServer(): void {
+    this.healthServer = http.createServer((req, res) => {
+      if (req.url === "/health" || req.url === "/") {
+        const body = this.health();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ service: "d5markets-mm-bot", ...body, ts_ms: Date.now() }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    this.healthServer.listen(HEALTH_PORT, () => {
+      console.log(`[mm-bot] Health listening on http://localhost:${HEALTH_PORT}/health`);
+    });
   }
 
   private async authenticateWithRetry(): Promise<void> {
     const maxAttempts = 20;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        await this.authenticate();
+        if (process.env.MM_API_KEY) {
+          this.session.apiKey = process.env.MM_API_KEY;
+          console.log("[mm-bot] Using provided MM_API_KEY");
+          return;
+        }
+        await this.session.authenticate();
         return;
       } catch (err) {
+        this.lastError = (err as Error).message;
         if (attempt === maxAttempts) throw err;
         console.warn(
           `[mm-bot] Waiting for API at ${API_URL} (attempt ${attempt}/${maxAttempts}): ${(err as Error).message}`,
@@ -101,70 +236,39 @@ class D5MarketMakerBot {
     }
   }
 
-  private async authenticate(): Promise<void> {
-    if (this.apiKey) {
-      console.log("[mm-bot] Using provided MM_API_KEY");
-      return;
-    }
-
-    const botSecret = process.env.MM_BOT_AUTH_SECRET ?? "d5-mm-bot-dev-secret";
-    const authRes = await fetch(`${API_URL}/trade-api/v1/auth/bot`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-mm-bot-secret": botSecret,
-      },
-      body: JSON.stringify({ username: "D5_MarketMaker" }),
-    });
-    if (!authRes.ok) {
-      throw new Error(`MM auth failed: ${authRes.status} ${await authRes.text()}`);
-    }
-    const authData = (await authRes.json()) as {
-      token: string;
-      user: { user_id: string; username: string };
-    };
-
-    // Mint a dedicated Live Trade API key
-    const keyRes = await fetch(`${API_URL}/trade-api/v1/portfolio/api-keys`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authData.token}`,
-      },
-      body: JSON.stringify({ name: "MM Ladder Quoter", mode: "live" }),
-    });
-    const keyData = (await keyRes.json()) as { api_key: string };
-    this.apiKey = keyData.api_key;
-    console.log(`[mm-bot] Authenticated as ${authData.user.username}`);
-  }
-
   private async syncOpenMarkets(): Promise<void> {
-    const res = await fetch(`${API_URL}/trade-api/v1/markets?status=open`);
-    if (!res.ok) return;
-    const data = (await res.json()) as { markets: MarketWindow[] };
+    try {
+      const res = await fetch(`${API_URL}/trade-api/v1/markets?status=open`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { markets: MarketWindow[] };
 
-    const activeTickers = new Set<string>();
-    for (const m of data.markets) {
-      activeTickers.add(m.ticker);
-      this.openWindows.set(m.ticker, m);
-      if (m.current_price) {
-        this.latestPrices.set(m.symbol, Number(m.current_price));
+      const activeTickers = new Set<string>();
+      for (const m of data.markets) {
+        const isNew = !this.openWindows.has(m.ticker);
+        activeTickers.add(m.ticker);
+        this.openWindows.set(m.ticker, m);
+        if (m.current_price) {
+          this.latestPrices.set(m.symbol, Number(m.current_price));
+        }
+        if (isNew) this.quoteStates.delete(m.ticker);
+        await this.maybeRequote(m, isNew);
       }
-      await this.maybeRequote(m);
-    }
 
-    // Prune closed windows
-    for (const ticker of this.openWindows.keys()) {
-      if (!activeTickers.has(ticker)) {
-        this.openWindows.delete(ticker);
-        this.quoteStates.delete(ticker);
+      for (const ticker of this.openWindows.keys()) {
+        if (!activeTickers.has(ticker)) {
+          this.openWindows.delete(ticker);
+          this.quoteStates.delete(ticker);
+        }
       }
+    } catch (err) {
+      this.lastError = (err as Error).message;
+      console.warn("[mm-bot] Market sync failed:", this.lastError);
     }
   }
 
   private connectWs(): void {
     const ws = new WebSocket(WS_URL, {
-      headers: { Authorization: `Bearer ${this.apiKey}` },
+      headers: { Authorization: `Bearer ${this.session.bearer}` },
     });
     this.ws = ws;
 
@@ -198,6 +302,8 @@ class D5MarketMakerBot {
           }
         } else if (env.type === "window_lifecycle") {
           if (env.msg.event === "open" || env.msg.event === "settled") {
+            const ticker = String(env.msg.market_ticker ?? "");
+            if (ticker) this.quoteStates.delete(ticker);
             void this.syncOpenMarkets();
           }
         } else if (env.type === "fill") {
@@ -213,16 +319,29 @@ class D5MarketMakerBot {
     ws.on("close", () => {
       if (!this.stopped) {
         console.warn("[mm-bot] WebSocket disconnected — reconnecting in 2s...");
-        setTimeout(() => this.connectWs(), 2000);
+        setTimeout(() => {
+          void this.reconnectWs();
+        }, 2000);
       }
     });
 
     ws.on("error", (err) => {
+      this.lastError = err.message;
       console.warn("[mm-bot] WS error:", err.message);
     });
   }
 
-  private async maybeRequote(win: MarketWindow): Promise<void> {
+  private async reconnectWs(): Promise<void> {
+    try {
+      await this.session.authenticate();
+    } catch (err) {
+      this.lastError = (err as Error).message;
+      console.warn("[mm-bot] Re-auth before WS reconnect failed:", this.lastError);
+    }
+    if (!this.stopped) this.connectWs();
+  }
+
+  private async maybeRequote(win: MarketWindow, force = false): Promise<void> {
     if (this.requoting.has(win.ticker)) return;
     if (win.status !== "open" || Date.now() >= win.close_ts_ms - 3_000) return;
 
@@ -232,6 +351,7 @@ class D5MarketMakerBot {
     const fairUpCents = computeFairUpCents(win, spot);
     const prev = this.quoteStates.get(win.ticker);
     if (
+      !force &&
       prev &&
       Math.abs(prev.lastFairCents - fairUpCents) < REQUOTE_THRESHOLD_CENTS &&
       Date.now() - prev.lastQuotedAtMs < 30_000
@@ -241,16 +361,11 @@ class D5MarketMakerBot {
 
     this.requoting.add(win.ticker);
     try {
-      // Cancel existing resting quotes on this window before posting fresh ladder
-      await fetch(
-        `${API_URL}/trade-api/v1/portfolio/orders?market_ticker=${encodeURIComponent(win.ticker)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${this.apiKey}` },
-        },
+      await this.session.fetch(
+        `/trade-api/v1/portfolio/orders?market_ticker=${encodeURIComponent(win.ticker)}`,
+        { method: "DELETE" },
       );
 
-      // Build 3-level two-sided post_only ladder around fair value
       const batchOrders: Array<Record<string, unknown>> = [];
       const tsNonce = crypto.randomBytes(3).toString("hex");
 
@@ -288,12 +403,9 @@ class D5MarketMakerBot {
       }
 
       if (batchOrders.length > 0) {
-        const batchRes = await fetch(`${API_URL}/trade-api/v1/portfolio/orders/batch`, {
+        const batchRes = await this.session.fetch(`/trade-api/v1/portfolio/orders/batch`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${this.apiKey}`,
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ orders: batchOrders }),
         });
         if (batchRes.ok) {
@@ -301,12 +413,53 @@ class D5MarketMakerBot {
             lastFairCents: fairUpCents,
             lastQuotedAtMs: Date.now(),
           });
+          this.lastQuoteAtMs = Date.now();
+          this.lastError = null;
+        } else {
+          this.lastError = `batch quote failed: ${batchRes.status}`;
         }
       }
     } catch (err) {
-      console.warn(`[mm-bot] Requote failed for ${win.ticker}:`, (err as Error).message);
+      this.lastError = (err as Error).message;
+      console.warn(`[mm-bot] Requote failed for ${win.ticker}:`, this.lastError);
     } finally {
       this.requoting.delete(win.ticker);
+    }
+  }
+
+  private async runDemoTaker(): Promise<void> {
+    const windows = Array.from(this.openWindows.values()).filter(
+      (w) => w.status === "open" && w.close_ts_ms - Date.now() > 20_000,
+    );
+    if (windows.length === 0) return;
+    const win = windows[Math.floor(Math.random() * windows.length)]!;
+    const takeUp = Math.random() >= 0.5;
+    const ask = takeUp ? win.up_ask : win.down_ask;
+    if (!ask) return;
+    const askCents = Math.round(Number(ask) * 100);
+    const limitCents = Math.min(99, Math.max(1, askCents + 1));
+    const count = (1 + Math.floor(Math.random() * DEMO_TAKER_MAX_CONTRACTS)).toFixed(2);
+
+    try {
+      const res = await this.takerSession.fetch("/trade-api/v1/portfolio/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          market_ticker: win.ticker,
+          outcome: takeUp ? "up" : "down",
+          action: "buy",
+          price: centsToPriceStr(limitCents),
+          count,
+          time_in_force: "immediate_or_cancel",
+          post_only: false,
+          client_order_id: `demo-${win.ticker}-${Date.now()}`.slice(0, 64),
+        }),
+      });
+      if (res.ok) {
+        console.log(`[demo-taker] Crossed ${win.ticker} ${takeUp ? "up" : "down"} ${count} @ ${centsToPriceStr(limitCents)}`);
+      }
+    } catch (err) {
+      console.warn("[demo-taker] Order failed:", (err as Error).message);
     }
   }
 }

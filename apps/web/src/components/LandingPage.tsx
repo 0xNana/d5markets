@@ -80,7 +80,7 @@ const PREVIEW_SERIES_DEFS: Array<{
 const FAQS = [
   {
     q: "How does d5markets prevent last-second wick manipulation?",
-    a: "Live window strikes and closes currently use the API's 60-second TWAP of the streamed price feed. OracleGuard is deployed on Testnet and the scheduler submits open_window / settle_window when the operator key and Reflector samples (or an admin fallback price) are available. Stocks and pre-IPO windows stay off-chain.",
+    a: "Crypto window strikes and closes read OracleGuard's Reflector SEP-40 boundary price when compute_window_price can return a value. If Reflector history is too sparse, the API falls back to a local 60-second TWAP and labels that window local-twap-fallback. Live crypto marks come from Reflector lastprice when available, otherwise Coinbase spot. Stocks and pre-IPO windows use a synthetic demo feed and settle off-chain.",
   },
   {
     q: "How is every binary contract backed for $1.00 USDC payout?",
@@ -337,6 +337,8 @@ export function LandingPage() {
         onchain_settle_tx: null,
         onchain_open_status: "skipped",
         onchain_settle_status: "skipped",
+        strike_source: "local-twap-fallback",
+        settlement_source: null,
       };
     });
   }, [nowMs, fallbackSpot]);

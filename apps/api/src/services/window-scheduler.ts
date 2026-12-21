@@ -1,4 +1,4 @@
-import type { MarketWindow, SeriesConfig } from "@d5markets/shared";
+import type { MarketWindow, SeriesConfig, SettlementSource } from "@d5markets/shared";
 import type { MatchingEngine } from "./matching-engine.js";
 import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
@@ -27,7 +27,7 @@ export class WindowScheduler {
   private tickTimer: NodeJS.Timeout | null = null;
   private lifecycleTimer: NodeJS.Timeout | null = null;
   private readonly latestOpenBySeries = new Map<string, string>();
-  private readonly lastFinalBySeries = new Map<string, string>();
+  private readonly lastFinalBySeries = new Map<string, { price: string; source: SettlementSource }>();
   private runningTick = false;
 
   constructor(
@@ -40,6 +40,22 @@ export class WindowScheduler {
     // Prime spot prices for all active symbols before opening initial windows
     const symbols = Array.from(new Set(Array.from(this.engine.series.values()).map((s) => s.symbol)));
     await Promise.all(symbols.map((sym) => this.stellar.fetchSpotPrice(sym)));
+
+    for (const series of this.engine.series.values()) {
+      const latestSettled = this.engine
+        .getMarkets({ status: "settled", series_ticker: series.series_ticker })
+        .sort((a, b) => b.close_ts_ms - a.close_ts_ms)[0];
+      if (latestSettled?.final_price) {
+        this.lastFinalBySeries.set(series.series_ticker, {
+          price: latestSettled.final_price,
+          source: latestSettled.settlement_source ?? "local-twap-fallback",
+        });
+      }
+      const openWin = this.engine
+        .getMarkets({ status: "open", series_ticker: series.series_ticker })
+        .sort((a, b) => b.open_ts_ms - a.open_ts_ms)[0];
+      if (openWin) this.latestOpenBySeries.set(series.series_ticker, openWin.ticker);
+    }
 
     await this.reconcileWindows();
 
@@ -85,6 +101,7 @@ export class WindowScheduler {
             win.current_price = twapStr;
           }
         }
+        this.engine.markDirty();
       }
     } finally {
       this.runningTick = false;
@@ -99,11 +116,21 @@ export class WindowScheduler {
       if (win.status === "open" && nowMs >= win.close_ts_ms) {
         const series = this.engine.series.get(win.series_ticker);
         const dec = series?.price_decimals ?? 4;
-        const twap = this.stellar.getTwap60s(win.symbol);
-        const finalPriceStr = twap.toFixed(dec);
+        const closeTsSec = Math.floor(win.close_ts_ms / 1000);
+        const resolved = ["BTC", "ETH", "SOL", "XLM"].includes(win.symbol)
+          ? await this.stellar.resolveWindowPrice(win.symbol, closeTsSec, dec)
+          : {
+              price: Number(this.stellar.getTwap60s(win.symbol).toFixed(dec)),
+              source: "local-twap-fallback" as const,
+              isFallback: true,
+            };
+        const finalPriceStr = resolved.price.toFixed(dec);
 
-        this.engine.settleWindow(win.ticker, finalPriceStr);
-        this.lastFinalBySeries.set(win.series_ticker, finalPriceStr);
+        this.engine.settleWindow(win.ticker, finalPriceStr, resolved.source);
+        this.lastFinalBySeries.set(win.series_ticker, {
+          price: finalPriceStr,
+          source: resolved.source,
+        });
 
         if (["BTC", "ETH", "SOL", "XLM"].includes(win.symbol)) {
           await this.settleWindowOnchain(win, finalPriceStr);
@@ -137,8 +164,20 @@ export class WindowScheduler {
   ): Promise<void> {
     const prevFinal = this.lastFinalBySeries.get(series.series_ticker);
     const prevTicker = this.latestOpenBySeries.get(series.series_ticker);
-    const spotTwap = this.stellar.getTwap60s(series.symbol);
-    const priceToBeat = prevFinal ?? spotTwap.toFixed(series.price_decimals);
+    const openTsSec = Math.floor(openTsMs / 1000);
+    const liveTwap = this.stellar.getTwap60s(series.symbol);
+    let priceToBeat = prevFinal?.price ?? liveTwap.toFixed(series.price_decimals);
+    let strikeSource: SettlementSource = prevFinal?.source ?? "local-twap-fallback";
+
+    if (!prevFinal && ["BTC", "ETH", "SOL", "XLM"].includes(series.symbol)) {
+      const resolved = await this.stellar.resolveWindowPrice(
+        series.symbol,
+        openTsSec,
+        series.price_decimals,
+      );
+      priceToBeat = resolved.price.toFixed(series.price_decimals);
+      strikeSource = resolved.source;
+    }
 
     const win: MarketWindow = {
       ticker,
@@ -151,7 +190,7 @@ export class WindowScheduler {
       close_ts_ms: closeTsMs,
       price_to_beat: priceToBeat,
       final_price: null,
-      current_price: spotTwap.toFixed(series.price_decimals),
+      current_price: liveTwap.toFixed(series.price_decimals),
       winner: null,
       unchanged: false,
       up_bid: null,
@@ -170,6 +209,8 @@ export class WindowScheduler {
         ? "pending"
         : "skipped",
       onchain_settle_status: "pending",
+      strike_source: strikeSource,
+      settlement_source: null,
     };
 
     this.engine.upsertWindow(win);
@@ -183,6 +224,7 @@ export class WindowScheduler {
       open_ts_ms: openTsMs,
       close_ts_ms: closeTsMs,
       price_to_beat: priceToBeat,
+      strike_source: strikeSource,
     });
 
     if (["BTC", "ETH", "SOL", "XLM"].includes(series.symbol)) {

@@ -1,0 +1,602 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import type { WebAuthnCredential } from "@simplewebauthn/server";
+import type { MatchingEngine, EngineSnapshot } from "./matching-engine.js";
+import type { StoredPasskey, WebAuthnService } from "./webauthn.js";
+
+export class PersistenceService {
+  private flushTimer: NodeJS.Timeout | null = null;
+  private flushing = false;
+  private pending = false;
+  private closed = false;
+
+  constructor(private readonly prisma: PrismaClient) {}
+
+  static async connect(databaseUrl: string): Promise<PersistenceService> {
+    const adapter = new PrismaPg({ connectionString: databaseUrl });
+    const prisma = new PrismaClient({ adapter });
+    await prisma.$connect();
+    await prisma.$queryRaw`SELECT 1`;
+    return new PersistenceService(prisma);
+  }
+
+  async hydrate(engine: MatchingEngine, webauthn: WebAuthnService): Promise<void> {
+    const [
+      users,
+      credentials,
+      sessions,
+      apiKeys,
+      windows,
+      orders,
+      fills,
+      trades,
+      positions,
+      boosts,
+      takes,
+      likes,
+    ] = await Promise.all([
+      this.prisma.user.findMany(),
+      this.prisma.webAuthnCredential.findMany(),
+      this.prisma.session.findMany(),
+      this.prisma.apiKey.findMany(),
+      this.prisma.marketWindow.findMany(),
+      this.prisma.order.findMany(),
+      this.prisma.fill.findMany({ orderBy: { tsMs: "desc" }, take: 2000 }),
+      this.prisma.trade.findMany({ orderBy: { tsMs: "desc" }, take: 1000 }),
+      this.prisma.position.findMany(),
+      this.prisma.boostPosition.findMany(),
+      this.prisma.socialTake.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
+      this.prisma.takeLike.findMany(),
+    ]);
+
+    const snapshot: EngineSnapshot = {
+      users: users.map((u) => ({
+        userId: u.id,
+        username: u.username,
+        stellarAddress: u.stellarAddress,
+        credentialId: u.credentialId,
+        avatarSeed: u.avatarSeed,
+        cashStroops: u.cashStroops,
+        heldStroops: u.heldStroops,
+        tradeCreditStroops: u.tradeCreditStroops,
+        elo: u.elo,
+        wins: u.wins,
+        losses: u.losses,
+        settledCount: u.settledCount,
+        volumeDollars: u.volumeDollars,
+        realizedPnlStroops: u.realizedPnlStroops,
+        takerVolume30dDollars: u.takerVolume30dDollars,
+        makerContracts30d: u.makerContracts30d,
+        rewardPoints: u.rewardPoints,
+        createdTsMs: u.createdAt.getTime(),
+        faucetWindowStartMs: Number(u.faucetWindowStartMs),
+        faucetWindowCount: u.faucetWindowCount,
+        faucetDayKey: u.faucetDayKey,
+        faucetDayDollars: u.faucetDayDollars,
+      })),
+      sessions: sessions.map((s) => ({ token: s.token, userId: s.userId })),
+      apiKeys: apiKeys.map((k) => ({
+        keyId: k.id,
+        keyHash: k.keyHash,
+        prefix: k.prefix,
+        userId: k.userId,
+        name: k.name,
+        permissions: k.permissions.filter((p): p is "read" | "trade" => p === "read" || p === "trade"),
+        mode: k.mode === "test" ? "test" : "live",
+        maxOrderDollars: k.maxOrderDollars,
+        createdTsMs: k.createdAt.getTime(),
+      })),
+      windows: windows.map((w) => ({
+        ticker: w.ticker,
+        series_ticker: w.seriesTicker,
+        symbol: w.symbol,
+        category: w.category as EngineSnapshot["windows"][number]["category"],
+        cadence_secs: w.cadenceSecs as EngineSnapshot["windows"][number]["cadence_secs"],
+        status: w.status as EngineSnapshot["windows"][number]["status"],
+        open_ts_ms: Number(w.openTsMs),
+        close_ts_ms: Number(w.closeTsMs),
+        price_to_beat: w.priceToBeat,
+        final_price: w.finalPrice,
+        current_price: w.currentPrice,
+        winner: (w.winner as "up" | "down" | null) ?? null,
+        unchanged: w.unchanged,
+        up_bid: null,
+        up_bid_size: null,
+        up_ask: null,
+        up_ask_size: null,
+        down_bid: null,
+        down_bid_size: null,
+        down_ask: null,
+        down_ask_size: null,
+        volume_contracts: w.volumeContracts,
+        tick_size: "0.01",
+        onchain_open_tx: w.onchainOpenTx,
+        onchain_settle_tx: w.onchainSettleTx,
+        onchain_open_status: w.onchainOpenStatus as EngineSnapshot["windows"][number]["onchain_open_status"],
+        onchain_settle_status:
+          w.onchainSettleStatus as EngineSnapshot["windows"][number]["onchain_settle_status"],
+        strike_source:
+          w.strikeSource === "oracle-guard" || w.strikeSource === "local-twap-fallback"
+            ? w.strikeSource
+            : null,
+        settlement_source:
+          w.settlementSource === "oracle-guard" || w.settlementSource === "local-twap-fallback"
+            ? w.settlementSource
+            : null,
+      })),
+      orders: orders.map((o) => ({
+        orderId: o.id,
+        clientOrderId: o.clientOrderId,
+        userId: o.userId,
+        marketTicker: o.marketTicker,
+        outcome: o.outcome as "up" | "down",
+        action: o.action as "buy" | "sell",
+        priceCents: o.priceCents,
+        timeInForce: o.timeInForce as "good_till_canceled" | "immediate_or_cancel",
+        postOnly: o.postOnly,
+        status: o.status as "resting" | "executed" | "canceled",
+        countCenti: o.countCenti,
+        fillCenti: o.fillCenti,
+        remainingCenti: o.remainingCenti,
+        fillNotionalStroops: o.fillNotionalStroops,
+        feesPaidStroops: o.feesPaidStroops,
+        heldStroops: o.heldStroops,
+        heldContractsCenti: o.heldContractsCenti,
+        createdTsMs: o.createdAt.getTime(),
+        updatedTsMs: o.updatedAt.getTime(),
+        seq: o.seq,
+        isApiOrder: o.isApiOrder,
+      })),
+      fills: fills.map((f) => ({
+        fill_id: f.id,
+        order_id: f.orderId,
+        market_ticker: f.marketTicker,
+        outcome: f.outcome as "up" | "down",
+        action: f.action as "buy" | "sell",
+        is_taker: f.isTaker,
+        price: f.price,
+        count: f.count,
+        fee: f.fee,
+        rebate: f.rebate,
+        post_position: f.postPosition,
+        ts_ms: Number(f.tsMs),
+      })),
+      trades: trades.map((t) => ({
+        trade_id: t.id,
+        market_ticker: t.marketTicker,
+        outcome: t.outcome as "up" | "down",
+        price: t.price,
+        count: t.count,
+        taker_side: t.takerSide as "up" | "down",
+        ts_ms: Number(t.tsMs),
+      })),
+      positions: positions.map((p) => ({
+        userId: p.userId,
+        marketTicker: p.marketTicker,
+        seriesTicker: p.seriesTicker,
+        upCenti: p.upCenti,
+        downCenti: p.downCenti,
+        upCostStroops: p.upCostStroops,
+        downCostStroops: p.downCostStroops,
+        realizedPnlStroops: p.realizedPnlStroops,
+        settledPayoutStroops: p.settledPayoutStroops,
+        claimed: p.claimed,
+      })),
+      boosts: boosts.map((b) => ({
+        boostId: b.id,
+        clientOrderId: b.clientOrderId,
+        userId: b.userId,
+        marketTicker: b.marketTicker,
+        outcome: b.outcome as "up" | "down",
+        stakeStroops: b.stakeStroops,
+        betCostStroops: b.betCostStroops,
+        maxPayoutStroops: b.maxPayoutStroops,
+        multiplier: b.multiplier,
+        strikePrice: b.strikePrice,
+        priceToBeat: b.priceToBeat,
+        stepDollars: b.stepDollars,
+        ratePerStepDollars: b.ratePerStepDollars,
+        status: b.status as "open" | "settled" | "cashed_out",
+        payoutStroops: b.payoutStroops,
+        createdTsMs: Number(b.createdTsMs),
+        closeTsMs: Number(b.closeTsMs),
+      })),
+      takes: takes.map((t) => {
+        const user = users.find((u) => u.id === t.userId);
+        return {
+          take_id: t.id,
+          user_id: t.userId,
+          username: user?.username ?? "unknown",
+          avatar_seed: user?.avatarSeed ?? "",
+          elo: user?.elo ?? 100,
+          elo_tier: "",
+          market_ticker: t.marketTicker,
+          series_ticker: t.seriesTicker,
+          outcome: t.outcome as "up" | "down",
+          amount: t.amount,
+          entry_price: t.entryPrice,
+          is_hot_take: t.isHotTake,
+          body: t.body,
+          gif_url: t.gifUrl,
+          likes_count: t.likesCount,
+          copies_count: t.copiesCount,
+          created_ts_ms: t.createdAt.getTime(),
+        };
+      }),
+      takeLikes: likes.map((l) => `${l.takeId}:${l.userId}`),
+    };
+
+    engine.loadSnapshot(snapshot);
+
+    const stored: StoredPasskey[] = credentials.map((c) => ({
+      userId: c.userId,
+      credential: {
+        id: c.credentialId,
+        publicKey: new Uint8Array(c.publicKey),
+        counter: c.counter,
+        transports: c.transports as WebAuthnCredential["transports"],
+      },
+    }));
+    webauthn.loadCredentials(stored);
+
+    console.log(
+      `[db] Hydrated ${users.length} users, ${credentials.length} passkeys, ${windows.length} windows, ${orders.length} orders`,
+    );
+  }
+
+  scheduleFlush(engine: MatchingEngine, webauthn: WebAuthnService): void {
+    if (this.closed) return;
+    this.pending = true;
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flush(engine, webauthn);
+    }, 25);
+  }
+
+  async flush(engine: MatchingEngine, webauthn: WebAuthnService): Promise<void> {
+    if (this.closed) return;
+    if (this.flushing) {
+      this.pending = true;
+      return;
+    }
+    this.flushing = true;
+    this.pending = false;
+    try {
+      const snapshot = engine.dumpSnapshot();
+      const credentials = webauthn.dumpCredentials();
+      await this.prisma.$transaction(async (tx) => {
+        for (const user of snapshot.users) {
+          await tx.user.upsert({
+            where: { id: user.userId },
+            create: {
+              id: user.userId,
+              username: user.username,
+              stellarAddress: user.stellarAddress,
+              credentialId: user.credentialId,
+              avatarSeed: user.avatarSeed,
+              cashStroops: user.cashStroops,
+              heldStroops: user.heldStroops,
+              tradeCreditStroops: user.tradeCreditStroops,
+              elo: user.elo,
+              wins: user.wins,
+              losses: user.losses,
+              settledCount: user.settledCount,
+              volumeDollars: user.volumeDollars,
+              realizedPnlStroops: user.realizedPnlStroops,
+              takerVolume30dDollars: user.takerVolume30dDollars,
+              makerContracts30d: user.makerContracts30d,
+              rewardPoints: user.rewardPoints,
+              faucetWindowStartMs: BigInt(user.faucetWindowStartMs),
+              faucetWindowCount: user.faucetWindowCount,
+              faucetDayKey: user.faucetDayKey,
+              faucetDayDollars: user.faucetDayDollars,
+              createdAt: new Date(user.createdTsMs),
+            },
+            update: {
+              username: user.username,
+              stellarAddress: user.stellarAddress,
+              credentialId: user.credentialId,
+              avatarSeed: user.avatarSeed,
+              cashStroops: user.cashStroops,
+              heldStroops: user.heldStroops,
+              tradeCreditStroops: user.tradeCreditStroops,
+              elo: user.elo,
+              wins: user.wins,
+              losses: user.losses,
+              settledCount: user.settledCount,
+              volumeDollars: user.volumeDollars,
+              realizedPnlStroops: user.realizedPnlStroops,
+              takerVolume30dDollars: user.takerVolume30dDollars,
+              makerContracts30d: user.makerContracts30d,
+              rewardPoints: user.rewardPoints,
+              faucetWindowStartMs: BigInt(user.faucetWindowStartMs),
+              faucetWindowCount: user.faucetWindowCount,
+              faucetDayKey: user.faucetDayKey,
+              faucetDayDollars: user.faucetDayDollars,
+            },
+          });
+        }
+
+        for (const cred of credentials) {
+          await tx.webAuthnCredential.upsert({
+            where: { credentialId: cred.credential.id },
+            create: {
+              credentialId: cred.credential.id,
+              userId: cred.userId,
+              publicKey: Buffer.from(cred.credential.publicKey),
+              counter: cred.credential.counter,
+              transports: cred.credential.transports ?? [],
+            },
+            update: {
+              userId: cred.userId,
+              publicKey: Buffer.from(cred.credential.publicKey),
+              counter: cred.credential.counter,
+              transports: cred.credential.transports ?? [],
+            },
+          });
+        }
+
+        for (const session of snapshot.sessions) {
+          await tx.session.upsert({
+            where: { token: session.token },
+            create: { token: session.token, userId: session.userId },
+            update: { userId: session.userId },
+          });
+        }
+
+        for (const key of snapshot.apiKeys) {
+          await tx.apiKey.upsert({
+            where: { id: key.keyId },
+            create: {
+              id: key.keyId,
+              keyHash: key.keyHash,
+              prefix: key.prefix,
+              userId: key.userId,
+              name: key.name,
+              permissions: key.permissions,
+              mode: key.mode,
+              maxOrderDollars: key.maxOrderDollars,
+              createdAt: new Date(key.createdTsMs),
+            },
+            update: {
+              name: key.name,
+              permissions: key.permissions,
+              mode: key.mode,
+              maxOrderDollars: key.maxOrderDollars,
+            },
+          });
+        }
+
+        for (const win of snapshot.windows) {
+          await tx.marketWindow.upsert({
+            where: { ticker: win.ticker },
+            create: {
+              ticker: win.ticker,
+              seriesTicker: win.series_ticker,
+              symbol: win.symbol,
+              category: win.category,
+              cadenceSecs: win.cadence_secs,
+              status: win.status,
+              openTsMs: BigInt(win.open_ts_ms),
+              closeTsMs: BigInt(win.close_ts_ms),
+              priceToBeat: win.price_to_beat,
+              finalPrice: win.final_price,
+              currentPrice: win.current_price,
+              winner: win.winner,
+              unchanged: win.unchanged,
+              volumeContracts: win.volume_contracts,
+              onchainOpenTx: win.onchain_open_tx,
+              onchainSettleTx: win.onchain_settle_tx,
+              onchainOpenStatus: win.onchain_open_status,
+              onchainSettleStatus: win.onchain_settle_status,
+              strikeSource: win.strike_source,
+              settlementSource: win.settlement_source,
+            },
+            update: {
+              status: win.status,
+              priceToBeat: win.price_to_beat,
+              finalPrice: win.final_price,
+              currentPrice: win.current_price,
+              winner: win.winner,
+              unchanged: win.unchanged,
+              volumeContracts: win.volume_contracts,
+              onchainOpenTx: win.onchain_open_tx,
+              onchainSettleTx: win.onchain_settle_tx,
+              onchainOpenStatus: win.onchain_open_status,
+              onchainSettleStatus: win.onchain_settle_status,
+              strikeSource: win.strike_source,
+              settlementSource: win.settlement_source,
+            },
+          });
+        }
+
+        for (const order of snapshot.orders) {
+          await tx.order.upsert({
+            where: { id: order.orderId },
+            create: {
+              id: order.orderId,
+              clientOrderId: order.clientOrderId,
+              userId: order.userId,
+              marketTicker: order.marketTicker,
+              outcome: order.outcome,
+              action: order.action,
+              priceCents: order.priceCents,
+              timeInForce: order.timeInForce,
+              postOnly: order.postOnly,
+              status: order.status,
+              countCenti: order.countCenti,
+              fillCenti: order.fillCenti,
+              remainingCenti: order.remainingCenti,
+              fillNotionalStroops: order.fillNotionalStroops,
+              feesPaidStroops: order.feesPaidStroops,
+              heldStroops: order.heldStroops,
+              heldContractsCenti: order.heldContractsCenti,
+              seq: order.seq,
+              isApiOrder: order.isApiOrder,
+              createdAt: new Date(order.createdTsMs),
+              updatedAt: new Date(order.updatedTsMs),
+            },
+            update: {
+              status: order.status,
+              fillCenti: order.fillCenti,
+              remainingCenti: order.remainingCenti,
+              fillNotionalStroops: order.fillNotionalStroops,
+              feesPaidStroops: order.feesPaidStroops,
+              heldStroops: order.heldStroops,
+              heldContractsCenti: order.heldContractsCenti,
+              updatedAt: new Date(order.updatedTsMs),
+            },
+          });
+        }
+
+        for (const fill of snapshot.fills) {
+          const order = snapshot.orders.find((o) => o.orderId === fill.order_id);
+          if (!order) continue;
+          await tx.fill.upsert({
+            where: { id: fill.fill_id },
+            create: {
+              id: fill.fill_id,
+              orderId: fill.order_id,
+              userId: order.userId,
+              marketTicker: fill.market_ticker,
+              outcome: fill.outcome,
+              action: fill.action,
+              isTaker: fill.is_taker,
+              price: fill.price,
+              count: fill.count,
+              fee: fill.fee,
+              rebate: fill.rebate,
+              postPosition: fill.post_position,
+              tsMs: BigInt(fill.ts_ms),
+            },
+            update: {},
+          });
+        }
+
+        for (const trade of snapshot.trades) {
+          await tx.trade.upsert({
+            where: { id: trade.trade_id },
+            create: {
+              id: trade.trade_id,
+              marketTicker: trade.market_ticker,
+              outcome: trade.outcome,
+              price: trade.price,
+              count: trade.count,
+              takerSide: trade.taker_side,
+              tsMs: BigInt(trade.ts_ms),
+            },
+            update: {},
+          });
+        }
+
+        for (const pos of snapshot.positions) {
+          await tx.position.upsert({
+            where: {
+              userId_marketTicker: { userId: pos.userId, marketTicker: pos.marketTicker },
+            },
+            create: {
+              userId: pos.userId,
+              marketTicker: pos.marketTicker,
+              seriesTicker: pos.seriesTicker,
+              upCenti: pos.upCenti,
+              downCenti: pos.downCenti,
+              upCostStroops: pos.upCostStroops,
+              downCostStroops: pos.downCostStroops,
+              realizedPnlStroops: pos.realizedPnlStroops,
+              settledPayoutStroops: pos.settledPayoutStroops,
+              claimed: pos.claimed,
+            },
+            update: {
+              upCenti: pos.upCenti,
+              downCenti: pos.downCenti,
+              upCostStroops: pos.upCostStroops,
+              downCostStroops: pos.downCostStroops,
+              realizedPnlStroops: pos.realizedPnlStroops,
+              settledPayoutStroops: pos.settledPayoutStroops,
+              claimed: pos.claimed,
+            },
+          });
+        }
+
+        for (const boost of snapshot.boosts) {
+          await tx.boostPosition.upsert({
+            where: { id: boost.boostId },
+            create: {
+              id: boost.boostId,
+              clientOrderId: boost.clientOrderId,
+              userId: boost.userId,
+              marketTicker: boost.marketTicker,
+              outcome: boost.outcome,
+              stakeStroops: boost.stakeStroops,
+              betCostStroops: boost.betCostStroops,
+              maxPayoutStroops: boost.maxPayoutStroops,
+              multiplier: boost.multiplier,
+              strikePrice: boost.strikePrice,
+              priceToBeat: boost.priceToBeat,
+              stepDollars: boost.stepDollars,
+              ratePerStepDollars: boost.ratePerStepDollars,
+              status: boost.status,
+              payoutStroops: boost.payoutStroops,
+              createdTsMs: BigInt(boost.createdTsMs),
+              closeTsMs: BigInt(boost.closeTsMs),
+            },
+            update: {
+              status: boost.status,
+              payoutStroops: boost.payoutStroops,
+            },
+          });
+        }
+
+        for (const take of snapshot.takes) {
+          await tx.socialTake.upsert({
+            where: { id: take.take_id },
+            create: {
+              id: take.take_id,
+              userId: take.user_id,
+              marketTicker: take.market_ticker,
+              seriesTicker: take.series_ticker,
+              outcome: take.outcome,
+              amount: take.amount,
+              entryPrice: take.entry_price,
+              isHotTake: take.is_hot_take,
+              body: take.body,
+              gifUrl: take.gif_url,
+              likesCount: take.likes_count,
+              copiesCount: take.copies_count,
+              createdAt: new Date(take.created_ts_ms),
+            },
+            update: {
+              likesCount: take.likes_count,
+              copiesCount: take.copies_count,
+            },
+          });
+        }
+
+        for (const like of snapshot.takeLikes) {
+          const [takeId, userId] = like.split(":");
+          if (!takeId || !userId) continue;
+          await tx.takeLike.upsert({
+            where: { takeId_userId: { takeId, userId } },
+            create: { takeId, userId },
+            update: {},
+          });
+        }
+      });
+    } catch (err) {
+      console.error("[db] Persist flush failed:", err);
+      this.pending = true;
+    } finally {
+      this.flushing = false;
+      if (this.pending && !this.closed) {
+        this.scheduleFlush(engine, webauthn);
+      }
+    }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    await this.prisma.$disconnect();
+  }
+}

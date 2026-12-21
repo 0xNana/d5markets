@@ -1,6 +1,6 @@
 # d5markets — Fast 5-Minute Prediction Markets on Stellar
 
-**d5markets** is a 5- and 15-minute directional interval-market terminal on **Stellar Testnet**. Live trading currently matches off-chain with demo cash. The repo also ships deployed Soroban contracts (`D5Vault`, `OracleGuard`, `MarketSettlement`), verified WebAuthn passkey sessions, Reflector SEP-40 price reads for crypto, and **x402 (`@x402/stellar`)** agent payments.
+**d5markets** is a 5- and 15-minute directional interval-market terminal on **Stellar Testnet**. Live trading currently matches off-chain with demo cash. The repo also ships deployed Soroban contracts (`D5Vault`, `OracleGuard`, `MarketSettlement`), verified WebAuthn passkey sessions, Reflector SEP-40 price reads for crypto, OracleGuard window settlement with a labeled local-TWAP fallback, and **x402 (`@x402/stellar`)** agent payments.
 
 Built for **Stellar Hacks: Full Orbit**.
 
@@ -45,7 +45,11 @@ d5markets/
 cp .env.example .env
 docker compose up -d
 pnpm install
+pnpm --filter api prisma:generate
+# Optional: persist users, passkeys, windows, orders, and fills across API restarts
+pnpm --filter api prisma:migrate
 ```
+If `DATABASE_URL` is unset, the API logs a warning and keeps matching state in memory.
 *(Deployed Testnet contract IDs are already populated in `.env`, `apps/api/.env`, and `apps/web/.env.local`; run `pnpm deploy:testnet` to deploy fresh instances.)*
 
 ### 3. Build & Run Everything
@@ -79,3 +83,15 @@ pnpm contracts:test
 # Typecheck & build all JS/TS packages
 pnpm build
 ```
+
+## Railway
+
+The API service should keep using `apps/api/Dockerfile`. After attaching Railway Postgres, set `DATABASE_URL` on the API service. On boot the start command runs `prisma migrate deploy` (falling back to `prisma db push`) and then hydrates the in-memory matching engine from Postgres.
+
+Deploy `apps/mm-bot` as a second service from the same repo:
+
+- Dockerfile path: `Dockerfile.mm-bot` (or `apps/mm-bot/Dockerfile`)
+- Healthcheck path: `/health` (the bot listens on Railway `PORT`)
+- Required variables: `API_URL`, `WS_URL`, `MM_BOT_AUTH_SECRET`
+- Optional demo volume: `ENABLE_DEMO_TAKER=true` (off by default; demo bot accounts stay off the leaderboard)
+

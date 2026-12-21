@@ -37,6 +37,9 @@ yarn-error.log*
 .DS_Store
 *.pem
 
+# Prisma
+apps/api/src/generated/
+
 # Local Reference Mirror & Unused Initial Contract Scaffolds
 /reference/
 /vault/

@@ -30,7 +30,10 @@ interface AlphaSignal {
   cadence_secs: number;
   seconds_left: number;
   price_to_beat: string | null;
-  reflector_twap_60s: string;
+  twap_60s?: string;
+  reflector_twap_60s: string | null;
+  price_source?: string;
+  oracle_source?: string;
   market_up_ask: string | null;
   market_down_ask: string | null;
   model_up_prob: string;
@@ -139,7 +142,7 @@ async function main(): Promise<void> {
     return;
   }
   console.log(
-    `      Top Signal: ${top.market_ticker} -> ${top.recommended_side.toUpperCase()} (edge: ${top.edge_bps} bps, Reflector TWAP: ${top.reflector_twap_60s})`,
+    `      Top Signal: ${top.market_ticker} -> ${top.recommended_side.toUpperCase()} (edge: ${top.edge_bps} bps, TWAP: ${top.twap_60s ?? top.reflector_twap_60s ?? "—"}, source: ${top.price_source ?? top.oracle_source ?? "unknown"})`,
   );
 
   // 6. Pay $0.02 USDC execution fee + place $2.00 trade via x402

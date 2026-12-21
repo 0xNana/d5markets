@@ -7,7 +7,7 @@ datasource db {
 }
 
 model User {
-  id                     String   @id @default(cuid())
+  id                     String   @id
   username               String   @unique
   stellarAddress         String   @unique
   credentialId           String?
@@ -24,16 +24,43 @@ model User {
   takerVolume30dDollars  Float    @default(0)
   makerContracts30d      Float    @default(0)
   rewardPoints           Int      @default(0)
+  faucetWindowStartMs    BigInt   @default(0)
+  faucetWindowCount      Int      @default(0)
+  faucetDayKey           String   @default("")
+  faucetDayDollars       Float    @default(0)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  orders   Order[]
-  takes    SocialTake[]
-  apiKeys  ApiKey[]
+  orders       Order[]
+  takes        SocialTake[]
+  apiKeys      ApiKey[]
+  credentials  WebAuthnCredential[]
+  sessions     Session[]
+  positions    Position[]
+  boosts       BoostPosition[]
+  fills        Fill[]
+}
+
+model WebAuthnCredential {
+  credentialId String   @id
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicKey    Bytes
+  counter      Int      @default(0)
+  transports   String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Session {
+  token     String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
 }
 
 model ApiKey {
-  id              String   @id @default(cuid())
+  id              String   @id
   keyHash         String   @unique
   prefix          String
   userId          String
@@ -46,45 +73,134 @@ model ApiKey {
 }
 
 model MarketWindow {
-  ticker          String   @id
-  seriesTicker    String
-  symbol          String
-  category        String
-  cadenceSecs     Int
-  status          String
-  openTsMs        BigInt
-  closeTsMs       BigInt
-  priceToBeat     String?
-  finalPrice      String?
-  winner          String?
-  unchanged       Boolean  @default(false)
-  volumeContracts String   @default("0.00")
-  onchainOpenTx   String?
-  onchainSettleTx String?
-  createdAt       DateTime @default(now())
+  ticker               String   @id
+  seriesTicker         String
+  symbol               String
+  category             String
+  cadenceSecs          Int
+  status               String
+  openTsMs             BigInt
+  closeTsMs            BigInt
+  priceToBeat          String?
+  finalPrice           String?
+  currentPrice         String?
+  winner               String?
+  unchanged            Boolean  @default(false)
+  volumeContracts      String   @default("0.00")
+  onchainOpenTx        String?
+  onchainSettleTx      String?
+  onchainOpenStatus    String   @default("pending")
+  onchainSettleStatus  String   @default("pending")
+  strikeSource         String?
+  settlementSource     String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
-  orders Order[]
+  orders    Order[]
+  positions Position[]
+  boosts    BoostPosition[]
+  fills     Fill[]
+  trades    Trade[]
 }
 
 model Order {
-  id                 String       @id
-  clientOrderId      String
-  userId             String
-  user               User         @relation(fields: [userId], references: [id])
-  marketTicker       String
-  window             MarketWindow @relation(fields: [marketTicker], references: [ticker])
-  outcome            String
-  action             String
-  priceCents         Int
-  timeInForce        String
-  postOnly           Boolean      @default(false)
-  status             String
-  countCenti         Int
-  fillCenti          Int          @default(0)
-  remainingCenti     Int
-  feesPaidStroops    BigInt       @default(0)
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  id                   String       @id
+  clientOrderId        String
+  userId               String
+  user                 User         @relation(fields: [userId], references: [id])
+  marketTicker         String
+  window               MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  outcome              String
+  action               String
+  priceCents           Int
+  timeInForce          String
+  postOnly             Boolean      @default(false)
+  status               String
+  countCenti           Int
+  fillCenti            Int          @default(0)
+  remainingCenti       Int
+  fillNotionalStroops  BigInt       @default(0)
+  feesPaidStroops      BigInt       @default(0)
+  heldStroops          BigInt       @default(0)
+  heldContractsCenti   Int          @default(0)
+  seq                  Int          @default(0)
+  isApiOrder           Boolean      @default(false)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  fills Fill[]
+
+  @@unique([userId, clientOrderId])
+  @@index([marketTicker, status])
+}
+
+model Fill {
+  id            String       @id
+  orderId       String
+  order         Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User         @relation(fields: [userId], references: [id])
+  marketTicker  String
+  window        MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  outcome       String
+  action        String
+  isTaker       Boolean
+  price         String
+  count         String
+  fee           String
+  rebate        String
+  postPosition  String
+  tsMs          BigInt
+}
+
+model Trade {
+  id            String       @id
+  marketTicker  String
+  window        MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  outcome       String
+  price         String
+  count         String
+  takerSide     String
+  tsMs          BigInt
+}
+
+model Position {
+  userId                 String
+  user                   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  marketTicker           String
+  window                 MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  seriesTicker           String
+  upCenti                Int          @default(0)
+  downCenti              Int          @default(0)
+  upCostStroops          BigInt       @default(0)
+  downCostStroops        BigInt       @default(0)
+  realizedPnlStroops     BigInt       @default(0)
+  settledPayoutStroops   BigInt?
+  claimed                Boolean      @default(false)
+
+  @@id([userId, marketTicker])
+}
+
+model BoostPosition {
+  id                   String       @id
+  clientOrderId        String
+  userId               String
+  user                 User         @relation(fields: [userId], references: [id])
+  marketTicker         String
+  window               MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  outcome              String
+  stakeStroops         BigInt
+  betCostStroops       BigInt
+  maxPayoutStroops     BigInt
+  multiplier           Float
+  strikePrice          Float
+  priceToBeat          Float
+  stepDollars          Float
+  ratePerStepDollars   Float
+  status               String
+  payoutStroops        BigInt?
+  createdTsMs          BigInt
+  closeTsMs            BigInt
 
   @@unique([userId, clientOrderId])
 }
@@ -104,4 +220,14 @@ model SocialTake {
   likesCount   Int      @default(0)
   copiesCount  Int      @default(0)
   createdAt    DateTime @default(now())
+
+  likes TakeLike[]
+}
+
+model TakeLike {
+  takeId String
+  take   SocialTake @relation(fields: [takeId], references: [id], onDelete: Cascade)
+  userId String
+
+  @@id([takeId, userId])
 }
