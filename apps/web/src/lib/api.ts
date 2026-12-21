@@ -77,7 +77,13 @@ export const d5Api = {
     apiFetch<{
       exchange_active: boolean;
       network: string;
-      contracts: Record<string, string>;
+      contracts: Record<string, string | null>;
+      oracle_guard?: {
+        primary_oracle: string;
+        secondary_oracle: string | null;
+        deviation_guard_enabled: boolean;
+        note: string;
+      };
     }>("/trade-api/v1/exchange/status"),
 
   getSeries: () => apiFetch<{ series: SeriesConfig[] }>("/trade-api/v1/series"),
@@ -288,6 +294,19 @@ export const d5Api = {
       token,
     ),
 
+  copyTake: (token: string, takeId: string, amount_dollars = 5) =>
+    apiFetch<{
+      take: SocialTakeRecord;
+      spent_dollars: string;
+      avg_price: string;
+      credited_copy: boolean;
+      reward_points_awarded: number;
+    }>(
+      `/trade-api/v1/social/takes/${encodeURIComponent(takeId)}/copy`,
+      { method: "POST", body: JSON.stringify({ amount_dollars }) },
+      token,
+    ),
+
   getLeaderboard: (mode: "elo" | "pnl" | "tournament") =>
     apiFetch<{ mode: string; leaderboard: LeaderboardRow[] }>(
       `/trade-api/v1/social/leaderboard?mode=${mode}`,
@@ -297,9 +316,12 @@ export const d5Api = {
     apiFetch<{
       tournament: {
         title: string;
-        prize_pool_usdc: string;
+        kind: "sliding";
+        demo_cash: true;
+        prize_pool_usdc: null;
         prizes: string[];
         min_volume_dollars: number;
+        window_ms: number;
         starts_ts_ms: number;
         ends_ts_ms: number;
         standings: LeaderboardRow[];

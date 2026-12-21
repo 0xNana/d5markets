@@ -64,6 +64,10 @@ export const CreateBoostSchema = z.object({
   client_order_id: ClientOrderIdSchema,
 });
 
+export const CopyTakeSchema = z.object({
+  amount_dollars: z.number().positive().max(100).default(5),
+});
+
 export const CreateTakeSchema = z.object({
   market_ticker: z.string().min(3).max(64),
   outcome: OutcomeSchema,

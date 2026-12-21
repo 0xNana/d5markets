@@ -753,6 +753,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                           }
                         >
                           {t.outcome === "up" ? "▲ Up" : "▼ Down"}
+                          {t.is_demo ? " · Demo" : ""}
                         </span>
                         <span className="tabular-nums">
                           {t.count} contracts @ {Math.round(Number(t.price) * 100)}¢
@@ -782,6 +783,11 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                           <span className="font-semibold">
                             {tk.username}{" "}
                             <span className="text-[10px] text-[var(--ph-dim)]">· {tk.elo_tier}</span>
+                            {tk.is_demo && (
+                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-warn)]/15 text-[var(--ph-warn)] font-semibold">
+                                Demo
+                              </span>
+                            )}
                           </span>
                           {tk.is_hot_take && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] text-[var(--ph-warn)]">

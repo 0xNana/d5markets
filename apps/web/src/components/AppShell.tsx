@@ -399,7 +399,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 } hover:border-[var(--ph-border-panel)] transition`}
               >
                 <div className="flex items-center justify-between text-[11px] mb-1">
-                  <span className="font-semibold">{take.username}</span>
+                  <span className="font-semibold flex items-center gap-1.5">
+                    {take.username}
+                    {take.is_demo && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-warn)]/15 text-[var(--ph-warn)] font-semibold">
+                        Demo
+                      </span>
+                    )}
+                  </span>
                   <span className="text-[var(--ph-dim)]">{take.elo_tier}</span>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs mb-1">
@@ -438,7 +445,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   } hover:bg-[var(--ph-hover)] text-xs`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-medium">{m?.symbol ?? t.market_ticker}</span>
+                    <span className="font-medium flex items-center gap-1.5">
+                      {m?.symbol ?? t.market_ticker}
+                      {t.is_demo && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-warn)]/15 text-[var(--ph-warn)] font-semibold">
+                          Demo
+                        </span>
+                      )}
+                    </span>
                     <span
                       className={
                         t.outcome === "up" ? "text-[var(--ph-profit)]" : "text-[var(--ph-loss)]"
@@ -474,14 +488,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <div className="flex items-center justify-between text-xs font-semibold mb-1">
                 <span className="flex items-center gap-1.5">
-                  <Trophy className="h-3.5 w-3.5 text-[var(--ph-warn)]" /> Full Orbit Sprint
+                  <Trophy className="h-3.5 w-3.5 text-[var(--ph-warn)]" /> 7-day sliding ROI
                 </span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-up)]/20 text-[var(--ph-profit)]">
                   LIVE
                 </span>
               </div>
               <div className="text-[11px] text-[var(--ph-muted)]">
-                Demo tournament board · Ranked by ROI
+                Demo-cash ROI from settled windows in the last 7 days · No cash prizes
               </div>
             </Link>
 

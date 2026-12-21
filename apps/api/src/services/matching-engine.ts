@@ -16,6 +16,12 @@ import {
   type SeriesConfig,
   type SocialTakeRecord,
   type TimeInForce,
+  type TournamentSnapshot,
+  BOOST_STEP_DOLLARS,
+  COPY_TRADE_AMOUNT_DOLLARS,
+  COPY_TRADE_REWARD_POINTS,
+  SLIDING_TOURNAMENT_MIN_VOLUME_DOLLARS,
+  SLIDING_TOURNAMENT_WINDOW_MS,
   STROOPS_PER_CENT_PER_CENTI,
   STROOPS_PER_DOLLAR,
   TAKER_TIERS,
@@ -91,6 +97,9 @@ export const SYSTEM_BOT_USER_IDS = [
   "usr_alpha_bot",
   "usr_mm_quoter",
   "usr_demo_taker",
+  "usr_demo_take_maya",
+  "usr_demo_take_kenji",
+  "usr_demo_take_rio",
 ] as const;
 
 export interface EngineSnapshot {
@@ -157,6 +166,7 @@ export interface EngineSnapshot {
   }>;
   takes: SocialTakeRecord[];
   takeLikes: string[];
+  takeCopies: string[];
 }
 
 export interface InternalOrder {
@@ -226,7 +236,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 300,
     price_decimals: 2,
     boost_enabled: true,
-    boost_step_dollars: 100,
+    boost_step_dollars: BOOST_STEP_DOLLARS["btc-5m"],
     status: "active",
   },
   {
@@ -237,7 +247,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 2,
     boost_enabled: true,
-    boost_step_dollars: 100,
+    boost_step_dollars: BOOST_STEP_DOLLARS["btc-15m"],
     status: "active",
   },
   {
@@ -248,7 +258,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 300,
     price_decimals: 2,
     boost_enabled: true,
-    boost_step_dollars: 10,
+    boost_step_dollars: BOOST_STEP_DOLLARS["eth-5m"],
     status: "active",
   },
   {
@@ -259,7 +269,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 300,
     price_decimals: 2,
     boost_enabled: true,
-    boost_step_dollars: 1,
+    boost_step_dollars: BOOST_STEP_DOLLARS["sol-5m"],
     status: "active",
   },
   {
@@ -270,7 +280,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 300,
     price_decimals: 4,
     boost_enabled: true,
-    boost_step_dollars: 0.01,
+    boost_step_dollars: BOOST_STEP_DOLLARS["xlm-5m"],
     status: "active",
   },
   {
@@ -281,7 +291,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 4,
     boost_enabled: true,
-    boost_step_dollars: 1,
+    boost_step_dollars: BOOST_STEP_DOLLARS["aapl-15m"],
     status: "active",
   },
   {
@@ -292,7 +302,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 4,
     boost_enabled: true,
-    boost_step_dollars: 1,
+    boost_step_dollars: BOOST_STEP_DOLLARS["nvda-15m"],
     status: "active",
   },
   {
@@ -303,7 +313,7 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 2,
     boost_enabled: false,
-    boost_step_dollars: 10,
+    boost_step_dollars: BOOST_STEP_DOLLARS["openai-15m"],
     status: "active",
   },
 ];
@@ -337,6 +347,7 @@ export class MatchingEngine {
   private readonly boostsByClientId = new Map<string, string>();
   private readonly takes: SocialTakeRecord[] = [];
   private readonly takeLikes = new Set<string>(); // `${takeId}:${userId}`
+  private readonly takeCopies = new Set<string>(); // `${takeId}:${userId}`
 
   private orderSeq = 1;
   private fillSeq = 1;
@@ -1207,6 +1218,7 @@ export class MatchingEngine {
       likes_count: 0,
       copies_count: 0,
       created_ts_ms: Date.now(),
+      is_demo: false,
     };
     this.takes.unshift(take);
     if (this.takes.length > 200) this.takes.pop();
@@ -1228,6 +1240,96 @@ export class MatchingEngine {
       this.notifyPersist();
     }
     return take;
+  }
+
+  getTakeById(takeId: string): SocialTakeRecord | undefined {
+    return this.takes.find((t) => t.take_id === takeId);
+  }
+
+  hasTradeId(tradeId: string): boolean {
+    return this.trades.some((t) => t.trade_id === tradeId);
+  }
+
+  eloTierLabel(elo: number): string {
+    return getEloTier(elo).label;
+  }
+
+  findWindowForSeries(seriesTicker: string): MarketWindow | undefined {
+    const windows = this.getMarkets({ series_ticker: seriesTicker });
+    return (
+      windows.find((w) => w.status === "open") ??
+      windows.find((w) => w.status === "pending") ??
+      windows[0]
+    );
+  }
+
+  insertSeededTake(take: SocialTakeRecord): void {
+    if (this.getTakeById(take.take_id)) return;
+    this.takes.unshift({ ...take, is_demo: true });
+    if (this.takes.length > 200) this.takes.pop();
+  }
+
+  insertSeededTrade(trade: PublicTradeRecord): void {
+    if (this.hasTradeId(trade.trade_id)) return;
+    this.trades.unshift({ ...trade, is_demo: true });
+    if (this.trades.length > 1000) this.trades.length = 1000;
+  }
+
+  copyTake(
+    userId: string,
+    takeId: string,
+    amountDollars = COPY_TRADE_AMOUNT_DOLLARS,
+  ): {
+    take: SocialTakeRecord;
+    order: OrderRecord;
+    spent_dollars: string;
+    credit_used_dollars: string;
+    cash_used_dollars: string;
+    contracts: string;
+    avg_price: string;
+    credited_copy: boolean;
+    reward_points_awarded: number;
+  } {
+    this.requireUser(userId);
+    const take = this.getTakeById(takeId);
+    if (!take) throw new ApiError(404, "NOT_FOUND", "Take not found");
+
+    const openWin =
+      this.windows.get(take.market_ticker)?.status === "open"
+        ? this.windows.get(take.market_ticker)
+        : this.getMarkets({ status: "open", series_ticker: take.series_ticker })[0];
+    if (!openWin) {
+      throw new ApiError(400, "MARKET_NOT_OPEN", "No open window right now for that series.");
+    }
+
+    const fill = this.quickMarketTrade(userId, {
+      market_ticker: openWin.ticker,
+      outcome: take.outcome,
+      amount_dollars: amountDollars,
+    });
+
+    const copyKey = `${takeId}:${userId}`;
+    let creditedCopy = false;
+    let rewardPointsAwarded = 0;
+    if (!this.takeCopies.has(copyKey) && take.user_id !== userId) {
+      this.takeCopies.add(copyKey);
+      take.copies_count += 1;
+      creditedCopy = true;
+      const author = this.users.get(take.user_id);
+      if (author && !SYSTEM_BOT_USER_IDS.includes(author.userId as (typeof SYSTEM_BOT_USER_IDS)[number])) {
+        author.rewardPoints += COPY_TRADE_REWARD_POINTS;
+        rewardPointsAwarded = COPY_TRADE_REWARD_POINTS;
+      }
+      this.wsHub.broadcastFeedEvent("take", take);
+      this.notifyPersist();
+    }
+
+    return {
+      take,
+      ...fill,
+      credited_copy: creditedCopy,
+      reward_points_awarded: rewardPointsAwarded,
+    };
   }
 
   getOrderbook(ticker: string): OrderbookSnapshot {
@@ -1337,6 +1439,10 @@ export class MatchingEngine {
   }
 
   getLeaderboard(mode: "elo" | "pnl" | "tournament"): LeaderboardRow[] {
+    if (mode === "tournament") {
+      return this.getSlidingTournament().standings;
+    }
+
     const rows = Array.from(this.users.values())
       .filter((u) => !SYSTEM_BOT_USER_IDS.includes(u.userId as (typeof SYSTEM_BOT_USER_IDS)[number]))
       .filter((u) => u.volumeDollars > 0 || u.wins + u.losses > 0)
@@ -1355,14 +1461,7 @@ export class MatchingEngine {
           pnl: stroopsToDollarsStr(u.realizedPnlStroops),
           volume: u.volumeDollars.toFixed(2),
           roi_pct: roiPct.toFixed(1),
-          _sortScore:
-            mode === "elo"
-              ? u.elo
-              : mode === "tournament"
-                ? u.volumeDollars >= 50
-                  ? roiPct
-                  : -1e9
-                : pnlDollars,
+          _sortScore: mode === "elo" ? u.elo : pnlDollars,
         };
       })
       .sort((a, b) => b._sortScore - a._sortScore);
@@ -1371,6 +1470,98 @@ export class MatchingEngine {
       const { _sortScore: _omit, ...rest } = r;
       return { ...rest, rank: idx + 1 };
     });
+  }
+
+  getSlidingTournament(nowMs = Date.now()): TournamentSnapshot {
+    const starts = nowMs - SLIDING_TOURNAMENT_WINDOW_MS;
+    const stats = new Map<
+      string,
+      { pnlStroops: bigint; volumeDollars: number; wins: number; losses: number }
+    >();
+
+    const bump = (userId: string) => {
+      const current = stats.get(userId) ?? {
+        pnlStroops: 0n,
+        volumeDollars: 0,
+        wins: 0,
+        losses: 0,
+      };
+      stats.set(userId, current);
+      return current;
+    };
+
+    for (const pos of this.positions.values()) {
+      const window = this.windows.get(pos.marketTicker);
+      if (!window || window.status !== "settled") continue;
+      if (window.close_ts_ms < starts || window.close_ts_ms > nowMs) continue;
+      if (SYSTEM_BOT_USER_IDS.includes(pos.userId as (typeof SYSTEM_BOT_USER_IDS)[number])) continue;
+      const cost = pos.upCostStroops + pos.downCostStroops;
+      if (cost <= 0n && pos.realizedPnlStroops === 0n) continue;
+      const row = bump(pos.userId);
+      row.pnlStroops += pos.realizedPnlStroops;
+      row.volumeDollars += Number(cost) / 10_000_000;
+      if (cost > 0n) {
+        if (pos.realizedPnlStroops >= 0n) row.wins += 1;
+        else row.losses += 1;
+      }
+    }
+
+    for (const boost of this.boosts.values()) {
+      if (boost.status !== "settled" && boost.status !== "cashed_out") continue;
+      if (boost.closeTsMs < starts || boost.closeTsMs > nowMs) continue;
+      if (SYSTEM_BOT_USER_IDS.includes(boost.userId as (typeof SYSTEM_BOT_USER_IDS)[number])) continue;
+      const payout = boost.payoutStroops ?? 0n;
+      const pnl = payout - boost.stakeStroops;
+      const row = bump(boost.userId);
+      row.pnlStroops += pnl;
+      row.volumeDollars += Number(boost.stakeStroops) / 10_000_000;
+      if (pnl >= 0n) row.wins += 1;
+      else row.losses += 1;
+    }
+
+    const standings = Array.from(stats.entries())
+      .map(([userId, row]) => {
+        const user = this.users.get(userId);
+        if (!user) return null;
+        const pnlDollars = Number(row.pnlStroops) / 10_000_000;
+        const roiPct = row.volumeDollars > 0 ? (pnlDollars / row.volumeDollars) * 100 : 0;
+        return {
+          rank: 0,
+          user_id: user.userId,
+          username: user.username,
+          avatar_seed: user.avatarSeed,
+          elo: user.elo,
+          elo_tier: getEloTier(user.elo).label,
+          wins: row.wins,
+          losses: row.losses,
+          pnl: stroopsToDollarsStr(row.pnlStroops),
+          volume: row.volumeDollars.toFixed(2),
+          roi_pct: roiPct.toFixed(1),
+          _sortScore:
+            row.volumeDollars >= SLIDING_TOURNAMENT_MIN_VOLUME_DOLLARS ? roiPct : Number.NEGATIVE_INFINITY,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null)
+      .filter((row) => Number.isFinite(row._sortScore))
+      .sort((a, b) => b._sortScore - a._sortScore)
+      .slice(0, 50)
+      .map((row, idx) => {
+        const { _sortScore: _omit, ...rest } = row;
+        return { ...rest, rank: idx + 1 };
+      });
+
+    return {
+      title: "7-day sliding ROI",
+      kind: "sliding",
+      demo_cash: true,
+      prize_pool_usdc: null,
+      prizes: [],
+      min_volume_dollars: SLIDING_TOURNAMENT_MIN_VOLUME_DOLLARS,
+      window_ms: SLIDING_TOURNAMENT_WINDOW_MS,
+      starts_ts_ms: starts,
+      ends_ts_ms: nowMs,
+      standings,
+    };
   }
 
   requireUser(userId: string): UserAccount {
@@ -1526,6 +1717,7 @@ export class MatchingEngine {
       boosts: Array.from(this.boosts.values()).map((b) => ({ ...b })),
       takes: this.takes.map((t) => ({ ...t })),
       takeLikes: Array.from(this.takeLikes),
+      takeCopies: Array.from(this.takeCopies),
     };
   }
 
@@ -1569,7 +1761,12 @@ export class MatchingEngine {
         })),
       );
       this.trades.length = 0;
-      this.trades.push(...snapshot.trades.map((t) => ({ ...t })));
+      this.trades.push(
+        ...snapshot.trades.map((t) => ({
+          ...t,
+          is_demo: Boolean(t.is_demo) || t.trade_id.startsWith("tr_demo_"),
+        })),
+      );
       for (const fill of snapshot.fills) {
         const n = Number(fill.fill_id.replace(/^fl_/, ""));
         if (Number.isFinite(n)) this.fillSeq = Math.max(this.fillSeq, n + 1);
@@ -1593,6 +1790,7 @@ export class MatchingEngine {
         ...snapshot.takes.map((t) => ({
           ...t,
           elo_tier: t.elo_tier || getEloTier(t.elo).label,
+          is_demo: Boolean(t.is_demo) || t.take_id.startsWith("tk_demo_"),
         })),
       );
       for (const take of snapshot.takes) {
@@ -1601,6 +1799,8 @@ export class MatchingEngine {
       }
       this.takeLikes.clear();
       for (const like of snapshot.takeLikes) this.takeLikes.add(like);
+      this.takeCopies.clear();
+      for (const copy of snapshot.takeCopies ?? []) this.takeCopies.add(copy);
 
       for (const win of this.windows.values()) {
         if (win.status === "open") this.refreshWindowBBO(win.ticker);
@@ -1828,6 +2028,7 @@ export class MatchingEngine {
       count: centiToContractsStr(fillCenti),
       taker_side: taker.outcome,
       ts_ms: tsMs,
+      is_demo: false,
     };
     this.trades.unshift(pubTrade);
     if (this.trades.length > 1000) this.trades.length = 1000;

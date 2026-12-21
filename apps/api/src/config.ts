@@ -33,6 +33,8 @@ export const config = {
   reflectorOracleId:
     process.env.REFLECTOR_CEX_ORACLE_ID ??
     "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+  /** Optional secondary SEP-40 oracle. Empty/unset keeps single-oracle Testnet operation. */
+  secondaryOracleId: process.env.SECONDARY_ORACLE_ID?.trim() || null,
 
   vaultContractId:
     process.env.D5_VAULT_CONTRACT_ID ??

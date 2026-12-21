@@ -2,6 +2,26 @@ export const STROOPS_PER_DOLLAR = 10_000_000n;
 export const STROOPS_PER_CENT = 100_000n;
 export const STROOPS_PER_CENT_PER_CENTI = 1_000n;
 
+/** Per-series Boost price-step sizes used by the matching engine and docs. */
+export const BOOST_STEP_DOLLARS = {
+  "btc-5m": 100,
+  "btc-15m": 100,
+  "eth-5m": 10,
+  "sol-5m": 1,
+  "xlm-5m": 0.01,
+  "aapl-15m": 1,
+  "nvda-15m": 1,
+  "openai-15m": 10,
+} as const;
+
+export const BOOST_MAX_MULTIPLIER = 100;
+export const BOOST_STAKE_MIN_DOLLARS = 1;
+export const BOOST_STAKE_MAX_DOLLARS = 100;
+export const SLIDING_TOURNAMENT_WINDOW_MS = 7 * 24 * 3600_000;
+export const SLIDING_TOURNAMENT_MIN_VOLUME_DOLLARS = 50;
+export const COPY_TRADE_AMOUNT_DOLLARS = 5;
+export const COPY_TRADE_REWARD_POINTS = 5;
+
 export const TAKER_TIERS = [
   { tier: 1, minVolumeDollars: 0, rate: 0.095 },
   { tier: 2, minVolumeDollars: 10_000, rate: 0.085 },

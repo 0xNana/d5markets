@@ -30,6 +30,7 @@ order: 1
 **External Stellar Testnet Dependencies:**
 - **USDC Stellar Asset Contract (SAC)**: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
 - **Reflector CEX/DEX Oracle (SEP-40)**: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` (`14` decimal precision)
+- **Optional secondary oracle**: set `SECONDARY_ORACLE_ID` before `scripts/deploy-testnet.sh` to initialize OracleGuard with a cross-oracle deviation guard. Leave it empty for the default single-oracle Testnet deployment.
 
 ---
 
@@ -48,7 +49,7 @@ Manages Circle USDC SAC escrow, per-window pool segregation (`pool_id`), availab
 Protects settlement against flash wicks, stale feeds, and single-oracle divergence.
 
 - `configure_feed(symbol, asset, cadence_mode, fallback_enabled)` — Maps asset symbols to SEP-40 `Asset::Other(Symbol)` feeds and selects `TWAP` vs `Median` mode.
-- `update_guard_params(max_staleness_secs, max_deviation_bps, secondary_oracle)` — Sets staleness (`300s` default) and cross-oracle divergence caps (`200 bps` default).
+- `initialize(..., secondary_oracle)` / `update_guard_params(max_staleness_secs, max_deviation_bps, secondary_oracle)` — Sets staleness (`300s` default) and cross-oracle divergence caps (`200 bps` default). `secondary_oracle` is optional; omit it when `SECONDARY_ORACLE_ID` is unset.
 - `get_guarded_spot(symbol)` — Reads live SEP-40 `lastprice` with staleness & deviation validation.
 - `compute_window_price(symbol, boundary_ts)` — Computes 60-second historical TWAP or median via SEP-40 `prices(asset, records)` and snapshots the boundary price on-chain.
 

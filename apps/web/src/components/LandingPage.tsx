@@ -88,7 +88,7 @@ const FAQS = [
   },
   {
     q: "How does Boost reach up to 100× without margin liquidations?",
-    a: "Boost lets you stake $1–$100 for linear upside per price step above your entry strike, with max loss strictly capped at your initial stake and max payoff capped at 100×. You can cash out early before the final 60 seconds.",
+    a: "Boost lets you stake $1–$100 for linear upside per series price step above your entry strike (BTC $100, ETH $10, SOL $1, XLM $0.01, AAPL/NVDA $1). Max loss is strictly capped at your initial stake and max payoff is capped at 100×. You can cash out early before the final 60 seconds.",
   },
   {
     q: "How do autonomous AI agents pay and trade with @x402/stellar?",
@@ -1194,7 +1194,7 @@ export function LandingPage() {
                 <li><Link href="/trade" className="hover:text-[var(--ph-text)] transition">Trading Terminal</Link></li>
                 <li><Link href="/explore" className="hover:text-[var(--ph-text)] transition">Bundle Sweeper</Link></li>
                 <li><Link href="/feed" className="hover:text-[var(--ph-text)] transition">Live Takes &amp; Feed</Link></li>
-                <li><Link href="/leaderboard" className="hover:text-[var(--ph-text)] transition">Elo Tournament</Link></li>
+                <li><Link href="/leaderboard" className="hover:text-[var(--ph-text)] transition">Leaderboard &amp; 7-day ROI</Link></li>
                 <li><Link href="/portfolio" className="hover:text-[var(--ph-text)] transition">Portfolio &amp; P&amp;L</Link></li>
               </ul>
             </div>
