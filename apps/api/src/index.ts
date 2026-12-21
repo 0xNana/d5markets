@@ -102,14 +102,6 @@ async function main(): Promise<void> {
   });
 
   const scheduler = new WindowScheduler(engine, stellar, wsHub, onchain);
-  await scheduler.start();
-  const demoSeed = seedDemoSocialActivity(engine);
-  if (demoSeed.takesAdded > 0 || demoSeed.tradesAdded > 0) {
-    console.log(
-      `[demo] Seeded ${demoSeed.takesAdded} labeled demo takes and ${demoSeed.tradesAdded} labeled demo fills`,
-    );
-  }
-  persistence?.scheduleFlush(engine, webauthn);
 
   app.get("/health", (_req, res) => {
     res.json({
@@ -137,11 +129,25 @@ async function main(): Promise<void> {
     }
   });
 
-  server.listen(config.port, () => {
-    console.log(`[d5markets-api] REST listening on http://localhost:${config.port}/trade-api/v1`);
-    console.log(`[d5markets-api] WS listening on   ws://localhost:${config.port}/trade-api/ws/v1`);
-    console.log(`[d5markets-api] x402 enabled on   http://localhost:${config.port}/trade-api/v1/x402`);
+  // Bind /health before the first on-chain reconcile. Railway fails the deploy
+  // if scheduler.start() spends the healthcheck window submitting window txs.
+  await new Promise<void>((resolve) => {
+    server.listen(config.port, () => {
+      console.log(`[d5markets-api] REST listening on http://localhost:${config.port}/trade-api/v1`);
+      console.log(`[d5markets-api] WS listening on   ws://localhost:${config.port}/trade-api/ws/v1`);
+      console.log(`[d5markets-api] x402 enabled on   http://localhost:${config.port}/trade-api/v1/x402`);
+      resolve();
+    });
   });
+
+  await scheduler.start();
+  const demoSeed = seedDemoSocialActivity(engine);
+  if (demoSeed.takesAdded > 0 || demoSeed.tradesAdded > 0) {
+    console.log(
+      `[demo] Seeded ${demoSeed.takesAdded} labeled demo takes and ${demoSeed.tradesAdded} labeled demo fills`,
+    );
+  }
+  persistence?.scheduleFlush(engine, webauthn);
 
   const shutdown = () => {
     scheduler.stop();

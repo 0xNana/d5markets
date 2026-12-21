@@ -9,6 +9,7 @@ import type { MarketWindow, OnchainMirrorStatus } from "@d5markets/shared";
  * WindowNotFound: the API passed `prev_window_id` for a locally persisted window
  * that never confirmed on-chain (for example after an API restart mid-boundary).
  */
+export const MARKET_SETTLEMENT_WINDOW_ALREADY_EXISTS = 6;
 export const MARKET_SETTLEMENT_WINDOW_NOT_FOUND = 7;
 export const MARKET_SETTLEMENT_WINDOW_NOT_OPEN = 8;
 export const ORACLE_GUARD_INSUFFICIENT_WINDOW_SAMPLES = 7;

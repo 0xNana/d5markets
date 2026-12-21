@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { MarketWindow, OnchainMirrorStatus } from "@d5markets/shared";
 import { DEFAULT_SERIES } from "./services/matching-engine.js";
 import {
+  MARKET_SETTLEMENT_WINDOW_ALREADY_EXISTS,
   MARKET_SETTLEMENT_WINDOW_NOT_FOUND,
   MARKET_SETTLEMENT_WINDOW_NOT_OPEN,
   ORACLE_GUARD_INSUFFICIENT_WINDOW_SAMPLES,
@@ -194,6 +195,7 @@ describe("on-chain retry after interrupted 5m windows", () => {
   });
 
   it("treats an already settled on-chain window as #8 WindowNotOpen, not a retry candidate after reconcile", () => {
+    assert.equal(MARKET_SETTLEMENT_WINDOW_ALREADY_EXISTS, 6);
     assert.equal(MARKET_SETTLEMENT_WINDOW_NOT_OPEN, 8);
     assert.equal(decodeOnchainWindowStatus({ status: ["Settled"] }), "Settled");
     assert.equal(decodeOnchainWindowStatus({ status: "Open" }), "Open");
