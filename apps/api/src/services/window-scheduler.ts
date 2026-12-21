@@ -299,6 +299,14 @@ export class WindowScheduler {
       windows: this.engine.windows.values(),
     });
 
+    const alreadyOpen = await this.stellar.readMarketWindow(contractWinId);
+    if (alreadyOpen) {
+      // A previous process or overlapping deploy may have opened this window.
+      // Retrying open_window then panics with #6 WindowAlreadyExists.
+      this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "confirmed" });
+      return;
+    }
+
     const fallbackPrice = Number(win.price_to_beat ?? win.current_price ?? 0);
     const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
       symbol: series.symbol,
@@ -319,6 +327,11 @@ export class WindowScheduler {
       prevWindowId: prevContractWinId,
     });
     if (!confirmed) {
+      const latest = await this.stellar.readMarketWindow(contractWinId);
+      if (latest) {
+        this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "confirmed" });
+        return;
+      }
       console.error(`[scheduler] on-chain open_window failed for ${contractWinId}`);
       this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
       return;
