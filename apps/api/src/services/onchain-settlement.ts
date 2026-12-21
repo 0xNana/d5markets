@@ -4,12 +4,9 @@ import { config } from "../config.js";
 import type { InternalOrder, MatchingEngine, UserAccount } from "./matching-engine.js";
 import { isClassicAddress, isContractAddress, isOnchainTraderAddress } from "./session-crypto.js";
 import type { AuthSigner, StellarClient } from "./stellar-client.js";
+import { isCryptoSymbol, toContractWindowId } from "./onchain-windows.js";
 
-const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
-
-export function toContractWindowId(seriesTicker: string, openTsMs: number): string {
-  return `${seriesTicker.replace(/-/g, "")}_${Math.floor(openTsMs / 1000)}`.slice(0, 32);
-}
+export { toContractWindowId };
 
 export class OnchainSettlementService {
   constructor(
@@ -73,7 +70,7 @@ export class OnchainSettlementService {
     makerFillId: string;
   }): Promise<void> {
     const fillIds = [event.takerFillId, event.makerFillId];
-    if (!CRYPTO_SYMBOLS.has(event.window.symbol)) {
+    if (!isCryptoSymbol(event.window.symbol)) {
       this.engine.recordFillOnchain(fillIds, { onchain_status: "skipped" });
       return;
     }
@@ -178,7 +175,7 @@ export class OnchainSettlementService {
   }
 
   async settlePayouts(window: MarketWindow): Promise<void> {
-    if (!CRYPTO_SYMBOLS.has(window.symbol)) return;
+    if (!isCryptoSymbol(window.symbol)) return;
     if (window.onchain_settle_status !== "confirmed") {
       console.warn(`[onchain] payout batch skipped: ${window.ticker} settle tx is not confirmed`);
       return;
