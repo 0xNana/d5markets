@@ -105,15 +105,9 @@ export const d5Api = {
       `/trade-api/v1/markets/${encodeURIComponent(ticker)}/trades`,
     ),
 
-  authPasskey: (body: {
-    username?: string;
-    stellar_address: string;
-    credential_id?: string;
-  }) =>
-    apiFetch<{ token: string; user: UserSummary }>("/trade-api/v1/auth/passkey", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+  authPasskey: () => {
+    throw new Error("Use createOrConnectPasskeyWallet() for verified WebAuthn sign-in.");
+  },
 
   authGuest: (username?: string) =>
     apiFetch<{ token: string; user: UserSummary }>("/trade-api/v1/auth/guest", {

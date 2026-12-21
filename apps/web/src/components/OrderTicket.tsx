@@ -288,7 +288,7 @@ export function OrderTicket({
           <div className="py-6 text-center space-y-2">
             <div className="text-sm font-semibold">This window has ended.</div>
             <p className="text-xs text-[var(--ph-dim)]">
-              Settlement is automatic via Stellar OracleGuard.
+              Settlement uses the live 60-second TWAP and credits demo cash on the matching engine.
             </p>
           </div>
         ) : executedCard ? (
@@ -634,7 +634,7 @@ export function OrderTicket({
                 )}
 
                 <div className="text-center text-[10px] text-[var(--ph-dim)]">
-                  Settled in USDC on Stellar Soroban via OracleGuard.
+                  Settled in demo cash on the matching engine. Crypto windows also submit on-chain settle txs when confirmation succeeds.
                 </div>
               </>
             ) : (

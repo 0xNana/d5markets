@@ -88,12 +88,35 @@ export const BundleOrderSchema = z.object({
   take_body: z.string().max(280).optional(),
 });
 
-export const PasskeyRegisterSchema = z.object({
-  username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/).optional(),
-  stellar_address: z.string().min(10).max(64),
-  credential_id: z.string().optional(),
+export const PasskeyUsernameSchema = z
+  .string()
+  .min(3)
+  .max(32)
+  .regex(/^[a-zA-Z0-9_-]+$/);
+
+export const PasskeyRegisterOptionsSchema = z.object({
+  username: PasskeyUsernameSchema.optional(),
+});
+
+export const PasskeyLoginOptionsSchema = z.object({
+  credential_id: z.string().min(8).max(512).optional(),
+});
+
+export const PasskeyRegisterVerifySchema = z.object({
+  challenge_id: z.string().min(8).max(128),
+  username: PasskeyUsernameSchema.optional(),
+  credential: z.record(z.string(), z.unknown()),
+});
+
+export const PasskeyLoginVerifySchema = z.object({
+  challenge_id: z.string().min(8).max(128),
+  credential: z.record(z.string(), z.unknown()),
+});
+
+export const BotAuthSchema = z.object({
+  username: PasskeyUsernameSchema.optional(),
 });
 
 export const FaucetRequestSchema = z.object({
-  amount_dollars: z.number().positive().max(10_000).default(100),
+  amount_dollars: z.number().positive().max(1_000).default(100),
 });

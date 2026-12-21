@@ -5,7 +5,7 @@ Demonstrates Stellar's **x402** (`HTTP 402 Payment Required`) machine-payment ra
 ## Flow
 1. `GET /trade-api/v1/x402/info` — Free discovery of supported `stellar:testnet` USDC SAC asset & payTo address.
 2. `GET /trade-api/v1/x402/alpha-signal` — Pays **$0.01 USDC** via Soroban authorization entry to fetch live Reflector 60s TWAP & orderbook edge signals.
-3. `POST /trade-api/v1/x402/agent-order` — Pays **$0.02 USDC** execution fee to automatically trade the highest-edge 5-minute window.
+3. `POST /trade-api/v1/x402/agent-order` — Pays **$0.02 USDC** execution fee. The API binds the order to the verified Stellar payer and spends that payer's demo buying power on the off-chain matching engine. New payers start with $0 demo cash unless `X402_AGENT_DEMO_SEED_DOLLARS` is set for local demos.
 
 ## Run
 ```bash

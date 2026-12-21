@@ -7,15 +7,25 @@ import {
   CreateBoostSchema,
   CreateOrderSchema,
   CreateTakeSchema,
+  BotAuthSchema,
   FaucetRequestSchema,
   MarketQuickBuySchema,
-  PasskeyRegisterSchema,
+  PasskeyLoginOptionsSchema,
+  PasskeyLoginVerifySchema,
+  PasskeyRegisterOptionsSchema,
+  PasskeyRegisterVerifySchema,
   getEloTier,
   stroopsToDollarsStr,
 } from "@d5markets/shared";
+import type {
+  AuthenticationResponseJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/server";
+import { Keypair } from "@stellar/stellar-sdk";
 import { config } from "../config.js";
 import { ApiError, type MatchingEngine } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
+import { WebAuthnService } from "../services/webauthn.js";
 
 interface AuthedRequest extends Request {
   auth?: {
@@ -27,6 +37,7 @@ interface AuthedRequest extends Request {
 
 export function createApiRouter(engine: MatchingEngine, stellar: StellarClient): Router {
   const router = express.Router();
+  const webauthn = new WebAuthnService();
 
   const requireAuth = (neededPermission?: "read" | "trade") => {
     return (req: AuthedRequest, res: Response, next: NextFunction): void => {
@@ -122,24 +133,96 @@ export function createApiRouter(engine: MatchingEngine, stellar: StellarClient):
     res.json({ boosts: engine.getPublicBoostTrades(limit) });
   });
 
-  // --- Passkey / Guest Authentication ----------------------------------------
+  // --- Passkey / Guest / Bot Authentication -----------------------------------
 
-  router.post("/auth/passkey", (req, res) => {
-    const parsed = PasskeyRegisterSchema.safeParse(req.body);
+  router.post("/auth/passkey", (_req, res) => {
+    res.status(410).json({
+      code: "PASSKEY_FLOW_REQUIRED",
+      message:
+        "Unverified stellar_address login is disabled. Use /auth/passkey/register or /auth/passkey/login with a WebAuthn challenge.",
+    });
+  });
+
+  router.post("/auth/passkey/register/options", async (req, res) => {
+    const parsed = PasskeyRegisterOptionsSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
       return;
     }
-    const user = engine.ensureUser({
-      username: parsed.data.username,
-      stellarAddress: parsed.data.stellar_address,
-      credentialId: parsed.data.credential_id ?? null,
-    });
-    const token = engine.issueSessionToken(user.userId);
-    res.status(201).json({
-      token,
-      user: formatUserSummary(user, engine),
-    });
+    const username =
+      parsed.data.username ?? `Orbit${crypto.randomBytes(3).toString("hex")}`;
+    try {
+      const result = await webauthn.createRegistrationOptions(username);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ code: "PASSKEY_OPTIONS_FAILED", message: (err as Error).message });
+    }
+  });
+
+  router.post("/auth/passkey/register/verify", async (req, res) => {
+    const parsed = PasskeyRegisterVerifySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    try {
+      const credential = await webauthn.verifyRegistration({
+        challengeId: parsed.data.challenge_id,
+        response: parsed.data.credential as unknown as RegistrationResponseJSON,
+      });
+      const stellarAddress = Keypair.random().publicKey();
+      const user = engine.ensureUser({
+        username: parsed.data.username,
+        stellarAddress,
+        credentialId: credential.id,
+      });
+      webauthn.saveCredential(user.userId, credential);
+      const token = engine.issueSessionToken(user.userId);
+      res.status(201).json({
+        token,
+        user: formatUserSummary(user, engine),
+        credential_id: credential.id,
+      });
+    } catch (err) {
+      res.status(401).json({ code: "PASSKEY_REGISTER_FAILED", message: (err as Error).message });
+    }
+  });
+
+  router.post("/auth/passkey/login/options", async (req, res) => {
+    const parsed = PasskeyLoginOptionsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    try {
+      const result = await webauthn.createAuthenticationOptions(parsed.data.credential_id);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ code: "PASSKEY_OPTIONS_FAILED", message: (err as Error).message });
+    }
+  });
+
+  router.post("/auth/passkey/login/verify", async (req, res) => {
+    const parsed = PasskeyLoginVerifySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    try {
+      const verified = await webauthn.verifyAuthentication({
+        challengeId: parsed.data.challenge_id,
+        response: parsed.data.credential as unknown as AuthenticationResponseJSON,
+      });
+      const user = engine.requireUser(verified.userId);
+      const token = engine.issueSessionToken(user.userId);
+      res.json({
+        token,
+        user: formatUserSummary(user, engine),
+        credential_id: verified.credentialId,
+      });
+    } catch (err) {
+      res.status(401).json({ code: "PASSKEY_LOGIN_FAILED", message: (err as Error).message });
+    }
   });
 
   router.post("/auth/guest", (req, res) => {
@@ -151,6 +234,32 @@ export function createApiRouter(engine: MatchingEngine, stellar: StellarClient):
     const user = engine.ensureUser({
       username: bodyUsername,
       stellarAddress: pseudoAddress,
+    });
+    const token = engine.issueSessionToken(user.userId);
+    res.status(201).json({
+      token,
+      user: formatUserSummary(user, engine),
+      demo: true,
+    });
+  });
+
+  router.post("/auth/bot", (req, res) => {
+    const secret = req.header("x-mm-bot-secret") ?? "";
+    if (!config.mmBotAuthSecret || secret !== config.mmBotAuthSecret) {
+      res.status(401).json({ code: "UNAUTHORIZED", message: "Invalid market-maker bot secret" });
+      return;
+    }
+    const parsed = BotAuthSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.ensureUser({
+      userId: "usr_mm_quoter",
+      username: parsed.data.username ?? "D5_MarketMaker",
+      stellarAddress: "GD5MMQUOTERSTELLARTESTNET000000000000000000000000003",
+      initialCashStroops: 1_000_000n * 10_000_000n,
+      initialCreditStroops: 0n,
     });
     const token = engine.issueSessionToken(user.userId);
     res.status(201).json({
@@ -190,6 +299,8 @@ export function createApiRouter(engine: MatchingEngine, stellar: StellarClient):
     const user = engine.faucetDeposit(req.auth!.userId, parsed.data.amount_dollars);
     res.json({
       credited_dollars: parsed.data.amount_dollars.toFixed(2),
+      demo: true,
+      note: "Demo cash for the off-chain matching engine. This does not deposit Testnet USDC into D5Vault.",
       balance: {
         cash: stroopsToDollarsStr(user.cashStroops),
         buying_power: stroopsToDollarsStr(engine.getAvailableBuyingPowerStroops(user)),

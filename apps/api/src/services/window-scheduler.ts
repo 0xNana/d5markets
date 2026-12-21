@@ -105,13 +105,12 @@ export class WindowScheduler {
         this.engine.settleWindow(win.ticker, finalPriceStr);
         this.lastFinalBySeries.set(win.series_ticker, finalPriceStr);
 
-        // Fire-and-forget on-chain settlement on Stellar Testnet for core Reflector feeds
         if (["BTC", "ETH", "SOL", "XLM"].includes(win.symbol)) {
-          const contractWinId = toContractWindowId(
-            win.series_ticker,
-            Math.floor(win.open_ts_ms / 1000),
-          );
-          void this.stellar.settleWindowOnchain(contractWinId);
+          await this.settleWindowOnchain(win, finalPriceStr);
+        } else {
+          this.engine.recordWindowOnchain(win.ticker, {
+            onchain_settle_status: "skipped",
+          });
         }
       }
     }
@@ -165,6 +164,12 @@ export class WindowScheduler {
       down_ask_size: null,
       volume_contracts: "0.00",
       tick_size: "0.01",
+      onchain_open_tx: null,
+      onchain_settle_tx: null,
+      onchain_open_status: ["BTC", "ETH", "SOL", "XLM"].includes(series.symbol)
+        ? "pending"
+        : "skipped",
+      onchain_settle_status: "pending",
     };
 
     this.engine.upsertWindow(win);
@@ -180,24 +185,81 @@ export class WindowScheduler {
       price_to_beat: priceToBeat,
     });
 
-    // Mirror core Reflector-backed windows onto Stellar Testnet MarketSettlement contract
     if (["BTC", "ETH", "SOL", "XLM"].includes(series.symbol)) {
-      const openTsSec = Math.floor(openTsMs / 1000);
-      const closeTsSec = Math.floor(closeTsMs / 1000);
-      const contractSeriesId = series.series_ticker.replace(/-/g, "").toUpperCase();
-      const contractWinId = toContractWindowId(series.series_ticker, openTsSec);
-      const prevContractWinId = prevTicker
-        ? toContractWindowId(series.series_ticker, Math.floor((openTsMs - series.cadence_secs * 1000) / 1000))
-        : null;
-
-      void this.stellar.openWindowOnchain({
-        seriesId: contractSeriesId,
-        windowId: contractWinId,
-        openTsSec,
-        closeTsSec,
-        prevWindowId: prevContractWinId,
-      });
+      await this.openWindowOnchain(series, win, prevTicker);
     }
+  }
+
+  private async openWindowOnchain(
+    series: SeriesConfig,
+    win: MarketWindow,
+    prevTicker: string | undefined,
+  ): Promise<void> {
+    const openTsSec = Math.floor(win.open_ts_ms / 1000);
+    const closeTsSec = Math.floor(win.close_ts_ms / 1000);
+    const contractSeriesId = series.series_ticker.replace(/-/g, "").toUpperCase();
+    const contractWinId = toContractWindowId(series.series_ticker, openTsSec);
+    const prevContractWinId = prevTicker
+      ? toContractWindowId(
+          series.series_ticker,
+          Math.floor((win.open_ts_ms - series.cadence_secs * 1000) / 1000),
+        )
+      : null;
+
+    const fallbackPrice = Number(win.price_to_beat ?? win.current_price ?? 0);
+    const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
+      symbol: series.symbol,
+      boundaryTs: openTsSec,
+      fallbackPrice,
+    });
+    if (!oracleReady) {
+      console.error(`[scheduler] OracleGuard boundary unavailable for ${contractWinId} open`);
+      this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
+      return;
+    }
+
+    const confirmed = await this.stellar.openWindowOnchain({
+      seriesId: contractSeriesId,
+      windowId: contractWinId,
+      openTsSec,
+      closeTsSec,
+      prevWindowId: prevContractWinId,
+    });
+    if (!confirmed) {
+      console.error(`[scheduler] on-chain open_window failed for ${contractWinId}`);
+      this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
+      return;
+    }
+    this.engine.recordWindowOnchain(win.ticker, {
+      onchain_open_tx: confirmed.hash,
+      onchain_open_status: "confirmed",
+    });
+  }
+
+  private async settleWindowOnchain(win: MarketWindow, finalPriceStr: string): Promise<void> {
+    const closeTsSec = Math.floor(win.close_ts_ms / 1000);
+    const contractWinId = toContractWindowId(win.series_ticker, Math.floor(win.open_ts_ms / 1000));
+    const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
+      symbol: win.symbol,
+      boundaryTs: closeTsSec,
+      fallbackPrice: Number(finalPriceStr),
+    });
+    if (!oracleReady) {
+      console.error(`[scheduler] OracleGuard boundary unavailable for ${contractWinId} settle`);
+      this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
+      return;
+    }
+
+    const confirmed = await this.stellar.settleWindowOnchain(contractWinId);
+    if (!confirmed) {
+      console.error(`[scheduler] on-chain settle_window failed for ${contractWinId}`);
+      this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
+      return;
+    }
+    this.engine.recordWindowOnchain(win.ticker, {
+      onchain_settle_tx: confirmed.hash,
+      onchain_settle_status: "confirmed",
+    });
   }
 
   /**

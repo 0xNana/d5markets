@@ -32,12 +32,7 @@ export function PasskeyLoginModal() {
     setError(null);
     try {
       const wallet = await createOrConnectPasskeyWallet(username || undefined);
-      const res = await d5Api.authPasskey({
-        username: wallet.username,
-        stellar_address: wallet.stellarAddress,
-        credential_id: wallet.credentialId,
-      });
-      setAuth(res.token, res.user, wallet.method);
+      setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
       setError((err as Error).message);
@@ -71,7 +66,7 @@ export function PasskeyLoginModal() {
             <div>
               <h2 className="text-base font-semibold">Sign in to d5markets</h2>
               <p className="text-xs text-[var(--ph-dim)]">
-                Stellar Passkey Smart Account · Gasless 1-tap trading
+                WebAuthn passkey sign-in · Demo trading session
               </p>
             </div>
           </div>
@@ -107,7 +102,7 @@ export function PasskeyLoginModal() {
           className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-semibold py-2.5 text-sm hover:opacity-90 disabled:opacity-50 transition mb-2.5"
         >
           <Fingerprint className="h-4 w-4" />
-          {loading ? "Enabling Smart Account..." : "Continue with Passkey (secp256r1)"}
+          {loading ? "Waiting for passkey..." : "Continue with Passkey"}
         </button>
 
         <button
@@ -117,11 +112,11 @@ export function PasskeyLoginModal() {
           className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-button)] text-[var(--ph-text)] font-medium py-2.5 text-sm hover:bg-[var(--ph-hover)] disabled:opacity-50 transition"
         >
           <KeyRound className="h-4 w-4" />
-          Instant Demo Session ($100 USDC + $10 Credit)
+          Instant Demo Session ($100 demo cash + $10 credit)
         </button>
 
         <p className="mt-4 text-[11px] text-[var(--ph-dim)] text-center leading-relaxed">
-          One approval creates your Stellar Testnet Smart Account with delegated session keys — trades execute with no wallet popups.
+          Passkey sign-in verifies a WebAuthn credential on the server. Trading uses demo cash on the off-chain matching engine.
         </p>
       </div>
     </div>
@@ -276,7 +271,7 @@ export function DepositModal() {
       await d5Api.faucet(token, amount);
       const acct = await d5Api.getAccount(token);
       setAuth(token, acct.account, passkeyMethod);
-      setNotice(`Added $${amount.toFixed(2)} Testnet USDC to your buying power.`);
+      setNotice(`Added $${amount.toFixed(2)} demo cash to your buying power.`);
     } catch (err) {
       setNotice((err as Error).message);
     } finally {
@@ -302,7 +297,7 @@ export function DepositModal() {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Wallet className="h-4 w-4 text-[var(--ph-up)]" />
-            <h2 className="text-base font-semibold">Deposit USDC (Stellar Testnet)</h2>
+            <h2 className="text-base font-semibold">Demo cash &amp; Testnet addresses</h2>
           </div>
           <button
             type="button"
@@ -323,7 +318,7 @@ export function DepositModal() {
                 : "text-[var(--ph-dim)]"
             }`}
           >
-            Testnet Faucet
+            Demo Faucet
           </button>
           <button
             type="button"
@@ -334,14 +329,14 @@ export function DepositModal() {
                 : "text-[var(--ph-dim)]"
             }`}
           >
-            USDC SAC / CCTP
+            On-chain addresses
           </button>
         </div>
 
         {tab === "faucet" ? (
           <div>
             <p className="text-xs text-[var(--ph-muted)] mb-3">
-              Instant Testnet USDC credit into your <code className="font-mono">D5Vault</code> balance for live trading and judge demos.
+              Credits <strong>demo cash</strong> on the off-chain matching engine. This does not mint or deposit Testnet USDC into <code className="font-mono">D5Vault</code>.
             </p>
             <div className="grid grid-cols-3 gap-2 mb-3">
               {[100, 500, 1000].map((amt) => (
@@ -367,7 +362,7 @@ export function DepositModal() {
           <div className="space-y-3">
             <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
               <div className="text-[11px] text-[var(--ph-dim)] mb-1">
-                Your Stellar Smart Account Address
+                Your session Stellar address
               </div>
               <div className="flex items-center justify-between gap-2">
                 <code className="text-xs font-mono truncate">{user.stellar_address}</code>
@@ -382,7 +377,7 @@ export function DepositModal() {
               </div>
             </div>
             <div className="text-xs text-[var(--ph-muted)] leading-relaxed">
-              Send Testnet USDC (SAC <code className="font-mono text-[11px]">CBIELTK6...MXQDAMA</code>) directly on Stellar, or route cross-chain USDC via Circle CCTP.
+              User vault deposits are not wired yet. Testnet USDC SAC <code className="font-mono text-[11px]">CBIELTK6...MXQDAMA</code> is used by x402 agent payments, not by this demo faucet.
             </div>
           </div>
         )}

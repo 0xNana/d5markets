@@ -57,7 +57,6 @@ const BASE_SPOT: Record<string, number> = {
   XLM: 0.4285,
   AAPL: 248.62,
   NVDA: 138.45,
-  TSLA: 382.15,
   OPENAI: 1687.4,
 };
 
@@ -74,18 +73,18 @@ const PREVIEW_SERIES_DEFS: Array<{
   { series_ticker: "xlm-5m", symbol: "XLM", category: "crypto", cadence_secs: 300, decimals: 4 },
   { series_ticker: "aapl-15m", symbol: "AAPL", category: "stocks", cadence_secs: 900, decimals: 2 },
   { series_ticker: "nvda-15m", symbol: "NVDA", category: "stocks", cadence_secs: 900, decimals: 2 },
-  { series_ticker: "tsla-15m", symbol: "TSLA", category: "stocks", cadence_secs: 900, decimals: 2 },
-  { series_ticker: "openai-60m", symbol: "OPENAI", category: "pre-ipo", cadence_secs: 3600, decimals: 2 },
+  { series_ticker: "btc-15m", symbol: "BTC", category: "crypto", cadence_secs: 900, decimals: 2 },
+  { series_ticker: "openai-15m", symbol: "OPENAI", category: "pre-ipo", cadence_secs: 900, decimals: 2 },
 ];
 
 const FAQS = [
   {
     q: "How does d5markets prevent last-second wick manipulation?",
-    a: "Every opening strike and window close settles via OracleGuard against a 60-second Reflector SEP-40 TWAP (or median for Pre-IPO assets), bounded by staleness and cross-oracle deviation thresholds so no single print can rig settlement.",
+    a: "Live window strikes and closes currently use the API's 60-second TWAP of the streamed price feed. OracleGuard is deployed on Testnet and the scheduler submits open_window / settle_window when the operator key and Reflector samples (or an admin fallback price) are available. Stocks and pre-IPO windows stay off-chain.",
   },
   {
     q: "How is every binary contract backed for $1.00 USDC payout?",
-    a: "Each complementary Up + Down pair locks $1.00 USDC inside D5Vault using Stellar's Circle USDC SAC. Winning contracts redeem automatically at $1.00 USDC on close while losing contracts expire at $0.00.",
+    a: "The matching engine pays $1.00 of demo cash per winning contract. D5Vault is deployed and can escrow Circle USDC, but user deposits and on-chain pair minting are not wired into live trading yet.",
   },
   {
     q: "How does Boost reach up to 100× without margin liquidations?",
@@ -93,7 +92,7 @@ const FAQS = [
   },
   {
     q: "How do autonomous AI agents pay and trade with @x402/stellar?",
-    a: "Agents call /trade-api/v1/x402 endpoints, receive a standard HTTP 402 PAYMENT-REQUIRED challenge specifying network, asset, and payTo, sign an exact Stellar USDC authorization, and retry with X-PAYMENT to unlock live signals or execute orders.",
+    a: "Agents call /trade-api/v1/x402 endpoints, receive an HTTP 402 challenge, sign an exact Stellar Testnet USDC authorization, and retry with the payment header. Paid orders execute on the off-chain demo book and are bound to the verified payer address.",
   },
 ];
 
@@ -334,6 +333,10 @@ export function LandingPage() {
         down_ask_size: "100.00",
         volume_contracts: "0.00",
         tick_size: "0.01",
+        onchain_open_tx: null,
+        onchain_settle_tx: null,
+        onchain_open_status: "skipped",
+        onchain_settle_status: "skipped",
       };
     });
   }, [nowMs, fallbackSpot]);
@@ -551,15 +554,15 @@ export function LandingPage() {
               </h1>
 
               <p className="text-base sm:text-lg text-[var(--ph-secondary)] max-w-2xl leading-relaxed">
-                Trade fully collateralized{" "}
-                <strong className="text-[var(--ph-text)]">$1.00 USDC</strong>{" "}
+                Trade{" "}
+                <strong className="text-[var(--ph-text)]">$1.00 demo-cash</strong>{" "}
                 Up/Down interval contracts across crypto, US equities, and Pre-IPO
                 valuations. Sign in with a{" "}
-                <strong className="text-[var(--ph-text)]">Passkey Smart Account</strong>,
+                <strong className="text-[var(--ph-text)]">verified WebAuthn passkey</strong>,
                 amplify moves up to{" "}
                 <strong className="text-[var(--ph-text)]">100× with Boost</strong>,
                 or route AI agents via{" "}
-                <strong className="text-[var(--ph-text)]">x402 micropayments</strong>.
+                <strong className="text-[var(--ph-text)]">x402 Stellar payments</strong>.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -588,7 +591,7 @@ export function LandingPage() {
                   <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
                     $1.00
                   </div>
-                  <div className="text-xs text-[var(--ph-dim)]">USDC pair reserve</div>
+                  <div className="text-xs text-[var(--ph-dim)]">Demo payout / contract</div>
                 </div>
                 <div>
                   <div className="text-xl font-bold tabular-nums text-[var(--ph-text)]">
@@ -828,7 +831,7 @@ export function LandingPage() {
                   Live Interval Markets
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
-                  Real-time 1 Hz performance curves &amp; implied probabilities across 5m, 15m, and 60m windows
+                  Real-time 1 Hz performance curves &amp; implied probabilities across 5m and 15m windows
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -956,7 +959,7 @@ export function LandingPage() {
                   step: "01",
                   icon: ShieldCheck,
                   title: "Lock Strike via Reflector TWAP",
-                  desc: "On every 5m, 15m, or 60m grid boundary, OracleGuard snapshots the 60-second Reflector SEP-40 TWAP with staleness & deviation bounds.",
+                  desc: "On every 5m or 15m grid boundary, the API locks a 60-second TWAP from the live feed. Crypto windows are also submitted to MarketSettlement when on-chain confirmation succeeds.",
                 },
                 {
                   step: "02",
@@ -968,7 +971,7 @@ export function LandingPage() {
                   step: "03",
                   icon: Lock,
                   title: "Atomic USDC Payout on Soroban",
-                  desc: "When a window closes, winning contracts automatically redeem for $1.00 USDC via MarketSettlement + D5Vault and update live Elo tiers.",
+                  desc: "When a window closes, the matching engine credits $1.00 demo cash per winning contract and updates Elo. On-chain settle_window hashes are shown when confirmation succeeds.",
                 },
               ].map((item) => {
                 const Icon = item.icon;
@@ -1004,12 +1007,12 @@ export function LandingPage() {
                 <Fingerprint className="h-4 w-4 text-[var(--ph-text)]" /> Human Trading Terminal
               </div>
               <h3 className="text-xl font-bold">
-                Passkey Smart Accounts + Social Elo Arena
+                Verified Passkeys + Social Elo Arena
               </h3>
               <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
-                Sign in with biometric WebAuthn <code className="font-mono">secp256r1</code> passkeys,
-                fund via Testnet USDC faucet, post directional Takes with 1-click copy trades,
-                and earn Creator Rewards points convertible to trade credits.
+                Sign in with a server-verified WebAuthn passkey, claim demo cash from the faucet,
+                post directional Takes with 1-click copy trades, and earn Creator Rewards points
+                convertible to trade credits.
               </p>
               <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                 <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
@@ -1118,7 +1121,7 @@ export function LandingPage() {
                   Ready to trade the next 5-minute window?
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                  Create a Passkey or Demo trader handle in seconds, claim Testnet USDC, and execute directly against live Reflector feeds.
+                  Create a passkey or demo trader handle in seconds, claim demo cash, and trade the live 5- and 15-minute windows.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1152,9 +1155,9 @@ export function LandingPage() {
                 <span>d5markets</span>
               </Link>
               <p className="text-xs text-[var(--ph-muted)] leading-relaxed max-w-sm">
-                Institutional-grade 5-, 15-, and 60-minute directional prediction markets
-                collateralized in USDC on Stellar Soroban, secured by Reflector SEP-40
-                oracles and enabled for autonomous <code className="font-mono">@x402/stellar</code> agents.
+                5- and 15-minute directional prediction markets with off-chain matching,
+                deployed Soroban contracts on Stellar Testnet, Reflector price reads for crypto,
+                and <code className="font-mono">@x402/stellar</code> agent payments.
               </p>
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[11px]">
                 <span

@@ -28,9 +28,15 @@ const DEFAULT_BASE_PRICES: Record<string, number> = {
   ANTHROPIC: 615.2,
 };
 
+export interface ConfirmedTx {
+  hash: string;
+  status: "confirmed";
+}
+
 export class StellarClient {
   readonly rpc: RpcServer;
   readonly operatorKeypair: Keypair | null;
+  readonly adminKeypair: Keypair | null;
   private lastKnownPrices = new Map<string, number>(Object.entries(DEFAULT_BASE_PRICES));
   private reflectorAnchors = new Map<string, { price: number; fetchedAtMs: number }>();
   private spotFetchAtMs = new Map<string, number>();
@@ -48,6 +54,17 @@ export class StellarClient {
       }
     } else {
       this.operatorKeypair = null;
+    }
+
+    const adminSecret = config.adminSecretKey || config.operatorSecretKey;
+    if (adminSecret && adminSecret.startsWith("S")) {
+      try {
+        this.adminKeypair = Keypair.fromSecret(adminSecret);
+      } catch {
+        this.adminKeypair = null;
+      }
+    } else {
+      this.adminKeypair = null;
     }
   }
 
@@ -234,47 +251,161 @@ export class StellarClient {
     return Number((raw / factor).toFixed(dec));
   }
 
-  /**
-   * Queues an on-chain MarketSettlement invocation using the Operator keypair.
-   * Non-fatal: returns txHash if submitted & confirmed, or null on simulation/network error.
-   */
-  async invokeMarketSettlement(
-    method: string,
-    args: xdr.ScVal[],
-  ): Promise<string | null> {
-    if (!config.enableOnchainTx || !this.operatorKeypair || !config.marketSettlementContractId) {
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.txQueue.then(work, work);
+    this.txQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async invokeContract(params: {
+    contractId: string;
+    method: string;
+    args: xdr.ScVal[];
+    signer: Keypair;
+  }): Promise<ConfirmedTx | null> {
+    if (!config.enableOnchainTx || !params.contractId) {
+      console.warn(`[stellar] ${params.method} skipped: on-chain tx disabled or contract id missing`);
       return null;
     }
 
-    const run = async (): Promise<string | null> => {
+    return this.enqueue(async () => {
       try {
-        const kp = this.operatorKeypair!;
-        const account = await this.rpc.getAccount(kp.publicKey());
-        const contract = new Contract(config.marketSettlementContractId);
+        const account = await this.rpc.getAccount(params.signer.publicKey());
+        const contract = new Contract(params.contractId);
         const rawTx = new TransactionBuilder(account, {
           fee: "100000",
           networkPassphrase: config.stellarNetworkPassphrase,
         })
-          .addOperation(contract.call(method, ...args))
+          .addOperation(contract.call(params.method, ...params.args))
           .setTimeout(30)
           .build();
 
-        const prepared = await this.rpc.prepareTransaction(rawTx);
-        prepared.sign(kp);
-        const sendRes = await this.rpc.sendTransaction(prepared);
-        if (sendRes.status === "ERROR") {
+        let prepared;
+        try {
+          prepared = await this.rpc.prepareTransaction(rawTx);
+        } catch (err) {
+          console.error(
+            `[stellar] ${params.method} simulation failed:`,
+            (err as Error).message,
+          );
           return null;
         }
-        return sendRes.hash;
+
+        prepared.sign(params.signer);
+        const sendRes = await this.rpc.sendTransaction(prepared);
+        if (sendRes.status === "ERROR") {
+          console.error(`[stellar] ${params.method} submission failed:`, sendRes);
+          return null;
+        }
+
+        const confirmed = await this.rpc.pollTransaction(sendRes.hash, {
+          attempts: 20,
+        });
+        if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
+          console.error(
+            `[stellar] ${params.method} confirmation failed (${confirmed.status}): ${sendRes.hash}`,
+          );
+          return null;
+        }
+
+        console.log(`[stellar] ${params.method} confirmed: ${sendRes.hash}`);
+        return { hash: sendRes.hash, status: "confirmed" };
       } catch (err) {
-        console.warn(`[stellar] ${method} skipped:`, (err as Error).message);
+        console.error(`[stellar] ${params.method} failed:`, (err as Error).message);
         return null;
       }
-    };
+    });
+  }
 
-    const next = this.txQueue.then(run, run);
-    this.txQueue = next.catch(() => undefined);
-    return next;
+  async simulateComputeWindowPrice(symbol: string, boundaryTs: number): Promise<boolean> {
+    if (!config.oracleGuardContractId) return false;
+    try {
+      const dummyAccount =
+        this.operatorKeypair?.publicKey() ??
+        config.adminPublicKey ??
+        "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+      const rpcAccount = await this.rpc.getAccount(dummyAccount);
+      const contract = new Contract(config.oracleGuardContractId);
+      const tx = new TransactionBuilder(rpcAccount, {
+        fee: "100",
+        networkPassphrase: config.stellarNetworkPassphrase,
+      })
+        .addOperation(
+          contract.call(
+            "compute_window_price",
+            nativeToScVal(symbol, { type: "symbol" }),
+            nativeToScVal(BigInt(boundaryTs), { type: "u64" }),
+          ),
+        )
+        .setTimeout(15)
+        .build();
+      const sim = await this.rpc.simulateTransaction(tx);
+      return Api.isSimulationSuccess(sim);
+    } catch (err) {
+      console.warn(
+        `[stellar] compute_window_price simulation failed for ${symbol}@${boundaryTs}:`,
+        (err as Error).message,
+      );
+      return false;
+    }
+  }
+
+  async recordFallbackPrice(params: {
+    symbol: string;
+    boundaryTs: number;
+    price: number;
+  }): Promise<ConfirmedTx | null> {
+    if (!this.adminKeypair) {
+      console.error(
+        "[stellar] record_fallback_price skipped: ADMIN_SECRET_KEY or OPERATOR_SECRET_KEY is required",
+      );
+      return null;
+    }
+    const scaled = BigInt(Math.max(1, Math.round(params.price * 10_000)));
+    return this.invokeContract({
+      contractId: config.oracleGuardContractId,
+      method: "record_fallback_price",
+      signer: this.adminKeypair,
+      args: [
+        nativeToScVal(params.symbol, { type: "symbol" }),
+        nativeToScVal(BigInt(params.boundaryTs), { type: "u64" }),
+        nativeToScVal(scaled, { type: "i128" }),
+      ],
+    });
+  }
+
+  async ensureOracleBoundaryPrice(params: {
+    symbol: string;
+    boundaryTs: number;
+    fallbackPrice: number;
+  }): Promise<boolean> {
+    const available = await this.simulateComputeWindowPrice(params.symbol, params.boundaryTs);
+    if (available) return true;
+    console.warn(
+      `[stellar] Reflector samples insufficient for ${params.symbol}@${params.boundaryTs}; recording OracleGuard fallback`,
+    );
+    const recorded = await this.recordFallbackPrice({
+      symbol: params.symbol,
+      boundaryTs: params.boundaryTs,
+      price: params.fallbackPrice,
+    });
+    return recorded !== null;
+  }
+
+  async invokeMarketSettlement(
+    method: string,
+    args: xdr.ScVal[],
+  ): Promise<ConfirmedTx | null> {
+    if (!this.operatorKeypair || !config.marketSettlementContractId) {
+      console.warn(`[stellar] ${method} skipped: operator key or MarketSettlement id missing`);
+      return null;
+    }
+    return this.invokeContract({
+      contractId: config.marketSettlementContractId,
+      method,
+      args,
+      signer: this.operatorKeypair,
+    });
   }
 
   async openWindowOnchain(params: {
@@ -283,7 +414,7 @@ export class StellarClient {
     openTsSec: number;
     closeTsSec: number;
     prevWindowId: string | null;
-  }): Promise<string | null> {
+  }): Promise<ConfirmedTx | null> {
     if (!this.operatorKeypair) return null;
     const prevArg = params.prevWindowId
       ? nativeToScVal(params.prevWindowId, { type: "symbol" })
@@ -299,7 +430,7 @@ export class StellarClient {
     ]);
   }
 
-  async settleWindowOnchain(windowId: string): Promise<string | null> {
+  async settleWindowOnchain(windowId: string): Promise<ConfirmedTx | null> {
     return this.invokeMarketSettlement("settle_window", [
       nativeToScVal(windowId, { type: "symbol" }),
     ]);

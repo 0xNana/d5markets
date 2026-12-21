@@ -1,6 +1,6 @@
 # d5markets — Fast 5-Minute Prediction Markets on Stellar
 
-**d5markets** adapts the high-speed, 5-/15-/60-minute directional interval-market trading experience onto **Stellar Soroban**, pairing Passkey Smart Accounts (`secp256r1` + delegated sessions), **Reflector SEP-40** multi-oracle TWAP/median price guards, **$1.00** fully collateralized binary settlement, **Boost** (up to 100×) spread options, **Bundles**, and **x402 (`@x402/stellar`)** autonomous AI agent payment rails.
+**d5markets** is a 5- and 15-minute directional interval-market terminal on **Stellar Testnet**. Live trading currently matches off-chain with demo cash. The repo also ships deployed Soroban contracts (`D5Vault`, `OracleGuard`, `MarketSettlement`), verified WebAuthn passkey sessions, Reflector SEP-40 price reads for crypto, and **x402 (`@x402/stellar`)** agent payments.
 
 Built for **Stellar Hacks: Full Orbit**.
 
@@ -18,7 +18,7 @@ d5markets/
 ├── apps/
 │   ├── api/                    # Express + WebSocket matching engine, window scheduler, @x402/stellar routes
 │   ├── mm-bot/                 # Automated Market Maker quoting 3-level 1c–99c ladders via WS + batch REST
-│   └── web/                    # Next.js 16 + Tailwind + lightweight-charts + Passkey Smart Accounts
+│   └── web/                    # Next.js 16 + Tailwind + lightweight-charts + verified WebAuthn passkeys
 ├── examples/x402-agent/        # Autonomous AI trading agent paying USDC via HTTP 402 (@x402/fetch)
 └── scripts/deploy-testnet.sh   # Builds, deploys, initializes, and wires all 3 contracts on Testnet
 ```

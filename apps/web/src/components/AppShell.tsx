@@ -481,7 +481,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </div>
               <div className="text-[11px] text-[var(--ph-muted)]">
-                $1,000 USDC prize pool · Ranked by ROI
+                Demo tournament board · Ranked by ROI
               </div>
             </Link>
 
@@ -729,7 +729,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setDepositModalOpen(true)}
                 className="px-2.5 py-1.5 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-up)]/50 text-xs flex items-center gap-1.5 transition"
-                title="Cash = available to trade · click to deposit"
+                title="Demo cash available to trade · click to open the faucet"
               >
                 <span className="text-[var(--ph-dim)]">Cash</span>
                 <span className="font-semibold text-[var(--ph-profit)] tabular-nums">

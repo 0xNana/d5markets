@@ -1,20 +1,49 @@
-import { Keypair } from "@stellar/stellar-sdk";
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/browser";
 import { truncateAddress } from "smart-account-kit";
+import { API_BASE } from "./api";
 
 export interface PasskeyWalletResult {
   stellarAddress: string;
   credentialId: string;
   username: string;
   method: "webauthn-passkey" | "delegated-session";
+  token: string;
+  user: {
+    user_id: string;
+    username: string;
+    stellar_address: string;
+    avatar_seed: string;
+    cash: string;
+    buying_power: string;
+    trade_credit: string;
+    elo: number;
+    elo_tier: string;
+    wins: number;
+    losses: number;
+    volume: string;
+    realized_pnl: string;
+    reward_points: number;
+  };
 }
 
-const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v1";
+const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
 
-export function getSavedPasskeyWallet(): PasskeyWalletResult | null {
+interface SavedPasskey {
+  credentialId: string;
+  username: string;
+}
+
+export function getSavedPasskeyWallet(): SavedPasskey | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(PASSKEY_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as PasskeyWalletResult) : null;
+    return raw ? (JSON.parse(raw) as SavedPasskey) : null;
   } catch {
     return null;
   }
@@ -28,75 +57,121 @@ export function formatShortAddress(addr: string): string {
   }
 }
 
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string } & T;
+  if (!res.ok) {
+    throw new Error(data.message ?? `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function persistCredential(credentialId: string, username: string): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(
+    PASSKEY_STORAGE_KEY,
+    JSON.stringify({ credentialId, username } satisfies SavedPasskey),
+  );
+}
+
+async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletResult> {
+  const optionsRes = await postJson<{
+    challenge_id: string;
+    options: PublicKeyCredentialRequestOptionsJSON;
+  }>("/trade-api/v1/auth/passkey/login/options", credentialId ? { credential_id: credentialId } : {});
+
+  const assertion: AuthenticationResponseJSON = await startAuthentication({
+    optionsJSON: optionsRes.options,
+  });
+
+  const verified = await postJson<{
+    token: string;
+    user: PasskeyWalletResult["user"];
+    credential_id: string;
+  }>("/trade-api/v1/auth/passkey/login/verify", {
+    challenge_id: optionsRes.challenge_id,
+    credential: assertion,
+  });
+
+  persistCredential(verified.credential_id, verified.user.username);
+  return {
+    stellarAddress: verified.user.stellar_address,
+    credentialId: verified.credential_id,
+    username: verified.user.username,
+    method: "webauthn-passkey",
+    token: verified.token,
+    user: verified.user,
+  };
+}
+
+async function registerPasskey(username?: string): Promise<PasskeyWalletResult> {
+  const optionsRes = await postJson<{
+    challenge_id: string;
+    options: PublicKeyCredentialCreationOptionsJSON;
+  }>("/trade-api/v1/auth/passkey/register/options", username ? { username } : {});
+
+  const attestation: RegistrationResponseJSON = await startRegistration({
+    optionsJSON: optionsRes.options,
+  });
+
+  const verified = await postJson<{
+    token: string;
+    user: PasskeyWalletResult["user"];
+    credential_id: string;
+  }>("/trade-api/v1/auth/passkey/register/verify", {
+    challenge_id: optionsRes.challenge_id,
+    username,
+    credential: attestation,
+  });
+
+  persistCredential(verified.credential_id, verified.user.username);
+  return {
+    stellarAddress: verified.user.stellar_address,
+    credentialId: verified.credential_id,
+    username: verified.user.username,
+    method: "webauthn-passkey",
+    token: verified.token,
+    user: verified.user,
+  };
+}
+
 /**
- * Creates or unlocks a Stellar Smart Account using browser WebAuthn Passkeys (secp256r1)
- * paired with an ephemeral delegated session keypair for 1-tap gasless trading.
+ * Signs in with a verified WebAuthn passkey. Returning users complete an
+ * assertion; first-time users register a new credential. Cancelled prompts
+ * throw instead of minting a fake session.
  */
 export async function createOrConnectPasskeyWallet(
   preferredUsername?: string,
 ): Promise<PasskeyWalletResult> {
-  const existing = getSavedPasskeyWallet();
-  if (existing) {
-    return existing;
+  if (typeof window === "undefined" || typeof window.PublicKeyCredential === "undefined") {
+    throw new Error("This browser does not support WebAuthn passkeys. Use the demo session instead.");
   }
 
-  const kp = Keypair.random();
-  const stellarAddress = kp.publicKey();
-  const username =
-    preferredUsername?.trim() || `Stellar_${stellarAddress.slice(1, 7)}`;
-
-  let credentialId = `cred_${crypto.randomUUID()}`;
-  let method: PasskeyWalletResult["method"] = "delegated-session";
-
-  if (
-    typeof window !== "undefined" &&
-    typeof window.PublicKeyCredential !== "undefined" &&
-    navigator.credentials?.create
-  ) {
+  const saved = getSavedPasskeyWallet();
+  if (saved?.credentialId) {
     try {
-      const challenge = crypto.getRandomValues(new Uint8Array(32));
-      const userIdBytes = new TextEncoder().encode(stellarAddress);
-      const cred = (await navigator.credentials.create({
-        publicKey: {
-          challenge,
-          rp: {
-            name: "d5markets (Stellar Smart Account)",
-            id: window.location.hostname,
-          },
-          user: {
-            id: userIdBytes,
-            name: username,
-            displayName: username,
-          },
-          pubKeyCredParams: [
-            { type: "public-key", alg: -7 }, // ES256 / secp256r1 (Stellar Protocol 21+ native)
-          ],
-          authenticatorSelection: {
-            residentKey: "preferred",
-            userVerification: "preferred",
-          },
-          timeout: 60_000,
-        },
-      })) as PublicKeyCredential | null;
-
-      if (cred?.id) {
-        credentialId = cred.id;
-        method = "webauthn-passkey";
+      return await loginWithPasskey(saved.credentialId);
+    } catch (err) {
+      const message = (err as Error).message.toLowerCase();
+      if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
+        throw err;
       }
-    } catch {
-      // User cancelled biometric prompt or running in an environment without WebAuthn;
-      // fall back cleanly to delegated session wallet.
+      // Server may have restarted and dropped in-memory credentials; register again.
     }
   }
 
-  const result: PasskeyWalletResult = {
-    stellarAddress,
-    credentialId,
-    username,
-    method,
-  };
-  if (typeof window !== "undefined") {
-    localStorage.setItem(PASSKEY_STORAGE_KEY, JSON.stringify(result));
+  try {
+    return await loginWithPasskey();
+  } catch (err) {
+    const message = (err as Error).message.toLowerCase();
+    if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
+      throw new Error("Passkey sign-in was cancelled.");
+    }
   }
-  return result;
+
+  return registerPasskey(preferredUsername?.trim() || undefined);
 }

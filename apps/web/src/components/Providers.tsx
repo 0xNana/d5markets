@@ -141,7 +141,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               const side = lc.result === "up" ? "Up Won" : "Down Won";
               addNotification({
                 title: `${lc.market_ticker} · ${side}`,
-                detail: `Settled at $${lc.settlement_price ?? "—"} via OracleGuard`,
+                detail: `Settled at $${lc.settlement_price ?? "—"} via live 60s TWAP`,
                 tone: lc.result === "up" ? "up" : "down",
               });
               pushToast({

@@ -37,8 +37,8 @@ export default function LeaderboardPage() {
               </span>
             </div>
             <p className="text-xs text-[var(--ph-muted)]">
-              Ranked by ROI · Min ${tourn.min_volume_dollars} volume to qualify · Top 3 split $
-              {tourn.prize_pool_usdc} USDC
+              Ranked by ROI · Min ${tourn.min_volume_dollars} demo volume to qualify · Display prize pool $
+              {tourn.prize_pool_usdc} (demo)
             </p>
           </div>
 
@@ -63,7 +63,7 @@ export default function LeaderboardPage() {
             Trader Leaderboards
           </h1>
           <p className="text-xs text-[var(--ph-dim)]">
-            ELO scores how well you beat market-implied probabilities
+            Rankings include only traders with real volume or settled results. Record counts binary and Boost outcomes; P&amp;L is net realized demo cash.
           </p>
         </div>
 
