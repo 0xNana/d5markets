@@ -4,7 +4,9 @@ import type { MarketWindow, OnchainMirrorStatus } from "@d5markets/shared";
 import { DEFAULT_SERIES } from "./services/matching-engine.js";
 import {
   MARKET_SETTLEMENT_WINDOW_NOT_FOUND,
+  MARKET_SETTLEMENT_WINDOW_NOT_OPEN,
   ORACLE_GUARD_INSUFFICIENT_WINDOW_SAMPLES,
+  decodeOnchainWindowStatus,
   resolvePrevOnchainWindowId,
   shouldRetryOnchainOpen,
   shouldRetryOnchainSettle,
@@ -185,6 +187,24 @@ describe("on-chain retry after interrupted 5m windows", () => {
           status: "settled",
           onchainOpen: "failed",
           onchainSettle: "failed",
+        }),
+      ),
+      false,
+    );
+  });
+
+  it("treats an already settled on-chain window as #8 WindowNotOpen, not a retry candidate after reconcile", () => {
+    assert.equal(MARKET_SETTLEMENT_WINDOW_NOT_OPEN, 8);
+    assert.equal(decodeOnchainWindowStatus({ status: ["Settled"] }), "Settled");
+    assert.equal(decodeOnchainWindowStatus({ status: "Open" }), "Open");
+    assert.equal(
+      shouldRetryOnchainSettle(
+        makeWindow({
+          seriesTicker: "eth-5m",
+          openTsMs: 1_797_852_600_000,
+          status: "settled",
+          onchainOpen: "confirmed",
+          onchainSettle: "confirmed",
         }),
       ),
       false,

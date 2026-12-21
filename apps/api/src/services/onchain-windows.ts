@@ -10,7 +10,18 @@ import type { MarketWindow, OnchainMirrorStatus } from "@d5markets/shared";
  * that never confirmed on-chain (for example after an API restart mid-boundary).
  */
 export const MARKET_SETTLEMENT_WINDOW_NOT_FOUND = 7;
+export const MARKET_SETTLEMENT_WINDOW_NOT_OPEN = 8;
 export const ORACLE_GUARD_INSUFFICIENT_WINDOW_SAMPLES = 7;
+
+export type OnchainWindowStatus = "Open" | "Settled" | "Refunded";
+
+export function decodeOnchainWindowStatus(value: unknown): OnchainWindowStatus | null {
+  if (!value || typeof value !== "object") return null;
+  const rec = value as { status?: unknown };
+  const raw = Array.isArray(rec.status) ? rec.status[0] : rec.status;
+  if (raw === "Open" || raw === "Settled" || raw === "Refunded") return raw;
+  return null;
+}
 
 const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
 
