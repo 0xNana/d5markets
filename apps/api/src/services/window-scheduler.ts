@@ -3,6 +3,14 @@ import type { MatchingEngine } from "./matching-engine.js";
 import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
 import type { OnchainSettlementService } from "./onchain-settlement.js";
+import {
+  isCryptoSymbol,
+  resolvePrevOnchainWindowId,
+  shouldRetryOnchainOpen,
+  shouldRetryOnchainSettle,
+  toContractSeriesId,
+  toContractWindowId,
+} from "./onchain-windows.js";
 
 function formatWindowTicker(seriesTicker: string, openTsMs: number, closeTsMs: number): string {
   const fmt = (ms: number): string => {
@@ -19,17 +27,14 @@ function formatWindowTicker(seriesTicker: string, openTsMs: number, closeTsMs: n
   return `${seriesTicker}-${fmt(openTsMs)}-${closeHm}`;
 }
 
-function toContractWindowId(seriesTicker: string, openTsSec: number): string {
-  // Soroban Symbol limit is 32 chars: e.g., btc5m_1797510000
-  return `${seriesTicker.replace(/-/g, "")}_${openTsSec}`.slice(0, 32);
-}
-
 export class WindowScheduler {
   private tickTimer: NodeJS.Timeout | null = null;
   private lifecycleTimer: NodeJS.Timeout | null = null;
-  private readonly latestOpenBySeries = new Map<string, string>();
   private readonly lastFinalBySeries = new Map<string, { price: string; source: SettlementSource }>();
+  private readonly lastOnchainAttemptMs = new Map<string, number>();
   private runningTick = false;
+  private runningReconcile = false;
+  private reconcileQueued = false;
 
   constructor(
     private readonly engine: MatchingEngine,
@@ -53,10 +58,6 @@ export class WindowScheduler {
           source: latestSettled.settlement_source ?? "local-twap-fallback",
         });
       }
-      const openWin = this.engine
-        .getMarkets({ status: "open", series_ticker: series.series_ticker })
-        .sort((a, b) => b.open_ts_ms - a.open_ts_ms)[0];
-      if (openWin) this.latestOpenBySeries.set(series.series_ticker, openWin.ticker);
     }
 
     await this.reconcileWindows();
@@ -111,6 +112,22 @@ export class WindowScheduler {
   }
 
   private async reconcileWindows(): Promise<void> {
+    if (this.runningReconcile) {
+      this.reconcileQueued = true;
+      return;
+    }
+    this.runningReconcile = true;
+    try {
+      do {
+        this.reconcileQueued = false;
+        await this.reconcileWindowsOnce();
+      } while (this.reconcileQueued);
+    } finally {
+      this.runningReconcile = false;
+    }
+  }
+
+  private async reconcileWindowsOnce(): Promise<void> {
     const nowMs = Date.now();
 
     // 1. Settle any open windows that have reached close_ts_ms
@@ -134,7 +151,7 @@ export class WindowScheduler {
           source: resolved.source,
         });
 
-        if (["BTC", "ETH", "SOL", "XLM"].includes(win.symbol)) {
+        if (isCryptoSymbol(win.symbol)) {
           await this.settleWindowOnchain(win, finalPriceStr);
           const settled = this.engine.windows.get(win.ticker);
           if (settled) await this.onchain?.settlePayouts(settled);
@@ -158,6 +175,9 @@ export class WindowScheduler {
         await this.openGridWindow(s, expectedTicker, openTsMs, closeTsMs);
       }
     }
+
+    // 3. Recover windows whose on-chain open/settle was interrupted (restart, #7, RPC).
+    await this.retryUnconfirmedOnchainWindows();
   }
 
   private async openGridWindow(
@@ -167,7 +187,6 @@ export class WindowScheduler {
     closeTsMs: number,
   ): Promise<void> {
     const prevFinal = this.lastFinalBySeries.get(series.series_ticker);
-    const prevTicker = this.latestOpenBySeries.get(series.series_ticker);
     const openTsSec = Math.floor(openTsMs / 1000);
     const liveTwap = this.stellar.getTwap60s(series.symbol);
     let priceToBeat = prevFinal?.price ?? liveTwap.toFixed(series.price_decimals);
@@ -218,7 +237,6 @@ export class WindowScheduler {
     };
 
     this.engine.upsertWindow(win);
-    this.latestOpenBySeries.set(series.series_ticker, ticker);
     this.seedInitialLiquidity(win);
 
     this.wsHub.broadcastMarketEvent("window_lifecycle", "window_lifecycle", ticker, series.series_ticker, {
@@ -231,26 +249,55 @@ export class WindowScheduler {
       strike_source: strikeSource,
     });
 
-    if (["BTC", "ETH", "SOL", "XLM"].includes(series.symbol)) {
-      await this.openWindowOnchain(series, win, prevTicker);
+    if (isCryptoSymbol(series.symbol)) {
+      await this.openWindowOnchain(series, win);
     }
   }
 
-  private async openWindowOnchain(
-    series: SeriesConfig,
-    win: MarketWindow,
-    prevTicker: string | undefined,
-  ): Promise<void> {
+  private async retryUnconfirmedOnchainWindows(): Promise<void> {
+    for (const win of Array.from(this.engine.windows.values())) {
+      if (shouldRetryOnchainOpen(win) && this.canAttemptOnchain(`open:${win.ticker}`)) {
+        const series = this.engine.series.get(win.series_ticker);
+        if (!series) continue;
+        this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "pending" });
+        await this.openWindowOnchain(series, win);
+      }
+    }
+
+    for (const win of Array.from(this.engine.windows.values())) {
+      if (shouldRetryOnchainSettle(win) && this.canAttemptOnchain(`settle:${win.ticker}`)) {
+        const series = this.engine.series.get(win.series_ticker);
+        const dec = series?.price_decimals ?? 4;
+        const finalPriceStr = win.final_price ?? win.current_price ?? "0";
+        await this.settleWindowOnchain(win, Number(finalPriceStr).toFixed(dec));
+        const settled = this.engine.windows.get(win.ticker);
+        if (settled) await this.onchain?.settlePayouts(settled);
+      }
+    }
+  }
+
+  private canAttemptOnchain(key: string, minIntervalMs = 10_000): boolean {
+    const now = Date.now();
+    const last = this.lastOnchainAttemptMs.get(key) ?? 0;
+    if (now - last < minIntervalMs) return false;
+    this.lastOnchainAttemptMs.set(key, now);
+    return true;
+  }
+
+  private async openWindowOnchain(series: SeriesConfig, win: MarketWindow): Promise<void> {
+    this.lastOnchainAttemptMs.set(`open:${win.ticker}`, Date.now());
     const openTsSec = Math.floor(win.open_ts_ms / 1000);
     const closeTsSec = Math.floor(win.close_ts_ms / 1000);
-    const contractSeriesId = series.series_ticker.replace(/-/g, "").toUpperCase();
-    const contractWinId = toContractWindowId(series.series_ticker, openTsSec);
-    const prevContractWinId = prevTicker
-      ? toContractWindowId(
-          series.series_ticker,
-          Math.floor((win.open_ts_ms - series.cadence_secs * 1000) / 1000),
-        )
-      : null;
+    const contractSeriesId = toContractSeriesId(series.series_ticker);
+    const contractWinId = toContractWindowId(series.series_ticker, win.open_ts_ms);
+    // Only pass prev_window_id when that window confirmed on-chain. A missing prev
+    // makes MarketSettlement.open_window panic with #7 WindowNotFound.
+    const prevContractWinId = resolvePrevOnchainWindowId({
+      seriesTicker: series.series_ticker,
+      openTsMs: win.open_ts_ms,
+      cadenceSecs: series.cadence_secs,
+      windows: this.engine.windows.values(),
+    });
 
     const fallbackPrice = Number(win.price_to_beat ?? win.current_price ?? 0);
     const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
@@ -283,8 +330,18 @@ export class WindowScheduler {
   }
 
   private async settleWindowOnchain(win: MarketWindow, finalPriceStr: string): Promise<void> {
+    this.lastOnchainAttemptMs.set(`settle:${win.ticker}`, Date.now());
     const closeTsSec = Math.floor(win.close_ts_ms / 1000);
-    const contractWinId = toContractWindowId(win.series_ticker, Math.floor(win.open_ts_ms / 1000));
+    const contractWinId = toContractWindowId(win.series_ticker, win.open_ts_ms);
+    if (win.onchain_open_status !== "confirmed") {
+      // settle_window reads the window first and panics with #7 WindowNotFound
+      // when open_window never confirmed.
+      console.error(
+        `[scheduler] skip on-chain settle for ${contractWinId}: window was never confirmed on-chain`,
+      );
+      this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
+      return;
+    }
     const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
       symbol: win.symbol,
       boundaryTs: closeTsSec,
