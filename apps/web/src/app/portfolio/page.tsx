@@ -177,13 +177,13 @@ export default function PortfolioPage() {
               </div>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setDepositModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] text-xs font-bold"
-          >
-            Deposit / Faucet
-          </button>
+        <button
+          type="button"
+          onClick={() => setDepositModalOpen(true)}
+          className="px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold"
+        >
+          {user.account_kind === "smart-account" ? "Cash / D5Vault" : "Demo cash"}
+        </button>
         </div>
       </div>
 
@@ -250,7 +250,7 @@ export default function PortfolioPage() {
         <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 space-y-3">
           <h2 className="text-sm font-bold">Positions</h2>
           {(posData?.positions ?? []).length === 0 ? (
-            <p className="text-xs text-[var(--ph-dim)] py-4">No positions yet.</p>
+            <p className="text-xs text-[var(--ph-dim)] py-4">No positions yet. Fills from the terminal appear here.</p>
           ) : (
             <div className="space-y-2">
               {(posData?.positions ?? []).map((p) => (

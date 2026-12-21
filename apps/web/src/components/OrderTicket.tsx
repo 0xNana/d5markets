@@ -526,7 +526,7 @@ export function OrderTicket({
 
                 {/* Boost Switch */}
                 {series.boost_enabled && tab === "buy" && (
-                  <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-boost-soft)] p-3 space-y-2">
+                  <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -562,9 +562,9 @@ export function OrderTicket({
 
                     {boostOn && quote && (
                       <div className="pt-2 border-t border-[var(--ph-border)] text-xs space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-[var(--ph-dim)]">Strike (live)</span>
-                          <span className="font-mono">${quote.strike_price}</span>
+                        <div className="flex justify-between rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] px-2 py-1.5">
+                          <span className="text-[var(--ph-dim)]">Strike line</span>
+                          <span className="font-semibold tabular-nums">${quote.strike_price}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-[var(--ph-dim)]">Max payout</span>

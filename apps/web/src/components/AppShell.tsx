@@ -484,13 +484,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               href="/leaderboard"
               onClick={onNavigate}
-              className="block p-3 rounded-xl bg-gradient-to-br from-[#5b9dff]/15 to-[#00bf63]/10 border border-[var(--ph-accent)]/30"
+              className="block p-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)]"
             >
               <div className="flex items-center justify-between text-xs font-semibold mb-1">
                 <span className="flex items-center gap-1.5">
                   <Trophy className="h-3.5 w-3.5 text-[var(--ph-warn)]" /> 7-day sliding ROI
                 </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-up)]/20 text-[var(--ph-profit)]">
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full border border-[var(--ph-up)]/30 bg-[var(--ph-up)]/10 text-[var(--ph-profit)]">
                   LIVE
                 </span>
               </div>
@@ -620,8 +620,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--ph-bg)] text-[var(--ph-text)]">
       {/* Crisp 56px Top Header */}
-      <header className="sticky top-0 z-40 h-14 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur px-3 lg:px-5 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 shrink-0">
+      <header className="sticky top-0 z-40 h-14 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur px-3 lg:px-5 flex items-center justify-between gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 shrink-0 min-w-0">
           <button
             type="button"
             onClick={() => setSidebarDrawerOpen(true)}
@@ -650,19 +650,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span>d5markets</span>
           </Link>
 
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[var(--ph-muted)]">
-            Built on Stellar Soroban
+          <span className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border)] text-[var(--ph-muted)]">
+            Stellar Testnet
           </span>
         </div>
+
+        <nav className="hidden xl:flex items-center gap-1 text-[12px] font-medium">
+          {(
+            [
+              ["/trade", "Trade"],
+              ["/feed", "Feed"],
+              ["/leaderboard", "Boards"],
+              ["/portfolio", "Portfolio"],
+              ["/docs", "Docs"],
+            ] as const
+          ).map(([href, label]) => {
+            const active =
+              href === "/trade" ? pathname.startsWith("/trade") : pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={`px-2.5 py-1.5 rounded-lg transition ${
+                  active
+                    ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
+                    : "text-[var(--ph-muted)] hover:text-[var(--ph-text)] hover:bg-[var(--ph-hover)]"
+                }`}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
 
         {/* Centered Search Trigger */}
         <button
           type="button"
           onClick={() => setSearchModalOpen(true)}
-          className="hidden md:flex items-center gap-2 flex-1 max-w-md rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] px-3.5 py-1.5 text-xs text-[var(--ph-dim)] hover:border-[var(--ph-border-button)] transition"
+          className="hidden md:flex items-center gap-2 flex-1 max-w-sm rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] px-3 py-1.5 text-xs text-[var(--ph-dim)] hover:border-[var(--ph-border-button)] transition"
         >
           <Search className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1 text-left">Search markets and traders…</span>
+          <span className="flex-1 text-left truncate">Search markets…</span>
           <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--ph-raised)] border border-[var(--ph-border)]">
             ⌘K
           </kbd>
@@ -742,13 +770,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setDepositModalOpen(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-up)]/50 text-xs flex items-center gap-1.5 transition"
-                title="Demo cash available to trade · click to open the faucet"
+                className="px-2.5 py-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-xs flex items-center gap-2 transition"
+                title={
+                  user.account_kind === "smart-account"
+                    ? "Demo cash buying power and D5Vault Testnet USDC"
+                    : "Demo cash available to trade"
+                }
               >
-                <span className="text-[var(--ph-dim)]">Cash</span>
-                <span className="font-semibold text-[var(--ph-profit)] tabular-nums">
-                  ${user.buying_power}
+                <span className="flex flex-col items-start leading-none">
+                  <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
+                    Demo cash
+                  </span>
+                  <span className="font-semibold text-[var(--ph-profit)] tabular-nums mt-0.5">
+                    ${user.buying_power}
+                  </span>
                 </span>
+                {user.account_kind === "smart-account" && (
+                  <span className="hidden sm:flex flex-col items-start leading-none pl-2 border-l border-[var(--ph-border)]">
+                    <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
+                      D5Vault
+                    </span>
+                    <span className="font-semibold text-[var(--ph-accent)] tabular-nums mt-0.5">
+                      ${user.vault_available ?? "0.00"}
+                    </span>
+                  </span>
+                )}
               </button>
 
               {Number(user.trade_credit) > 0 && (
@@ -947,41 +993,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </footer>
 
       {/* Mobile Bottom Floating Tab Bar */}
-      <nav className="md:hidden fixed bottom-3 inset-x-4 z-40 rounded-2xl bg-[var(--ph-surface)]/95 backdrop-blur border border-[var(--ph-border-panel)] px-4 py-2 flex items-center justify-around shadow-2xl">
-        <Link
-          href="/explore"
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            pathname === "/explore" ? "text-[var(--ph-text)] font-semibold" : "text-[var(--ph-dim)]"
-          }`}
-        >
-          <Home className="h-4 w-4" /> Explore
-        </Link>
-        <Link
-          href="/trade"
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            pathname.startsWith("/trade")
-              ? "text-[var(--ph-up)] font-semibold"
-              : "text-[var(--ph-dim)]"
-          }`}
-        >
-          <Compass className="h-4 w-4" /> Trade
-        </Link>
-        <Link
-          href="/leaderboard"
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            pathname === "/leaderboard" ? "text-[var(--ph-text)] font-semibold" : "text-[var(--ph-dim)]"
-          }`}
-        >
-          <Trophy className="h-4 w-4" /> Boards
-        </Link>
-        <Link
-          href="/portfolio"
-          className={`flex flex-col items-center gap-0.5 text-[10px] ${
-            pathname === "/portfolio" ? "text-[var(--ph-text)] font-semibold" : "text-[var(--ph-dim)]"
-          }`}
-        >
-          <Wallet className="h-4 w-4" /> Portfolio
-        </Link>
+      <nav className="md:hidden fixed bottom-3 inset-x-3 z-40 rounded-2xl bg-[var(--ph-surface)]/95 backdrop-blur border border-[var(--ph-border-panel)] px-2 py-2 flex items-center justify-around shadow-2xl">
+        {(
+          [
+            ["/explore", "Explore", Home, pathname === "/explore"],
+            ["/trade", "Trade", Compass, pathname.startsWith("/trade")],
+            ["/feed", "Feed", Flame, pathname === "/feed"],
+            ["/leaderboard", "Boards", Trophy, pathname === "/leaderboard"],
+            ["/portfolio", "Wallet", Wallet, pathname === "/portfolio"],
+          ] as const
+        ).map(([href, label, Icon, active]) => (
+          <Link
+            key={href}
+            href={href}
+            className={`flex flex-col items-center gap-0.5 text-[10px] min-w-0 px-1 ${
+              active ? "text-[var(--ph-text)] font-semibold" : "text-[var(--ph-dim)]"
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </Link>
+        ))}
       </nav>
 
       {toastOverlay}

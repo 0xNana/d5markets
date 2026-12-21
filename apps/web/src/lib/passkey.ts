@@ -15,6 +15,13 @@ import {
 } from "./smart-account";
 import { extractP256PublicKeyFromAttestation } from "./webauthn-pubkey";
 
+export type PasskeyProgressStep =
+  | "passkey"
+  | "verifying"
+  | "deploying"
+  | "connecting"
+  | "session";
+
 export interface PasskeyWalletResult {
   stellarAddress: string;
   credentialId: string;
@@ -108,10 +115,12 @@ async function bindAndEnableSession(params: {
   username: string;
   publicKey?: Uint8Array;
   existingContractId?: string;
+  onProgress?: (step: PasskeyProgressStep) => void;
 }): Promise<PasskeyWalletResult["user"] | null> {
   if (!isSmartAccountConfigured()) return null;
   let contractId = params.existingContractId;
   if (!contractId && params.publicKey) {
+    params.onProgress?.("deploying");
     const deployed = await deploySmartAccountFromCredential({
       credentialId: params.credentialId,
       publicKey: params.publicKey,
@@ -119,6 +128,7 @@ async function bindAndEnableSession(params: {
     });
     contractId = deployed.contractId;
   } else {
+    params.onProgress?.("connecting");
     contractId = await connectSmartAccount({
       credentialId: params.credentialId,
       contractId,
@@ -132,6 +142,7 @@ async function bindAndEnableSession(params: {
     contractId,
   });
   try {
+    params.onProgress?.("session");
     await enableSmartAccountSessionKey(params.token);
     const refreshed = await d5Api.getAccount(params.token);
     return refreshed.account;
@@ -141,7 +152,11 @@ async function bindAndEnableSession(params: {
   }
 }
 
-async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletResult> {
+async function loginWithPasskey(
+  credentialId?: string,
+  onProgress?: (step: PasskeyProgressStep) => void,
+): Promise<PasskeyWalletResult> {
+  onProgress?.("passkey");
   const optionsRes = await postJson<{
     challenge_id: string;
     options: PublicKeyCredentialRequestOptionsJSON;
@@ -151,6 +166,7 @@ async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletRes
     optionsJSON: optionsRes.options,
   });
 
+  onProgress?.("verifying");
   const verified = await postJson<{
     token: string;
     user: PasskeyWalletResult["user"];
@@ -181,6 +197,7 @@ async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletRes
         existingContractId: verified.user.stellar_address.startsWith("C")
           ? verified.user.stellar_address
           : saved?.contractId,
+        onProgress,
       });
       if (boundUser) user = boundUser;
     } catch (err) {
@@ -198,7 +215,11 @@ async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletRes
   };
 }
 
-async function registerPasskey(username?: string): Promise<PasskeyWalletResult> {
+async function registerPasskey(
+  username?: string,
+  onProgress?: (step: PasskeyProgressStep) => void,
+): Promise<PasskeyWalletResult> {
+  onProgress?.("passkey");
   const optionsRes = await postJson<{
     challenge_id: string;
     options: PublicKeyCredentialCreationOptionsJSON;
@@ -208,6 +229,7 @@ async function registerPasskey(username?: string): Promise<PasskeyWalletResult> 
     optionsJSON: optionsRes.options,
   });
 
+  onProgress?.("verifying");
   const verified = await postJson<{
     token: string;
     user: PasskeyWalletResult["user"];
@@ -232,6 +254,7 @@ async function registerPasskey(username?: string): Promise<PasskeyWalletResult> 
       credentialId: verified.credential_id,
       username: verified.user.username,
       publicKey,
+      onProgress,
     });
     if (boundUser) user = boundUser;
   }
@@ -254,6 +277,7 @@ async function registerPasskey(username?: string): Promise<PasskeyWalletResult> 
  */
 export async function createOrConnectPasskeyWallet(
   preferredUsername?: string,
+  onProgress?: (step: PasskeyProgressStep) => void,
 ): Promise<PasskeyWalletResult> {
   if (typeof window === "undefined" || typeof window.PublicKeyCredential === "undefined") {
     throw new Error("This browser does not support WebAuthn passkeys. Use the demo session instead.");
@@ -262,7 +286,7 @@ export async function createOrConnectPasskeyWallet(
   const saved = getSavedPasskeyWallet();
   if (saved?.credentialId) {
     try {
-      return await loginWithPasskey(saved.credentialId);
+      return await loginWithPasskey(saved.credentialId, onProgress);
     } catch (err) {
       const message = (err as Error).message.toLowerCase();
       if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
@@ -272,7 +296,7 @@ export async function createOrConnectPasskeyWallet(
   }
 
   try {
-    return await loginWithPasskey();
+    return await loginWithPasskey(undefined, onProgress);
   } catch (err) {
     const message = (err as Error).message.toLowerCase();
     if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
@@ -280,5 +304,5 @@ export async function createOrConnectPasskeyWallet(
     }
   }
 
-  return registerPasskey(preferredUsername?.trim() || undefined);
+  return registerPasskey(preferredUsername?.trim() || undefined, onProgress);
 }

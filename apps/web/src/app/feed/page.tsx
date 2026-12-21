@@ -59,6 +59,15 @@ export default function FeedPage() {
       )}
 
       <div className="space-y-3">
+        {feedTakes.length === 0 && feedTrades.length === 0 && (
+          <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-8 text-center">
+            <div className="ph-skeleton h-16 mb-3" />
+            <p className="text-sm font-semibold">No takes or fills yet</p>
+            <p className="text-xs text-[var(--ph-dim)] mt-1">
+              Live interval fills and trader takes land here. Demo rows stay labeled Demo.
+            </p>
+          </div>
+        )}
         {feedTakes.map((take) => (
           <div
             key={take.take_id}

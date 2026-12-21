@@ -1,24 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --ph-bg: #090a0f;
-  --ph-surface: #11131a;
-  --ph-raised: #171923;
-  --ph-text: #f8fafc;
-  --ph-secondary: rgba(248, 250, 252, 0.78);
-  --ph-label: rgba(248, 250, 252, 0.56);
+  --ph-bg: #07080c;
+  --ph-surface: #0d0f14;
+  --ph-raised: #13161e;
+  --ph-text: #f4f6fb;
+  --ph-secondary: rgba(244, 246, 251, 0.78);
+  --ph-label: rgba(244, 246, 251, 0.56);
   --ph-muted: #9aa3b5;
-  --ph-dim: #7f889b;
-  --ph-faint: rgba(248, 250, 252, 0.3);
-  --ph-tint: rgba(255, 255, 255, 0.03);
-  --ph-hover: rgba(255, 255, 255, 0.045);
-  --ph-active: rgba(255, 255, 255, 0.09);
+  --ph-dim: #7d8698;
+  --ph-faint: rgba(244, 246, 251, 0.28);
+  --ph-tint: rgba(255, 255, 255, 0.028);
+  --ph-hover: rgba(255, 255, 255, 0.04);
+  --ph-active: rgba(255, 255, 255, 0.08);
   --ph-border: rgba(255, 255, 255, 0.07);
-  --ph-border-panel: rgba(255, 255, 255, 0.11);
-  --ph-border-input: #232738;
-  --ph-border-button: rgba(255, 255, 255, 0.22);
+  --ph-border-panel: rgba(255, 255, 255, 0.1);
+  --ph-border-input: #232838;
+  --ph-border-button: rgba(255, 255, 255, 0.2);
   --ph-primary: #ffffff;
-  --ph-on-primary: #090a0f;
+  --ph-on-primary: #07080c;
   --ph-up: #00bf63;
   --ph-down: #e02653;
   --ph-profit: #2bd57f;
@@ -28,14 +28,15 @@
   --ph-star: #facc15;
   --ph-boost: #f5b942;
   --ph-boost-gold: #f0cd6a;
-  --ph-boost-soft: rgba(230, 194, 90, 0.4);
-  --ph-shadow-card: 0 22px 48px -20px rgba(0, 0, 0, 0.65);
+  --ph-boost-soft: rgba(230, 194, 90, 0.35);
+  --ph-shadow-card: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  --ph-focus: rgba(91, 157, 255, 0.55);
 }
 
 html.light {
-  --ph-bg: #f8fafc;
+  --ph-bg: #f6f8fb;
   --ph-surface: #ffffff;
-  --ph-raised: #f1f5f9;
+  --ph-raised: #f1f4f8;
   --ph-text: #0f172a;
   --ph-secondary: #334155;
   --ph-label: #475569;
@@ -48,7 +49,7 @@ html.light {
   --ph-border: rgba(15, 23, 42, 0.08);
   --ph-border-panel: rgba(15, 23, 42, 0.12);
   --ph-border-input: #cbd5e1;
-  --ph-border-button: rgba(15, 23, 42, 0.24);
+  --ph-border-button: rgba(15, 23, 42, 0.22);
   --ph-primary: #0f172a;
   --ph-on-primary: #ffffff;
   --ph-up: #059669;
@@ -60,7 +61,8 @@ html.light {
   --ph-boost: #d97706;
   --ph-boost-gold: #b45309;
   --ph-boost-soft: rgba(217, 119, 6, 0.2);
-  --ph-shadow-card: 0 20px 44px -18px rgba(15, 23, 42, 0.1), 0 4px 12px -4px rgba(15, 23, 42, 0.05);
+  --ph-shadow-card: 0 16px 36px -20px rgba(15, 23, 42, 0.12), 0 2px 8px -4px rgba(15, 23, 42, 0.06);
+  --ph-focus: rgba(37, 99, 235, 0.45);
 }
 
 * {
@@ -79,6 +81,62 @@ body {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.ph-panel {
+  background: var(--ph-surface);
+  border: 1px solid var(--ph-border-panel);
+  border-radius: 1rem;
+}
+
+.ph-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  border: 1px solid var(--ph-border-panel);
+  background: var(--ph-raised);
+  padding: 0.2rem 0.55rem;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ph-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--ph-raised);
+  border-radius: 0.75rem;
+}
+
+.ph-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.05),
+    transparent
+  );
+  animation: ph-shimmer 1.4s ease-in-out infinite;
+}
+
+html.light .ph-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(15, 23, 42, 0.06),
+    transparent
+  );
+}
+
+@keyframes ph-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 @keyframes ticker-scroll {
@@ -100,6 +158,11 @@ body {
   animation-play-state: paused;
 }
 
+:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -112,4 +175,11 @@ body {
 ::-webkit-scrollbar-thumb {
   background: var(--ph-border-panel);
   border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ticker,
+  .ph-skeleton::after {
+    animation: none;
+  }
 }

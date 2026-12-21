@@ -86,7 +86,7 @@ function SourceBadge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${className}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide ${className}`}
     >
       {label}
     </span>
@@ -168,10 +168,36 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
 
   if (!currentSeries || !activeWindow) {
     return (
-      <div className="p-6 max-w-6xl mx-auto">
-        <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-8 text-center text-sm text-[var(--ph-dim)]">
-          Connecting to d5markets Stellar Testnet stream…
+      <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-28 lg:pb-3.5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-8 space-y-3.5">
+            <div className="flex items-center gap-3">
+              <div className="ph-skeleton h-12 w-12" />
+              <div className="space-y-2 flex-1">
+                <div className="ph-skeleton h-3 w-28" />
+                <div className="ph-skeleton h-5 w-56" />
+              </div>
+            </div>
+            <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-5 space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="ph-skeleton h-14" />
+                <div className="ph-skeleton h-14" />
+                <div className="ph-skeleton h-14" />
+              </div>
+              <div className="ph-skeleton h-[300px]" />
+            </div>
+            <div className="ph-skeleton h-28" />
+          </div>
+          <div className="lg:col-span-4">
+            <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 space-y-3">
+              <div className="ph-skeleton h-8" />
+              <div className="ph-skeleton h-12" />
+              <div className="ph-skeleton h-24" />
+              <div className="ph-skeleton h-10" />
+            </div>
+          </div>
         </div>
+        <p className="sr-only">Connecting to d5markets Stellar Testnet stream…</p>
       </div>
     );
   }
@@ -235,7 +261,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
   const ticketKey = `${activeWindow.ticker}-${externalLimitPick?.nonce ?? 0}-${preferredOutcome.nonce}`;
 
   return (
-    <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5">
+    <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-28 lg:pb-3.5">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Center Column: Clean Header -> Interval Cards -> Performance Chart -> Quick Outcome -> Collapsible Order Book -> Details */}
         <div className="lg:col-span-8 space-y-3.5">
@@ -289,7 +315,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               <div
                 title={liveSource.title}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold ${liveSource.className}`}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-full border text-[11px] font-semibold ${liveSource.className}`}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 <span>{liveSource.label}</span>
@@ -349,8 +375,8 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
 
           {/* Performance Metrics Header + Price Chart Card */}
           <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 sm:p-5 space-y-4">
-            <div className="grid grid-cols-3 gap-3 items-start">
-              <div className="pr-3 border-r border-[var(--ph-border)]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
+              <div className="sm:pr-3 sm:border-r border-[var(--ph-border)]">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)] flex items-center gap-1">
                   To beat
                   <span title="Unchanged close to 4 decimal places settles ▲ Up.">
@@ -358,7 +384,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                   </span>
                 </div>
                 <div className="text-xl sm:text-2xl font-bold tabular-nums mt-0.5">
-                  ${targetNum.toFixed(currentSeries.price_decimals)}
+                  ${targetNum.toLocaleString("en-US", {
+                    minimumFractionDigits: currentSeries.price_decimals,
+                    maximumFractionDigits: currentSeries.price_decimals,
+                  })}
                 </div>
                 <div className="text-[11px] text-[var(--ph-dim)]">
                   Set at{" "}
@@ -374,7 +403,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                 )}
               </div>
 
-              <div className="px-1">
+              <div className="sm:px-1">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)] flex items-center gap-1.5">
                   Now · 1 Hz Spot
                 </div>
@@ -383,7 +412,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     isUp ? "text-[var(--ph-profit)]" : "text-[var(--ph-loss)]"
                   }`}
                 >
-                  ${currentNum.toFixed(currentSeries.price_decimals)}
+                  ${currentNum.toLocaleString("en-US", {
+                    minimumFractionDigits: currentSeries.price_decimals,
+                    maximumFractionDigits: currentSeries.price_decimals,
+                  })}
                 </div>
                 <div
                   className={`text-[11px] tabular-nums font-medium ${
@@ -399,8 +431,8 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                 </div>
               </div>
 
-              <div className="text-right">
-                <div className="flex items-center justify-end gap-3">
+              <div className="sm:text-right">
+                <div className="flex items-center sm:justify-end gap-3">
                   <span className="hidden sm:inline text-xs font-bold tracking-tight text-[var(--ph-dim)] opacity-60">
                     d5markets
                   </span>
@@ -424,17 +456,29 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                       {formatCountdown(leftMs)}
                     </div>
                     <div className="text-[10px] text-[var(--ph-dim)] tabular-nums">
-                      TWAP ${twapNum.toFixed(currentSeries.price_decimals)}
+                      TWAP ${twapNum.toLocaleString("en-US", {
+                        minimumFractionDigits: currentSeries.price_decimals,
+                        maximumFractionDigits: currentSeries.price_decimals,
+                      })}
                     </div>
                   </div>
                 )}
                 {activeWindow.status === "settled" && settleMeta && (
-                  <div className="mt-1 flex justify-end">
+                  <div className="mt-1 flex sm:justify-end">
                     <SourceBadge {...settleMeta} />
                   </div>
                 )}
               </div>
             </div>
+
+            {boostStrike != null && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ph-boost-soft)] bg-[var(--ph-raised)] px-3 py-2 text-xs">
+                <span className="font-semibold text-[var(--ph-boost-gold)]">Boost strike</span>
+                <span className="tabular-nums font-semibold">
+                  ${boostStrike.toFixed(currentSeries.price_decimals)}
+                </span>
+              </div>
+            )}
 
             <PriceChart
               symbol={activeWindow.symbol}
@@ -576,10 +620,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                                 nonce: Date.now(),
                               })
                             }
-                            className="relative w-full flex justify-between px-2.5 py-1.5 rounded-lg overflow-hidden hover:ring-1 hover:ring-[var(--ph-up)]/50 tabular-nums text-left"
+                            className="relative w-full flex justify-between px-2.5 py-1.5 rounded-md overflow-hidden hover:bg-[var(--ph-hover)] tabular-nums text-left"
                           >
                             <div
-                              className="absolute inset-y-0 left-0 bg-[var(--ph-up)]/15"
+                              className="absolute inset-y-0 right-0 bg-[var(--ph-up)]/12"
                               style={{ width: `${pct}%` }}
                             />
                             <span className="relative text-[var(--ph-profit)] font-semibold">
@@ -590,7 +634,15 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                         );
                       })}
                       {upLevels.length === 0 && (
-                        <div className="text-[var(--ph-dim)] py-2">No resting Up bids</div>
+                        book ? (
+                          <div className="text-[var(--ph-dim)] py-2">No resting Up bids</div>
+                        ) : (
+                          <div className="space-y-1.5 py-1">
+                            <div className="ph-skeleton h-7" />
+                            <div className="ph-skeleton h-7" />
+                            <div className="ph-skeleton h-7" />
+                          </div>
+                        )
                       )}
                     </div>
                   </div>
@@ -615,10 +667,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                                 nonce: Date.now(),
                               })
                             }
-                            className="relative w-full flex justify-between px-2.5 py-1.5 rounded-lg overflow-hidden hover:ring-1 hover:ring-[var(--ph-down)]/50 tabular-nums text-left"
+                            className="relative w-full flex justify-between px-2.5 py-1.5 rounded-md overflow-hidden hover:bg-[var(--ph-hover)] tabular-nums text-left"
                           >
                             <div
-                              className="absolute inset-y-0 left-0 bg-[var(--ph-down)]/15"
+                              className="absolute inset-y-0 right-0 bg-[var(--ph-down)]/12"
                               style={{ width: `${pct}%` }}
                             />
                             <span className="relative text-[var(--ph-loss)] font-semibold">
@@ -629,7 +681,15 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                         );
                       })}
                       {downLevels.length === 0 && (
-                        <div className="text-[var(--ph-dim)] py-2">No resting Down bids</div>
+                        book ? (
+                          <div className="text-[var(--ph-dim)] py-2">No resting Down bids</div>
+                        ) : (
+                          <div className="space-y-1.5 py-1">
+                            <div className="ph-skeleton h-7" />
+                            <div className="ph-skeleton h-7" />
+                            <div className="ph-skeleton h-7" />
+                          </div>
+                        )
                       )}
                     </div>
                   </div>
