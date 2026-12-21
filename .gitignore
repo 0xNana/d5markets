@@ -47,3 +47,7 @@ apps/api/src/generated/
 /market-settlement/
 /Cargo.toml
 /Cargo.lock
+
+# Local-only founder recording notes
+video_script.md
+docs/VIDEO_SCRIPT.md
