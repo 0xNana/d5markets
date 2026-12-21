@@ -91,6 +91,8 @@ model MarketWindow {
   onchainSettleTx      String?
   onchainOpenStatus    String   @default("pending")
   onchainSettleStatus  String   @default("pending")
+  strikeSource         String?
+  settlementSource     String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 

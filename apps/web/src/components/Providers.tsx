@@ -136,12 +136,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
               series_ticker?: string;
               result?: string;
               settlement_price?: string;
+              settlement_source?: string;
             };
             if (lc.event === "settled" && lc.market_ticker) {
               const side = lc.result === "up" ? "Up Won" : "Down Won";
+              const sourceLabel =
+                lc.settlement_source === "oracle-guard"
+                  ? "OracleGuard"
+                  : lc.settlement_source === "local-twap-fallback"
+                    ? "local 60s TWAP fallback"
+                    : "live 60s TWAP";
               addNotification({
                 title: `${lc.market_ticker} · ${side}`,
-                detail: `Settled at $${lc.settlement_price ?? "—"} via live 60s TWAP`,
+                detail: `Settled at $${lc.settlement_price ?? "—"} via ${sourceLabel}`,
                 tone: lc.result === "up" ? "up" : "down",
               });
               pushToast({
