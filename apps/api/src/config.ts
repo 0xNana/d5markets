@@ -34,9 +34,15 @@ export const config = {
     process.env.REFLECTOR_CEX_ORACLE_ID ??
     "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
 
-  vaultContractId: process.env.D5_VAULT_CONTRACT_ID ?? "",
-  oracleGuardContractId: process.env.D5_ORACLE_GUARD_CONTRACT_ID ?? "",
-  marketSettlementContractId: process.env.D5_MARKET_SETTLEMENT_CONTRACT_ID ?? "",
+  vaultContractId:
+    process.env.D5_VAULT_CONTRACT_ID ??
+    "CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6",
+  oracleGuardContractId:
+    process.env.D5_ORACLE_GUARD_CONTRACT_ID ??
+    "CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ",
+  marketSettlementContractId:
+    process.env.D5_MARKET_SETTLEMENT_CONTRACT_ID ??
+    "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW",
 
   adminPublicKey: process.env.ADMIN_PUBLIC_KEY ?? "",
   operatorPublicKey: process.env.OPERATOR_PUBLIC_KEY ?? "",
@@ -53,7 +59,23 @@ export const config = {
 
   adminSecretKey: process.env.ADMIN_SECRET_KEY ?? "",
   mmBotAuthSecret: process.env.MM_BOT_AUTH_SECRET ?? "d5-mm-bot-dev-secret",
+  mmBotSecretKey: process.env.MM_BOT_SECRET_KEY ?? "",
   x402AgentDemoSeedDollars: Number(process.env.X402_AGENT_DEMO_SEED_DOLLARS ?? 0),
+
+  smartAccountWasmHash:
+    process.env.SMART_ACCOUNT_WASM_HASH ??
+    "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+  smartAccountWebauthnVerifier:
+    process.env.SMART_ACCOUNT_WEBAUTHN_VERIFIER ??
+    "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F",
+  smartAccountEd25519Verifier:
+    process.env.SMART_ACCOUNT_ED25519_VERIFIER ??
+    "CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4",
+  nativeXlmSacContractId:
+    process.env.NATIVE_XLM_SAC_CONTRACT_ID ??
+    "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  testnetUsdcInventorySecretKey: process.env.TESTNET_USDC_INVENTORY_SECRET_KEY ?? "",
+  relayerEnabled: process.env.ENABLE_SMART_ACCOUNT_RELAYER !== "false",
 
   webauthnRpName: process.env.WEBAUTHN_RP_NAME ?? "d5markets",
   webauthnRpId:

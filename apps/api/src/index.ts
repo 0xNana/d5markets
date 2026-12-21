@@ -12,6 +12,8 @@ import { WebAuthnService } from "./services/webauthn.js";
 import { PersistenceService } from "./services/persistence.js";
 import { createApiRouter } from "./routes/api.js";
 import { createX402Router } from "./routes/x402.js";
+import { createRelayerRouter } from "./routes/relayer.js";
+import { OnchainSettlementService } from "./services/onchain-settlement.js";
 
 async function main(): Promise<void> {
   const app = express();
@@ -83,7 +85,22 @@ async function main(): Promise<void> {
     engine.cancelAllOrders(userId, { apiOnly: true });
   });
 
-  const scheduler = new WindowScheduler(engine, stellar, wsHub);
+  const onchain = new OnchainSettlementService(engine, stellar);
+  engine.ensureUser({
+    userId: "usr_mm_quoter",
+    username: "D5_MarketMaker",
+    stellarAddress: "GD5MMQUOTERSTELLARTESTNET000000000000000000000000003",
+    initialCashStroops: 1_000_000n * 10_000_000n,
+    initialCreditStroops: 0n,
+    accountKind: "bot",
+  });
+  onchain.bindMarketMakerAddresses();
+  void onchain.ensureMarketMakerVaultInventory();
+  engine.setFillHook((event) => {
+    void onchain.mirrorFill(event);
+  });
+
+  const scheduler = new WindowScheduler(engine, stellar, wsHub, onchain);
   await scheduler.start();
 
   app.get("/health", (_req, res) => {
@@ -99,6 +116,7 @@ async function main(): Promise<void> {
   });
 
   app.use("/trade-api/v1/x402", createX402Router(engine, stellar));
+  app.use("/trade-api/v1/relayer", createRelayerRouter(stellar));
   app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn));
 
   const server = http.createServer(app);

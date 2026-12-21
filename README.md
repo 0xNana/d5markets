@@ -1,6 +1,6 @@
 # d5markets — Fast 5-Minute Prediction Markets on Stellar
 
-**d5markets** is a 5- and 15-minute directional interval-market terminal on **Stellar Testnet**. Live trading currently matches off-chain with demo cash. The repo also ships deployed Soroban contracts (`D5Vault`, `OracleGuard`, `MarketSettlement`), verified WebAuthn passkey sessions, Reflector SEP-40 price reads for crypto, OracleGuard window settlement with a labeled local-TWAP fallback, and **x402 (`@x402/stellar`)** agent payments.
+**d5markets** is a 5- and 15-minute directional interval-market terminal on **Stellar Testnet**. Guest sessions match off-chain with demo cash. Passkey users can deploy a secp256r1 smart account, deposit Testnet USDC into `D5Vault`, and mirror vault-funded crypto fills with on-chain `mint_pair`. The repo also ships deployed Soroban contracts (`D5Vault`, `OracleGuard`, `MarketSettlement`), Reflector SEP-40 price reads for crypto, OracleGuard window settlement with a labeled local-TWAP fallback, and **x402 (`@x402/stellar`)** agent payments.
 
 Built for **Stellar Hacks: Full Orbit**.
 

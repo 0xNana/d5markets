@@ -11,6 +11,11 @@ model User {
   username               String   @unique
   stellarAddress         String   @unique
   credentialId           String?
+  accountKind            String   @default("guest")
+  sessionKeyPublic       String?
+  sessionKeySecretEnc    String?
+  lastVaultTx            String?
+  vaultAvailableStroops  BigInt   @default(0)
   avatarSeed             String
   cashStroops            BigInt   @default(1000000000)
   heldStroops            BigInt   @default(0)
@@ -151,6 +156,9 @@ model Fill {
   rebate        String
   postPosition  String
   tsMs          BigInt
+  onchainTx     String?
+  onchainStatus String   @default("skipped")
+  onchainMethod String?
 }
 
 model Trade {
@@ -177,6 +185,7 @@ model Position {
   realizedPnlStroops     BigInt       @default(0)
   settledPayoutStroops   BigInt?
   claimed                Boolean      @default(false)
+  onchainPayoutTx        String?
 
   @@id([userId, marketTicker])
 }

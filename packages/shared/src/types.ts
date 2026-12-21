@@ -7,6 +7,8 @@ export type OrderStatus = "resting" | "executed" | "canceled";
 export type WindowStatus = "pending" | "open" | "closed" | "settling" | "settled";
 export type PriceSource = "reflector" | "spot-feed" | "synthetic";
 export type SettlementSource = "oracle-guard" | "local-twap-fallback";
+export type AccountKind = "guest" | "passkey" | "smart-account" | "bot";
+export type OnchainMirrorStatus = "pending" | "confirmed" | "failed" | "skipped";
 
 export interface SeriesConfig {
   series_ticker: string;
@@ -94,6 +96,9 @@ export interface FillRecord {
   rebate: string;
   post_position: string;
   ts_ms: number;
+  onchain_tx: string | null;
+  onchain_status: OnchainMirrorStatus;
+  onchain_method: "mint_pair" | "transfer_position" | null;
 }
 
 export interface PublicTradeRecord {
@@ -116,6 +121,7 @@ export interface PositionRecord {
   settled_payout: string | null;
   realized_pnl: string;
   claimed: boolean;
+  onchain_payout_tx: string | null;
 }
 
 export interface BoostOrderRecord {

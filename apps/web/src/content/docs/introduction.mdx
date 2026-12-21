@@ -38,7 +38,7 @@ Live trading currently matches on an off-chain order book and pays **`$1.00` dem
 
 ## What is live today
 
-- **Verified WebAuthn passkeys**: The server issues a challenge, verifies registration or assertion, and only then creates a session. This is passkey login, not a deployed smart-account wallet.
+- **Passkey smart accounts**: The server verifies WebAuthn, then the browser deploys or reconnects a secp256r1 Soroban smart account (`C...`) via `smart-account-kit` when the factory, vault, and relayer are configured. Guest mode stays demo-only.
 - **Off-chain matching with demo cash**: Fills, faucet credits, Boost, and binary payouts currently settle in the API matching engine.
 - **Deployed Soroban contracts**: `D5Vault`, `OracleGuard`, and `MarketSettlement` are live on Stellar Testnet. Crypto windows are submitted with `open_window` / `settle_window` when operator confirmation succeeds.
 - **x402 payments**: Agent signal and order endpoints charge real Testnet USDC over HTTP 402. Order execution still uses the off-chain demo book, bound to the verified payer.

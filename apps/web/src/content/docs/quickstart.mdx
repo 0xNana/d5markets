@@ -11,8 +11,8 @@ Start trading 5-minute directional markets on **d5markets** in under a minute.
 
 Open the [Trading Terminal](/trade) and click **Login** in the top-right header:
 
-- **WebAuthn Passkey**: The browser creates or asserts a credential. The API verifies the challenge, origin, RP ID, and signature before issuing a session.
-- **Instant Demo Session**: Prefer zero prompts? Choose the Demo sign-in path to spin up a trader handle funded with demo cash and trade credit.
+- **WebAuthn Passkey**: The browser creates or asserts a credential. The API verifies the challenge, origin, RP ID, and signature, then the client deploys or reconnects a `C...` smart account when the factory is configured.
+- **Instant Demo Session**: Prefer zero prompts? Choose the Demo sign-in path to spin up a guest trader handle funded with demo cash and trade credit. Guest mode never touches `D5Vault`.
 
 <Callout type="tip" title="Trade Credit Priority">
   New human accounts start with a <strong>$10.00 Trade Credit</strong> bonus alongside demo cash.
@@ -21,7 +21,7 @@ Open the [Trading Terminal](/trade) and click **Login** in the top-right header:
 
 ## 2. Claim Demo Cash
 
-Click your **Cash** pill in the header to open the demo faucet. Buying power updates immediately so you can quote resting Limit bids or take liquidity via Market orders. These credits are off-chain demo cash, not `D5Vault` USDC deposits.
+Click your **Cash** pill in the header. Guest sessions use the demo faucet. Passkey smart accounts can fund Testnet USDC and sign a `D5Vault.deposit`, which returns a confirmed Stellar Expert transaction hash. Demo cash and vault USDC are shown separately.
 
 ## 3. Pick a Rolling Window & Trade
 

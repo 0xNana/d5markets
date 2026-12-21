@@ -6,7 +6,14 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
 import { truncateAddress } from "smart-account-kit";
-import { API_BASE } from "./api";
+import { API_BASE, d5Api } from "./api";
+import {
+  connectSmartAccount,
+  deploySmartAccountFromCredential,
+  enableSmartAccountSessionKey,
+  isSmartAccountConfigured,
+} from "./smart-account";
+import { extractP256PublicKeyFromAttestation } from "./webauthn-pubkey";
 
 export interface PasskeyWalletResult {
   stellarAddress: string;
@@ -18,10 +25,14 @@ export interface PasskeyWalletResult {
     user_id: string;
     username: string;
     stellar_address: string;
+    account_kind?: "guest" | "passkey" | "smart-account" | "bot";
     avatar_seed: string;
     cash: string;
     buying_power: string;
     trade_credit: string;
+    vault_available?: string;
+    last_vault_tx?: string | null;
+    session_key_ready?: boolean;
     elo: number;
     elo_tier: string;
     wins: number;
@@ -37,6 +48,8 @@ const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
 interface SavedPasskey {
   credentialId: string;
   username: string;
+  publicKeyHex?: string;
+  contractId?: string;
 }
 
 export function getSavedPasskeyWallet(): SavedPasskey | null {
@@ -70,12 +83,62 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return data;
 }
 
-function persistCredential(credentialId: string, username: string): void {
+function persistCredential(saved: SavedPasskey): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(
-    PASSKEY_STORAGE_KEY,
-    JSON.stringify({ credentialId, username } satisfies SavedPasskey),
-  );
+  localStorage.setItem(PASSKEY_STORAGE_KEY, JSON.stringify(saved));
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function bindAndEnableSession(params: {
+  token: string;
+  credentialId: string;
+  username: string;
+  publicKey?: Uint8Array;
+  existingContractId?: string;
+}): Promise<PasskeyWalletResult["user"] | null> {
+  if (!isSmartAccountConfigured()) return null;
+  let contractId = params.existingContractId;
+  if (!contractId && params.publicKey) {
+    const deployed = await deploySmartAccountFromCredential({
+      credentialId: params.credentialId,
+      publicKey: params.publicKey,
+      nickname: params.username,
+    });
+    contractId = deployed.contractId;
+  } else {
+    contractId = await connectSmartAccount({
+      credentialId: params.credentialId,
+      contractId,
+    });
+  }
+  const bound = await d5Api.bindSmartAccount(params.token, contractId, params.credentialId);
+  persistCredential({
+    credentialId: params.credentialId,
+    username: params.username,
+    publicKeyHex: params.publicKey ? bytesToHex(params.publicKey) : getSavedPasskeyWallet()?.publicKeyHex,
+    contractId,
+  });
+  try {
+    await enableSmartAccountSessionKey(params.token);
+    const refreshed = await d5Api.getAccount(params.token);
+    return refreshed.account;
+  } catch (err) {
+    console.warn("[passkey] session key setup skipped:", (err as Error).message);
+    return bound.user;
+  }
 }
 
 async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletResult> {
@@ -97,14 +160,41 @@ async function loginWithPasskey(credentialId?: string): Promise<PasskeyWalletRes
     credential: assertion,
   });
 
-  persistCredential(verified.credential_id, verified.user.username);
-  return {
-    stellarAddress: verified.user.stellar_address,
+  persistCredential({
     credentialId: verified.credential_id,
     username: verified.user.username,
+    publicKeyHex: getSavedPasskeyWallet()?.publicKeyHex,
+    contractId: verified.user.stellar_address.startsWith("C")
+      ? verified.user.stellar_address
+      : getSavedPasskeyWallet()?.contractId,
+  });
+
+  let user = verified.user;
+  if (isSmartAccountConfigured()) {
+    try {
+      const saved = getSavedPasskeyWallet();
+      const boundUser = await bindAndEnableSession({
+        token: verified.token,
+        credentialId: verified.credential_id,
+        username: verified.user.username,
+        publicKey: saved?.publicKeyHex ? hexToBytes(saved.publicKeyHex) : undefined,
+        existingContractId: verified.user.stellar_address.startsWith("C")
+          ? verified.user.stellar_address
+          : saved?.contractId,
+      });
+      if (boundUser) user = boundUser;
+    } catch (err) {
+      console.warn("[passkey] smart account reconnect failed:", (err as Error).message);
+    }
+  }
+
+  return {
+    stellarAddress: user.stellar_address,
+    credentialId: verified.credential_id,
+    username: user.username,
     method: "webauthn-passkey",
     token: verified.token,
-    user: verified.user,
+    user,
   };
 }
 
@@ -128,21 +218,39 @@ async function registerPasskey(username?: string): Promise<PasskeyWalletResult> 
     credential: attestation,
   });
 
-  persistCredential(verified.credential_id, verified.user.username);
-  return {
-    stellarAddress: verified.user.stellar_address,
+  const publicKey = extractP256PublicKeyFromAttestation(attestation.response.attestationObject);
+  persistCredential({
     credentialId: verified.credential_id,
     username: verified.user.username,
+    publicKeyHex: bytesToHex(publicKey),
+  });
+
+  let user = verified.user;
+  if (isSmartAccountConfigured()) {
+    const boundUser = await bindAndEnableSession({
+      token: verified.token,
+      credentialId: verified.credential_id,
+      username: verified.user.username,
+      publicKey,
+    });
+    if (boundUser) user = boundUser;
+  }
+
+  return {
+    stellarAddress: user.stellar_address,
+    credentialId: verified.credential_id,
+    username: user.username,
     method: "webauthn-passkey",
     token: verified.token,
-    user: verified.user,
+    user,
   };
 }
 
 /**
  * Signs in with a verified WebAuthn passkey. Returning users complete an
- * assertion; first-time users register a new credential. Cancelled prompts
- * throw instead of minting a fake session.
+ * assertion; first-time users register a new credential. When the smart-account
+ * factory is configured, the verified credential is bound to a secp256r1
+ * Soroban contract wallet. Cancelled prompts throw instead of minting a fake session.
  */
 export async function createOrConnectPasskeyWallet(
   preferredUsername?: string,
@@ -160,7 +268,6 @@ export async function createOrConnectPasskeyWallet(
       if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
         throw err;
       }
-      // Server may have restarted and dropped in-memory credentials; register again.
     }
   }
 

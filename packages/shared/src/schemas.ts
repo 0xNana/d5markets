@@ -106,6 +106,10 @@ export const PasskeyRegisterVerifySchema = z.object({
   challenge_id: z.string().min(8).max(128),
   username: PasskeyUsernameSchema.optional(),
   credential: z.record(z.string(), z.unknown()),
+  smart_account_contract_id: z
+    .string()
+    .regex(/^C[A-Z0-9]{55}$/, "smart_account_contract_id must be a Stellar contract address")
+    .optional(),
 });
 
 export const PasskeyLoginVerifySchema = z.object({
@@ -119,4 +123,24 @@ export const BotAuthSchema = z.object({
 
 export const FaucetRequestSchema = z.object({
   amount_dollars: z.number().positive().max(1_000).default(100),
+});
+
+export const BindSmartAccountSchema = z.object({
+  contract_id: z
+    .string()
+    .regex(/^C[A-Z0-9]{55}$/, "contract_id must be a Stellar contract address"),
+  credential_id: z.string().min(8).max(512).optional(),
+});
+
+export const ConfirmVaultDepositSchema = z.object({
+  tx_hash: z.string().regex(/^[a-fA-F0-9]{64}$/, "tx_hash must be a 64-character hex hash"),
+  amount_dollars: z.number().positive().max(10_000).optional(),
+});
+
+export const FundTestnetUsdcSchema = z.object({
+  amount_dollars: z.number().positive().max(100).default(10),
+});
+
+export const ConfirmSessionKeySchema = z.object({
+  public_key: z.string().regex(/^[a-fA-F0-9]{64}$/, "public_key must be 32-byte hex"),
 });

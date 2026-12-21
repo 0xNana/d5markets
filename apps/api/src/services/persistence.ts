@@ -55,6 +55,19 @@ export class PersistenceService {
         username: u.username,
         stellarAddress: u.stellarAddress,
         credentialId: u.credentialId,
+        accountKind:
+          u.accountKind === "smart-account" ||
+          u.accountKind === "passkey" ||
+          u.accountKind === "bot" ||
+          u.accountKind === "guest"
+            ? u.accountKind
+            : u.credentialId
+              ? "passkey"
+              : "guest",
+        sessionKeyPublic: u.sessionKeyPublic,
+        sessionKeySecretEnc: u.sessionKeySecretEnc,
+        lastVaultTx: u.lastVaultTx,
+        vaultAvailableStroops: u.vaultAvailableStroops,
         avatarSeed: u.avatarSeed,
         cashStroops: u.cashStroops,
         heldStroops: u.heldStroops,
@@ -160,6 +173,18 @@ export class PersistenceService {
         rebate: f.rebate,
         post_position: f.postPosition,
         ts_ms: Number(f.tsMs),
+        onchain_tx: f.onchainTx,
+        onchain_status:
+          f.onchainStatus === "pending" ||
+          f.onchainStatus === "confirmed" ||
+          f.onchainStatus === "failed" ||
+          f.onchainStatus === "skipped"
+            ? f.onchainStatus
+            : "skipped",
+        onchain_method:
+          f.onchainMethod === "mint_pair" || f.onchainMethod === "transfer_position"
+            ? f.onchainMethod
+            : null,
       })),
       trades: trades.map((t) => ({
         trade_id: t.id,
@@ -181,6 +206,7 @@ export class PersistenceService {
         realizedPnlStroops: p.realizedPnlStroops,
         settledPayoutStroops: p.settledPayoutStroops,
         claimed: p.claimed,
+        onchainPayoutTx: p.onchainPayoutTx,
       })),
       boosts: boosts.map((b) => ({
         boostId: b.id,
@@ -274,6 +300,11 @@ export class PersistenceService {
               username: user.username,
               stellarAddress: user.stellarAddress,
               credentialId: user.credentialId,
+              accountKind: user.accountKind,
+              sessionKeyPublic: user.sessionKeyPublic,
+              sessionKeySecretEnc: user.sessionKeySecretEnc,
+              lastVaultTx: user.lastVaultTx,
+              vaultAvailableStroops: user.vaultAvailableStroops,
               avatarSeed: user.avatarSeed,
               cashStroops: user.cashStroops,
               heldStroops: user.heldStroops,
@@ -297,6 +328,11 @@ export class PersistenceService {
               username: user.username,
               stellarAddress: user.stellarAddress,
               credentialId: user.credentialId,
+              accountKind: user.accountKind,
+              sessionKeyPublic: user.sessionKeyPublic,
+              sessionKeySecretEnc: user.sessionKeySecretEnc,
+              lastVaultTx: user.lastVaultTx,
+              vaultAvailableStroops: user.vaultAvailableStroops,
               avatarSeed: user.avatarSeed,
               cashStroops: user.cashStroops,
               heldStroops: user.heldStroops,
@@ -469,8 +505,15 @@ export class PersistenceService {
               rebate: fill.rebate,
               postPosition: fill.post_position,
               tsMs: BigInt(fill.ts_ms),
+              onchainTx: fill.onchain_tx,
+              onchainStatus: fill.onchain_status,
+              onchainMethod: fill.onchain_method,
             },
-            update: {},
+            update: {
+              onchainTx: fill.onchain_tx,
+              onchainStatus: fill.onchain_status,
+              onchainMethod: fill.onchain_method,
+            },
           });
         }
 
@@ -506,6 +549,7 @@ export class PersistenceService {
               realizedPnlStroops: pos.realizedPnlStroops,
               settledPayoutStroops: pos.settledPayoutStroops,
               claimed: pos.claimed,
+              onchainPayoutTx: pos.onchainPayoutTx,
             },
             update: {
               upCenti: pos.upCenti,
@@ -515,6 +559,7 @@ export class PersistenceService {
               realizedPnlStroops: pos.realizedPnlStroops,
               settledPayoutStroops: pos.settledPayoutStroops,
               claimed: pos.claimed,
+              onchainPayoutTx: pos.onchainPayoutTx,
             },
           });
         }

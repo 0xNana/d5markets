@@ -2,6 +2,7 @@ import type { MarketWindow, SeriesConfig, SettlementSource } from "@d5markets/sh
 import type { MatchingEngine } from "./matching-engine.js";
 import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
+import type { OnchainSettlementService } from "./onchain-settlement.js";
 
 function formatWindowTicker(seriesTicker: string, openTsMs: number, closeTsMs: number): string {
   const fmt = (ms: number): string => {
@@ -34,6 +35,7 @@ export class WindowScheduler {
     private readonly engine: MatchingEngine,
     private readonly stellar: StellarClient,
     private readonly wsHub: WsHub,
+    private readonly onchain?: OnchainSettlementService,
   ) {}
 
   async start(): Promise<void> {
@@ -134,6 +136,8 @@ export class WindowScheduler {
 
         if (["BTC", "ETH", "SOL", "XLM"].includes(win.symbol)) {
           await this.settleWindowOnchain(win, finalPriceStr);
+          const settled = this.engine.windows.get(win.ticker);
+          if (settled) await this.onchain?.settlePayouts(settled);
         } else {
           this.engine.recordWindowOnchain(win.ticker, {
             onchain_settle_status: "skipped",

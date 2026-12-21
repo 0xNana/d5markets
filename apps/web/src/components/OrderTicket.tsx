@@ -634,7 +634,7 @@ export function OrderTicket({
                 )}
 
                 <div className="text-center text-[10px] text-[var(--ph-dim)]">
-                  Settled in demo cash on the matching engine. Crypto windows also submit on-chain settle txs when confirmation succeeds.
+                  Guest fills settle in demo cash. Vault-funded crypto fills also submit mint_pair when both counterparties can authorize.
                 </div>
               </>
             ) : (

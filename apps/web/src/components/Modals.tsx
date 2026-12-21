@@ -66,7 +66,7 @@ export function PasskeyLoginModal() {
             <div>
               <h2 className="text-base font-semibold">Sign in to d5markets</h2>
               <p className="text-xs text-[var(--ph-dim)]">
-                WebAuthn passkey sign-in · Demo trading session
+                Passkey smart account · Guest stays demo-only
               </p>
             </div>
           </div>
@@ -116,7 +116,7 @@ export function PasskeyLoginModal() {
         </button>
 
         <p className="mt-4 text-[11px] text-[var(--ph-dim)] text-center leading-relaxed">
-          Passkey sign-in verifies a WebAuthn credential on the server. Trading uses demo cash on the off-chain matching engine.
+          Passkey sign-in verifies WebAuthn, then deploys or reconnects a secp256r1 smart account when the factory and vault are configured. Guest mode stays demo cash only.
         </p>
       </div>
     </div>
@@ -257,10 +257,31 @@ export function DepositModal() {
   const setAuth = useD5Store((s) => s.setAuth);
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
 
-  const [tab, setTab] = useState<"faucet" | "crypto">("faucet");
+  const isSmartAccount = Boolean(
+    user && (user.account_kind === "smart-account" || user.stellar_address.startsWith("C")),
+  );
+  const [tab, setTab] = useState<"faucet" | "crypto">(isSmartAccount ? "crypto" : "faucet");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [depositAmount, setDepositAmount] = useState("10");
+  const [vaultInfo, setVaultInfo] = useState<{
+    vault_available: string | null;
+    wallet_usdc: string | null;
+    last_vault_tx: string | null;
+  } | null>(null);
+  const [lastTx, setLastTx] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !token || !isSmartAccount) return;
+    void d5Api.getVault(token).then((info) => {
+      setVaultInfo({
+        vault_available: info.vault_available,
+        wallet_usdc: info.wallet_usdc,
+        last_vault_tx: info.last_vault_tx,
+      });
+    }).catch(() => undefined);
+  }, [open, token, isSmartAccount]);
 
   if (!open || !user || !token) return null;
 
@@ -329,7 +350,7 @@ export function DepositModal() {
                 : "text-[var(--ph-dim)]"
             }`}
           >
-            On-chain addresses
+            {isSmartAccount ? "D5Vault USDC" : "On-chain addresses"}
           </button>
         </div>
 
@@ -362,7 +383,7 @@ export function DepositModal() {
           <div className="space-y-3">
             <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
               <div className="text-[11px] text-[var(--ph-dim)] mb-1">
-                Your session Stellar address
+                {isSmartAccount ? "Passkey smart account" : "Guest demo address"}
               </div>
               <div className="flex items-center justify-between gap-2">
                 <code className="text-xs font-mono truncate">{user.stellar_address}</code>
@@ -376,9 +397,73 @@ export function DepositModal() {
                 </button>
               </div>
             </div>
-            <div className="text-xs text-[var(--ph-muted)] leading-relaxed">
-              User vault deposits are not wired yet. Testnet USDC SAC <code className="font-mono text-[11px]">CBIELTK6...MXQDAMA</code> is used by x402 agent payments, not by this demo faucet.
-            </div>
+            {isSmartAccount ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
+                    <div className="text-[11px] text-[var(--ph-dim)]">D5Vault USDC</div>
+                    <div className="font-semibold tabular-nums">${vaultInfo?.vault_available ?? user.vault_available ?? "0.00"}</div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
+                    <div className="text-[11px] text-[var(--ph-dim)]">Wallet USDC</div>
+                    <div className="font-semibold tabular-nums">${vaultInfo?.wallet_usdc ?? "0.00"}</div>
+                  </div>
+                </div>
+                <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
+                  Fund the smart account with Testnet USDC, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Guest faucet credits stay demo cash.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    value={depositAmount}
+                    onChange={(e) => setDepositAmount(e.target.value)}
+                    className="flex-1 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setNotice(null);
+                      try {
+                        await d5Api.fundTestnetUsdc(token, Number(depositAmount) || 10);
+                        const { depositVaultWithPasskey } = await import("@/lib/smart-account");
+                        const hash = await depositVaultWithPasskey(Number(depositAmount) || 10);
+                        const confirmed = await d5Api.confirmVaultDeposit(token, hash, Number(depositAmount) || 10);
+                        setAuth(token, confirmed.account, passkeyMethod);
+                        setLastTx(hash);
+                        setNotice(`Deposited Testnet USDC into D5Vault.`);
+                      } catch (err) {
+                        setNotice((err as Error).message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] text-xs font-bold disabled:opacity-50"
+                  >
+                    {busy ? "Signing..." : "Deposit"}
+                  </button>
+                </div>
+                {(lastTx || vaultInfo?.last_vault_tx) && (
+                  <a
+                    className="block text-xs text-[var(--ph-accent)] hover:underline"
+                    href={`https://stellar.expert/explorer/testnet/tx/${lastTx ?? vaultInfo?.last_vault_tx}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View confirmed Stellar Expert tx
+                  </a>
+                )}
+                {notice && (
+                  <div className="rounded-lg bg-[var(--ph-up)]/10 border border-[var(--ph-up)]/30 px-3 py-2 text-xs text-[var(--ph-profit)]">
+                    {notice}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="text-xs text-[var(--ph-muted)] leading-relaxed">
+                Guest sessions use demo cash only. Sign in with a passkey smart account to deposit Testnet USDC into D5Vault.
+              </div>
+            )}
           </div>
         )}
       </div>

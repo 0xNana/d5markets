@@ -1,14 +1,23 @@
 import {
+  Address,
   Contract,
   Keypair,
+  Operation,
   TransactionBuilder,
+  authorizeEntry,
   nativeToScVal,
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
 import { Server as RpcServer, Api } from "@stellar/stellar-sdk/rpc";
 import type { PriceSource, SettlementSource } from "@d5markets/shared";
+import {
+  Ed25519Signer,
+  KNOWN_AUTH_DIGEST_SCHEMES,
+  signAuthEntryWithSigners,
+} from "smart-account-kit";
 import { config } from "../config.js";
+import { decryptSecret, isClassicAddress, isContractAddress } from "./session-crypto.js";
 
 export interface ReflectorPriceResult {
   symbol: string;
@@ -523,4 +532,400 @@ export class StellarClient {
       nativeToScVal(windowId, { type: "symbol" }),
     ]);
   }
+
+  async confirmTransaction(hash: string): Promise<ConfirmedTx | null> {
+    try {
+      const confirmed = await this.rpc.pollTransaction(hash, { attempts: 20 });
+      if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
+        console.error(`[stellar] tx ${hash} confirmation failed (${confirmed.status})`);
+        return null;
+      }
+      return { hash, status: "confirmed" };
+    } catch (err) {
+      console.error(`[stellar] tx ${hash} poll failed:`, (err as Error).message);
+      return null;
+    }
+  }
+
+  async contractExists(contractId: string): Promise<boolean> {
+    if (!isContractAddress(contractId)) return false;
+    try {
+      await this.rpc.getContractInstance(contractId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async readVaultBalance(userAddress: string): Promise<bigint | null> {
+    if (!config.vaultContractId.startsWith("C") || !isOnchainAddress(userAddress)) return null;
+    const decoded = await this.simulateRead(config.vaultContractId, "balance_of", [
+      nativeToScVal(userAddress, { type: "address" }),
+    ]);
+    if (decoded === null || decoded === undefined) return 0n;
+    try {
+      return BigInt(decoded as string | number | bigint);
+    } catch {
+      return null;
+    }
+  }
+
+  async readTokenBalance(tokenContractId: string, userAddress: string): Promise<bigint | null> {
+    if (!tokenContractId.startsWith("C") || !isOnchainAddress(userAddress)) return null;
+    const decoded = await this.simulateRead(tokenContractId, "balance", [
+      nativeToScVal(userAddress, { type: "address" }),
+    ]);
+    if (decoded === null || decoded === undefined) return 0n;
+    try {
+      return BigInt(decoded as string | number | bigint);
+    } catch {
+      return null;
+    }
+  }
+
+  async transferUsdcFromInventory(params: {
+    to: string;
+    amountStroops: bigint;
+  }): Promise<ConfirmedTx | null> {
+    const secret = config.testnetUsdcInventorySecretKey;
+    if (!secret.startsWith("S")) {
+      console.warn("[stellar] Testnet USDC inventory key is not configured");
+      return null;
+    }
+    let inventory: Keypair;
+    try {
+      inventory = Keypair.fromSecret(secret);
+    } catch {
+      console.error("[stellar] TESTNET_USDC_INVENTORY_SECRET_KEY is invalid");
+      return null;
+    }
+    return this.invokeContract({
+      contractId: config.usdcSacContractId,
+      method: "transfer",
+      signer: inventory,
+      args: [
+        nativeToScVal(inventory.publicKey(), { type: "address" }),
+        nativeToScVal(params.to, { type: "address" }),
+        nativeToScVal(params.amountStroops, { type: "i128" }),
+      ],
+    });
+  }
+
+  async depositVaultAsClassic(params: {
+    signer: Keypair;
+    amountStroops: bigint;
+  }): Promise<ConfirmedTx | null> {
+    return this.invokeContract({
+      contractId: config.vaultContractId,
+      method: "deposit",
+      signer: params.signer,
+      args: [
+        nativeToScVal(params.signer.publicKey(), { type: "address" }),
+        nativeToScVal(params.amountStroops, { type: "i128" }),
+      ],
+    });
+  }
+
+  async mintPairOnchain(params: {
+    windowId: string;
+    upBuyer: string;
+    downBuyer: string;
+    centiContracts: bigint;
+    upPriceCents: number;
+    takerSide: "up" | "down";
+    takerFeeStroops: bigint;
+    makerRebateStroops: bigint;
+    signers: AuthSigner[];
+  }): Promise<ConfirmedTx | null> {
+    return this.invokeWithAuthSigners({
+      contractId: config.marketSettlementContractId,
+      method: "mint_pair",
+      args: [
+        nativeToScVal(params.windowId, { type: "symbol" }),
+        nativeToScVal(params.upBuyer, { type: "address" }),
+        nativeToScVal(params.downBuyer, { type: "address" }),
+        nativeToScVal(params.centiContracts, { type: "i128" }),
+        nativeToScVal(params.upPriceCents, { type: "u32" }),
+        scvEnum(params.takerSide === "up" ? "Up" : "Down"),
+        nativeToScVal(params.takerFeeStroops, { type: "i128" }),
+        nativeToScVal(params.makerRebateStroops, { type: "i128" }),
+      ],
+      signers: params.signers,
+    });
+  }
+
+  async transferPositionOnchain(params: {
+    windowId: string;
+    seller: string;
+    buyer: string;
+    side: "up" | "down";
+    centiContracts: bigint;
+    priceCents: number;
+    takerIsBuyer: boolean;
+    takerFeeStroops: bigint;
+    makerRebateStroops: bigint;
+    signers: AuthSigner[];
+  }): Promise<ConfirmedTx | null> {
+    return this.invokeWithAuthSigners({
+      contractId: config.marketSettlementContractId,
+      method: "transfer_position",
+      args: [
+        nativeToScVal(params.windowId, { type: "symbol" }),
+        nativeToScVal(params.seller, { type: "address" }),
+        nativeToScVal(params.buyer, { type: "address" }),
+        scvEnum(params.side === "up" ? "Up" : "Down"),
+        nativeToScVal(params.centiContracts, { type: "i128" }),
+        nativeToScVal(params.priceCents, { type: "u32" }),
+        nativeToScVal(params.takerIsBuyer),
+        nativeToScVal(params.takerFeeStroops, { type: "i128" }),
+        nativeToScVal(params.makerRebateStroops, { type: "i128" }),
+      ],
+      signers: params.signers,
+    });
+  }
+
+  async settlePayoutBatchOnchain(windowId: string, users: string[]): Promise<ConfirmedTx | null> {
+    if (users.length === 0) return null;
+    return this.invokeMarketSettlement("settle_payout_batch", [
+      nativeToScVal(windowId, { type: "symbol" }),
+      xdr.ScVal.scvVec(users.map((addr) => nativeToScVal(addr, { type: "address" }))),
+    ]);
+  }
+
+  async submitRelayerFuncAuth(funcB64: string, authB64: string[]): Promise<ConfirmedTx | null> {
+    const feePayer = this.operatorKeypair ?? this.adminKeypair;
+    if (!feePayer) {
+      console.error("[relayer] OPERATOR_SECRET_KEY or ADMIN_SECRET_KEY is required to sponsor fees");
+      return null;
+    }
+    return this.enqueue(async () => {
+      try {
+        const func = xdr.HostFunction.fromXDR(funcB64, "base64");
+        const auth = authB64.map((entry) => xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64"));
+        const account = await this.rpc.getAccount(feePayer.publicKey());
+        const rawTx = new TransactionBuilder(account, {
+          fee: "1000000",
+          networkPassphrase: config.stellarNetworkPassphrase,
+        })
+          .addOperation(Operation.invokeHostFunction({ func, auth }))
+          .setTimeout(60)
+          .build();
+        const prepared = await this.rpc.prepareTransaction(rawTx);
+        prepared.sign(feePayer);
+        const sendRes = await this.rpc.sendTransaction(prepared);
+        if (sendRes.status === "ERROR") {
+          console.error("[relayer] func/auth submission failed:", sendRes);
+          return null;
+        }
+        const confirmed = await this.rpc.pollTransaction(sendRes.hash, { attempts: 20 });
+        if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
+          console.error(`[relayer] confirmation failed (${confirmed.status}): ${sendRes.hash}`);
+          return null;
+        }
+        return { hash: sendRes.hash, status: "confirmed" };
+      } catch (err) {
+        console.error("[relayer] func/auth failed:", (err as Error).message);
+        return null;
+      }
+    });
+  }
+
+  async submitRelayerXdr(xdrB64: string): Promise<ConfirmedTx | null> {
+    const feePayer = this.operatorKeypair ?? this.adminKeypair;
+    if (!feePayer) {
+      console.error("[relayer] OPERATOR_SECRET_KEY or ADMIN_SECRET_KEY is required to sponsor fees");
+      return null;
+    }
+    return this.enqueue(async () => {
+      try {
+        const tx = TransactionBuilder.fromXDR(xdrB64, config.stellarNetworkPassphrase);
+        const sendRes = await this.rpc.sendTransaction(tx);
+        if (sendRes.status === "ERROR") {
+          console.error("[relayer] xdr submission failed:", sendRes);
+          return null;
+        }
+        const confirmed = await this.rpc.pollTransaction(sendRes.hash, { attempts: 20 });
+        if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
+          console.error(`[relayer] xdr confirmation failed (${confirmed.status}): ${sendRes.hash}`);
+          return null;
+        }
+        return { hash: sendRes.hash, status: "confirmed" };
+      } catch (err) {
+        console.error("[relayer] xdr failed:", (err as Error).message);
+        return null;
+      }
+    });
+  }
+
+  private async simulateRead(
+    contractId: string,
+    method: string,
+    args: xdr.ScVal[],
+  ): Promise<unknown> {
+    const dummyAccount = this.simulationAccount();
+    const rpcAccount = await this.rpc.getAccount(dummyAccount);
+    const contract = new Contract(contractId);
+    const tx = new TransactionBuilder(rpcAccount, {
+      fee: "100",
+      networkPassphrase: config.stellarNetworkPassphrase,
+    })
+      .addOperation(contract.call(method, ...args))
+      .setTimeout(15)
+      .build();
+    const sim = await this.rpc.simulateTransaction(tx);
+    if (!Api.isSimulationSuccess(sim) || !sim.result?.retval) {
+      return null;
+    }
+    return scValToNative(sim.result.retval);
+  }
+
+  private async invokeWithAuthSigners(params: {
+    contractId: string;
+    method: string;
+    args: xdr.ScVal[];
+    signers: AuthSigner[];
+  }): Promise<ConfirmedTx | null> {
+    if (!config.enableOnchainTx || !params.contractId.startsWith("C")) {
+      console.warn(`[stellar] ${params.method} skipped: on-chain tx disabled or contract id missing`);
+      return null;
+    }
+    const feePayer = this.operatorKeypair ?? this.adminKeypair;
+    if (!feePayer) {
+      console.error(`[stellar] ${params.method} skipped: operator/admin key missing`);
+      return null;
+    }
+
+    return this.enqueue(async () => {
+      try {
+        const account = await this.rpc.getAccount(feePayer.publicKey());
+        const contract = new Contract(params.contractId);
+        const rawTx = new TransactionBuilder(account, {
+          fee: "1000000",
+          networkPassphrase: config.stellarNetworkPassphrase,
+        })
+          .addOperation(contract.call(params.method, ...params.args))
+          .setTimeout(45)
+          .build();
+
+        const sim = await this.rpc.simulateTransaction(rawTx);
+        if (!Api.isSimulationSuccess(sim)) {
+          console.error(`[stellar] ${params.method} simulation failed:`, sim);
+          return null;
+        }
+
+        const latest = await this.rpc.getLatestLedger();
+        const expiration = latest.sequence + 100;
+        const signedAuth: xdr.SorobanAuthorizationEntry[] = [];
+        for (const entry of sim.result?.auth ?? []) {
+          const address = authEntryAddress(entry);
+          if (!address) {
+            signedAuth.push(entry);
+            continue;
+          }
+          const signer = params.signers.find((s) => s.address === address);
+          if (!signer) {
+            console.error(`[stellar] ${params.method} missing signer for ${address}`);
+            return null;
+          }
+          signedAuth.push(await signAuthEntryForAddress(entry, signer, expiration));
+        }
+
+        const refreshed = await this.rpc.getAccount(feePayer.publicKey());
+        const invokeBody = contract.call(params.method, ...params.args).body;
+        if (invokeBody.type !== "invokeHostFunction") {
+          console.error(`[stellar] ${params.method} did not produce an invokeHostFunction operation`);
+          return null;
+        }
+        const hostFunction = invokeBody.invokeHostFunctionOp.hostFunction;
+        const authedTx = new TransactionBuilder(refreshed, {
+          fee: "1000000",
+          networkPassphrase: config.stellarNetworkPassphrase,
+        })
+          .addOperation(Operation.invokeHostFunction({ func: hostFunction, auth: signedAuth }))
+          .setTimeout(45)
+          .build();
+
+        const prepared = await this.rpc.prepareTransaction(authedTx);
+        prepared.sign(feePayer);
+        const sendRes = await this.rpc.sendTransaction(prepared);
+        if (sendRes.status === "ERROR") {
+          console.error(`[stellar] ${params.method} submission failed:`, sendRes);
+          return null;
+        }
+        const confirmed = await this.rpc.pollTransaction(sendRes.hash, { attempts: 24 });
+        if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
+          console.error(
+            `[stellar] ${params.method} confirmation failed (${confirmed.status}): ${sendRes.hash}`,
+          );
+          return null;
+        }
+        console.log(`[stellar] ${params.method} confirmed: ${sendRes.hash}`);
+        return { hash: sendRes.hash, status: "confirmed" };
+      } catch (err) {
+        console.error(`[stellar] ${params.method} failed:`, (err as Error).message);
+        return null;
+      }
+    });
+  }
+}
+
+export interface AuthSigner {
+  address: string;
+  classicSecret?: string;
+  sessionSecretEnc?: string | null;
+}
+
+function isOnchainAddress(value: string): boolean {
+  return isContractAddress(value) || isClassicAddress(value);
+}
+
+function authEntryAddress(entry: xdr.SorobanAuthorizationEntry): string | null {
+  try {
+    const creds = entry.credentials;
+    if (creds.type === "sorobanCredentialsSourceAccount") return null;
+    if (creds.type === "sorobanCredentialsAddress") {
+      return Address.fromScAddress(creds.address.address).toString();
+    }
+    if (creds.type === "sorobanCredentialsAddressV2") {
+      return Address.fromScAddress(creds.addressV2.address).toString();
+    }
+    if (creds.type === "sorobanCredentialsAddressWithDelegates") {
+      return Address.fromScAddress(creds.addressWithDelegates.addressCredentials.address).toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function signAuthEntryForAddress(
+  entry: xdr.SorobanAuthorizationEntry,
+  signer: AuthSigner,
+  expiration: number,
+): Promise<xdr.SorobanAuthorizationEntry> {
+  if (signer.classicSecret?.startsWith("S") && isClassicAddress(signer.address)) {
+    return authorizeEntry(
+      entry,
+      Keypair.fromSecret(signer.classicSecret),
+      expiration,
+      config.stellarNetworkPassphrase,
+    );
+  }
+  if (signer.sessionSecretEnc && isContractAddress(signer.address)) {
+    const secret = decryptSecret(signer.sessionSecretEnc);
+    const ed25519 = Ed25519Signer.fromSecret(secret, config.smartAccountEd25519Verifier);
+    const scheme =
+      KNOWN_AUTH_DIGEST_SCHEMES[config.smartAccountWasmHash.toLowerCase()] ?? "preimage-v1";
+    return signAuthEntryWithSigners(entry, [ed25519], {
+      networkPassphrase: config.stellarNetworkPassphrase,
+      authDigestScheme: scheme,
+      contextRuleIds: [0],
+      expiration,
+    });
+  }
+  throw new Error(`No usable signer for ${signer.address}`);
+}
+
+function scvEnum(variant: string): xdr.ScVal {
+  return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(variant)]);
 }
