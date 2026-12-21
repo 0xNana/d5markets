@@ -104,7 +104,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
           method: "GET",
           path: "/trade-api/v1/x402/alpha-signal",
           price: "$0.01",
-          description: "Live Reflector 60s TWAP, orderbook imbalance & edge signal for active d5 windows",
+          description: "Live 60s TWAP with honest price_source, orderbook imbalance & edge signal for active d5 windows",
         },
         {
           method: "POST",
@@ -142,7 +142,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
         network,
         payTo,
       },
-      description: "Live Reflector TWAP + orderbook edge signal across active d5 windows",
+      description: "Live TWAP with honest price_source + orderbook edge signal across active d5 windows",
       mimeType: "application/json",
     },
     "POST /agent-order": {
@@ -159,11 +159,15 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
 
   router.use(paymentMiddleware(routes, resourceServer, undefined, undefined, true));
 
-  router.get("/alpha-signal", (_req, res) => {
+  router.get("/alpha-signal", async (_req, res) => {
     const openMarkets = engine.getMarkets({ status: "open" });
+    const symbols = Array.from(new Set(openMarkets.map((m) => m.symbol)));
+    await Promise.all(symbols.map((sym) => stellar.fetchSpotPrice(sym)));
+
     const signals = openMarkets.map((m) => {
       const target = Number(m.price_to_beat ?? 0);
       const twap = stellar.getTwap60s(m.symbol);
+      const priceSource = stellar.getPriceSource(m.symbol);
       const deltaPct = target > 0 ? ((twap - target) / target) * 100 : 0;
       const impliedUpProb = Number(m.up_ask ?? m.up_bid ?? "0.50");
       // Simple fair probability heuristic from distance to target and seconds remaining
@@ -174,6 +178,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
       );
       const edgeUp = modelUpProb - impliedUpProb;
       const recommendedSide = edgeUp >= 0 ? "up" : "down";
+      const twapStr = twap.toFixed(4);
 
       return {
         market_ticker: m.ticker,
@@ -181,7 +186,12 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
         cadence_secs: m.cadence_secs,
         seconds_left: secsLeft,
         price_to_beat: m.price_to_beat,
-        reflector_twap_60s: twap.toFixed(4),
+        twap_60s: twapStr,
+        price_source: priceSource,
+        oracle_source: priceSource,
+        reflector_twap_60s: priceSource === "reflector" ? twapStr : null,
+        strike_source: m.strike_source,
+        settlement_source: m.settlement_source,
         delta_pct: deltaPct.toFixed(4),
         market_up_ask: m.up_ask,
         market_down_ask: m.down_ask,
@@ -194,6 +204,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
     res.json({
       generated_ts_ms: Date.now(),
       oracle: config.reflectorOracleId,
+      oracle_guard: config.oracleGuardContractId || null,
       signals,
     });
   });

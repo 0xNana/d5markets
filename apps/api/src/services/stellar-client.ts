@@ -7,14 +7,23 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { Server as RpcServer, Api } from "@stellar/stellar-sdk/rpc";
+import type { PriceSource, SettlementSource } from "@d5markets/shared";
 import { config } from "../config.js";
 
 export interface ReflectorPriceResult {
   symbol: string;
   price: number;
   timestampMs: number;
-  source: "reflector" | "spot-feed" | "synthetic";
+  source: PriceSource;
 }
+
+export interface WindowPriceResult {
+  price: number;
+  source: SettlementSource;
+  isFallback: boolean;
+}
+
+const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
 
 const DEFAULT_BASE_PRICES: Record<string, number> = {
   BTC: 96420.5,
@@ -38,8 +47,8 @@ export class StellarClient {
   readonly operatorKeypair: Keypair | null;
   readonly adminKeypair: Keypair | null;
   private lastKnownPrices = new Map<string, number>(Object.entries(DEFAULT_BASE_PRICES));
+  private lastPriceSources = new Map<string, PriceSource>();
   private reflectorAnchors = new Map<string, { price: number; fetchedAtMs: number }>();
-  private spotFetchAtMs = new Map<string, number>();
   private priceHistory = new Map<string, Array<{ price: number; t_ms: number }>>();
   private reflectorDecimals: number | null = null;
   private txQueue: Promise<unknown> = Promise.resolve();
@@ -87,61 +96,50 @@ export class StellarClient {
   }
 
   /**
-   * Reads Reflector SEP-40 on Stellar Testnet (refreshed every 20s as oracle anchor) +
-   * live public Coinbase spot feed + smooth 1 Hz market microstructure ticks so feeds
-   * always move cleanly every second while remaining anchored to Reflector.
+   * Live mark price with an honest source label:
+   * - crypto + Reflector SEP-40 lastprice (no synthetic jitter) → "reflector"
+   * - crypto + Coinbase spot when Reflector is unavailable → "spot-feed"
+   * - stocks / pre-IPO (and crypto with no live feed) → "synthetic"
    */
   async fetchSpotPrice(symbol: string): Promise<ReflectorPriceResult> {
     const upper = symbol.toUpperCase();
     const now = Date.now();
-    const isCrypto = ["BTC", "ETH", "SOL", "XLM"].includes(upper);
+    const isCrypto = CRYPTO_SYMBOLS.has(upper);
     const decimals = upper === "XLM" ? 4 : ["BTC", "ETH", "OPENAI", "ANTHROPIC"].includes(upper) ? 2 : 4;
 
-    let anchorPrice: number | null = null;
-    let source: ReflectorPriceResult["source"] = "synthetic";
-
-    // 1. Refresh Reflector SEP-40 on-chain anchor at most every 20s
     if (isCrypto && config.reflectorOracleId) {
       const cached = this.reflectorAnchors.get(upper);
-      if (!cached || now - cached.fetchedAtMs >= 20_000) {
+      let reflectorPrice =
+        cached && now - cached.fetchedAtMs < 20_000 ? cached.price : null;
+      if (reflectorPrice === null) {
         try {
-          const reflectorPrice = await this.simulateReflectorLastPrice(upper);
-          if (reflectorPrice !== null && reflectorPrice > 0) {
-            this.reflectorAnchors.set(upper, { price: reflectorPrice, fetchedAtMs: now });
+          const fresh = await this.simulateReflectorLastPrice(upper);
+          if (fresh !== null && fresh > 0) {
+            this.reflectorAnchors.set(upper, { price: fresh, fetchedAtMs: now });
+            reflectorPrice = fresh;
           }
         } catch {
-          // Keep existing anchor or spot feed
+          // Fall through to Coinbase spot
         }
       }
-      const latestAnchor = this.reflectorAnchors.get(upper);
-      if (latestAnchor) {
-        anchorPrice = latestAnchor.price;
-        source = "reflector";
+      if (reflectorPrice !== null && reflectorPrice > 0) {
+        const snapped = Number(reflectorPrice.toFixed(decimals));
+        this.recordPricePoint(upper, snapped, "reflector");
+        return { symbol: upper, price: snapped, timestampMs: now, source: "reflector" };
       }
     }
 
-    // 2. Refresh live Coinbase spot price every 2s for crypto pairs
     if (isCrypto) {
-      const lastSpotAt = this.spotFetchAtMs.get(upper) ?? 0;
-      if (now - lastSpotAt >= 2_000) {
-        this.spotFetchAtMs.set(upper, now);
-        const coinbaseSpot = await this.fetchCoinbaseSpot(upper);
-        if (coinbaseSpot !== null) {
-          anchorPrice = coinbaseSpot;
-          if (source !== "reflector") source = "spot-feed";
-          const prev = this.lastKnownPrices.get(upper) ?? coinbaseSpot;
-          if (Math.abs(coinbaseSpot - prev) >= 10 ** -decimals) {
-            const snapped = Number(coinbaseSpot.toFixed(decimals));
-            this.recordPricePoint(upper, snapped);
-            return { symbol: upper, price: snapped, timestampMs: now, source };
-          }
-        }
+      const coinbaseSpot = await this.fetchCoinbaseSpot(upper);
+      if (coinbaseSpot !== null) {
+        const snapped = Number(coinbaseSpot.toFixed(decimals));
+        this.recordPricePoint(upper, snapped, "spot-feed");
+        return { symbol: upper, price: snapped, timestampMs: now, source: "spot-feed" };
       }
     }
 
-    // 3. Apply 1 Hz mean-reverting tick anchored around live spot / Reflector
-    const prev = this.lastKnownPrices.get(upper) ?? anchorPrice ?? 100;
-    const targetAnchor = anchorPrice ?? DEFAULT_BASE_PRICES[upper] ?? prev;
+    const prev = this.lastKnownPrices.get(upper) ?? DEFAULT_BASE_PRICES[upper] ?? 100;
+    const targetAnchor = DEFAULT_BASE_PRICES[upper] ?? prev;
     const volFactor = upper === "XLM" ? 0.0012 : ["OPENAI", "ANTHROPIC"].includes(upper) ? 0.0005 : 0.00075;
     const reversion = (targetAnchor - prev) * 0.12;
     const shock = (Math.random() - 0.497) * prev * volFactor;
@@ -151,13 +149,18 @@ export class StellarClient {
       next = Number((prev + (Math.random() >= 0.5 ? step : -step)).toFixed(decimals));
     }
 
-    this.recordPricePoint(upper, next);
+    this.recordPricePoint(upper, next, "synthetic");
     return {
       symbol: upper,
       price: next,
       timestampMs: now,
-      source,
+      source: "synthetic",
     };
+  }
+
+  getPriceSource(symbol: string): PriceSource {
+    const upper = symbol.toUpperCase();
+    return this.lastPriceSources.get(upper) ?? "synthetic";
   }
 
   getTwap60s(symbol: string): number {
@@ -181,8 +184,9 @@ export class StellarClient {
     return this.priceHistory.get(symbol.toUpperCase()) ?? [];
   }
 
-  private recordPricePoint(symbol: string, price: number): void {
+  private recordPricePoint(symbol: string, price: number, source: PriceSource): void {
     this.lastKnownPrices.set(symbol, price);
+    this.lastPriceSources.set(symbol, source);
     const arr = this.priceHistory.get(symbol) ?? [];
     const now = Date.now();
     arr.push({ price, t_ms: now });
@@ -318,36 +322,109 @@ export class StellarClient {
   }
 
   async simulateComputeWindowPrice(symbol: string, boundaryTs: number): Promise<boolean> {
-    if (!config.oracleGuardContractId) return false;
+    const priced = await this.readOracleGuardWindowPrice(symbol, boundaryTs);
+    return priced !== null;
+  }
+
+  /**
+   * Reads a crypto window boundary price from OracleGuard.
+   * Prefers a cached `get_window_price`, then simulates `compute_window_price`.
+   * Returns null when Reflector history is missing or too sparse.
+   */
+  async readOracleGuardWindowPrice(
+    symbol: string,
+    boundaryTs: number,
+  ): Promise<{ price: number; isFallback: boolean } | null> {
+    if (!config.oracleGuardContractId || !CRYPTO_SYMBOLS.has(symbol.toUpperCase())) {
+      return null;
+    }
+    const upper = symbol.toUpperCase();
     try {
-      const dummyAccount =
-        this.operatorKeypair?.publicKey() ??
-        config.adminPublicKey ??
-        "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
-      const rpcAccount = await this.rpc.getAccount(dummyAccount);
-      const contract = new Contract(config.oracleGuardContractId);
-      const tx = new TransactionBuilder(rpcAccount, {
-        fee: "100",
-        networkPassphrase: config.stellarNetworkPassphrase,
-      })
-        .addOperation(
-          contract.call(
-            "compute_window_price",
-            nativeToScVal(symbol, { type: "symbol" }),
-            nativeToScVal(BigInt(boundaryTs), { type: "u64" }),
-          ),
-        )
-        .setTimeout(15)
-        .build();
-      const sim = await this.rpc.simulateTransaction(tx);
-      return Api.isSimulationSuccess(sim);
+      const cached = await this.simulateOracleGuardCall("get_window_price", upper, boundaryTs);
+      const cachedPrice = this.decodeGuardedPrice(cached);
+      if (cachedPrice) return cachedPrice;
+
+      const computed = await this.simulateOracleGuardCall("compute_window_price", upper, boundaryTs);
+      return this.decodeGuardedPrice(computed);
     } catch (err) {
       console.warn(
-        `[stellar] compute_window_price simulation failed for ${symbol}@${boundaryTs}:`,
+        `[stellar] OracleGuard window price unavailable for ${upper}@${boundaryTs}:`,
         (err as Error).message,
       );
-      return false;
+      return null;
     }
+  }
+
+  async resolveWindowPrice(
+    symbol: string,
+    boundaryTs: number,
+    decimals: number,
+  ): Promise<WindowPriceResult> {
+    const oracle = await this.readOracleGuardWindowPrice(symbol, boundaryTs);
+    if (oracle) {
+      return {
+        price: Number(oracle.price.toFixed(decimals)),
+        source: "oracle-guard",
+        isFallback: oracle.isFallback,
+      };
+    }
+    const twap = this.getTwap60s(symbol);
+    return {
+      price: Number(twap.toFixed(decimals)),
+      source: "local-twap-fallback",
+      isFallback: true,
+    };
+  }
+
+  private decodeGuardedPrice(
+    decoded: unknown,
+  ): { price: number; isFallback: boolean } | null {
+    if (!decoded || typeof decoded !== "object") return null;
+    const rec = decoded as {
+      price?: bigint | number | string;
+      decimals?: bigint | number;
+      is_fallback?: boolean;
+    };
+    if (rec.price === undefined || rec.price === null) return null;
+    const raw = Number(rec.price);
+    const decimals = Number(rec.decimals ?? 4);
+    if (!Number.isFinite(raw) || raw <= 0 || !Number.isFinite(decimals) || decimals < 0) {
+      return null;
+    }
+    const price = raw / 10 ** decimals;
+    if (!Number.isFinite(price) || price <= 0) return null;
+    return { price, isFallback: Boolean(rec.is_fallback) };
+  }
+
+  private async simulateOracleGuardCall(
+    method: "get_window_price" | "compute_window_price",
+    symbol: string,
+    boundaryTs: number,
+  ): Promise<unknown> {
+    const dummyAccount =
+      this.operatorKeypair?.publicKey() ??
+      config.adminPublicKey ??
+      "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+    const rpcAccount = await this.rpc.getAccount(dummyAccount);
+    const contract = new Contract(config.oracleGuardContractId);
+    const tx = new TransactionBuilder(rpcAccount, {
+      fee: "100",
+      networkPassphrase: config.stellarNetworkPassphrase,
+    })
+      .addOperation(
+        contract.call(
+          method,
+          nativeToScVal(symbol, { type: "symbol" }),
+          nativeToScVal(BigInt(boundaryTs), { type: "u64" }),
+        ),
+      )
+      .setTimeout(15)
+      .build();
+    const sim = await this.rpc.simulateTransaction(tx);
+    if (!Api.isSimulationSuccess(sim) || !sim.result?.retval) {
+      return null;
+    }
+    return scValToNative(sim.result.retval);
   }
 
   async recordFallbackPrice(params: {

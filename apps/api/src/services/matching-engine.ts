@@ -1014,7 +1014,11 @@ export class MatchingEngine {
    * Settles a closed window: cancels resting orders, pays $1.00 per winning contract,
    * settles Boost orders, and updates trader ELO ratings.
    */
-  settleWindow(ticker: string, finalPriceStr: string): MarketWindow {
+  settleWindow(
+    ticker: string,
+    finalPriceStr: string,
+    settlementSource: MarketWindow["settlement_source"] = "local-twap-fallback",
+  ): MarketWindow {
     const window = this.windows.get(ticker);
     if (!window) throw new ApiError(404, "MARKET_NOT_FOUND", "Window not found");
     if (window.status === "settled") return window;
@@ -1028,6 +1032,7 @@ export class MatchingEngine {
     window.winner = winner;
     window.unchanged = unchanged;
     window.status = "settled";
+    window.settlement_source = settlementSource;
 
     // 1. Cancel any resting orders on this window
     for (const order of this.orders.values()) {
@@ -1115,6 +1120,7 @@ export class MatchingEngine {
       series_ticker: window.series_ticker,
       result: winner,
       settlement_price: finalPriceStr,
+      settlement_source: settlementSource,
       unchanged,
     });
 

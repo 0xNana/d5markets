@@ -115,6 +115,14 @@ export class PersistenceService {
         onchain_open_status: w.onchainOpenStatus as EngineSnapshot["windows"][number]["onchain_open_status"],
         onchain_settle_status:
           w.onchainSettleStatus as EngineSnapshot["windows"][number]["onchain_settle_status"],
+        strike_source:
+          w.strikeSource === "oracle-guard" || w.strikeSource === "local-twap-fallback"
+            ? w.strikeSource
+            : null,
+        settlement_source:
+          w.settlementSource === "oracle-guard" || w.settlementSource === "local-twap-fallback"
+            ? w.settlementSource
+            : null,
       })),
       orders: orders.map((o) => ({
         orderId: o.id,
@@ -382,6 +390,8 @@ export class PersistenceService {
               onchainSettleTx: win.onchain_settle_tx,
               onchainOpenStatus: win.onchain_open_status,
               onchainSettleStatus: win.onchain_settle_status,
+              strikeSource: win.strike_source,
+              settlementSource: win.settlement_source,
             },
             update: {
               status: win.status,
@@ -395,6 +405,8 @@ export class PersistenceService {
               onchainSettleTx: win.onchain_settle_tx,
               onchainOpenStatus: win.onchain_open_status,
               onchainSettleStatus: win.onchain_settle_status,
+              strikeSource: win.strike_source,
+              settlementSource: win.settlement_source,
             },
           });
         }

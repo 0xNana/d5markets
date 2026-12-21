@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Flame, Info, ShieldCheck, X } from "lucide-react";
-import type { Outcome } from "@d5markets/shared";
+import type { Outcome, PriceSource, SettlementSource } from "@d5markets/shared";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 import { PriceChart } from "./PriceChart";
@@ -17,6 +17,80 @@ function formatCountdown(msLeft: number): string {
   const s = totalSec % 60;
   if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function priceSourceMeta(source: PriceSource | undefined): {
+  label: string;
+  title: string;
+  className: string;
+} {
+  if (source === "reflector") {
+    return {
+      label: "Reflector SEP-40",
+      title: "Live mark is the Reflector SEP-40 last price with no synthetic jitter.",
+      className: "border-[var(--ph-profit)]/35 bg-[var(--ph-up)]/12 text-[var(--ph-profit)]",
+    };
+  }
+  if (source === "spot-feed") {
+    return {
+      label: "Coinbase spot",
+      title: "Reflector was unavailable, so the live mark is Coinbase spot.",
+      className: "border-[var(--ph-accent)]/35 bg-[var(--ph-accent)]/12 text-[var(--ph-accent)]",
+    };
+  }
+  if (source === "synthetic") {
+    return {
+      label: "Synthetic demo",
+      title: "This asset has no external oracle feed. The mark is a local demo walk.",
+      className: "border-[var(--ph-warn)]/35 bg-[var(--ph-warn)]/12 text-[var(--ph-warn)]",
+    };
+  }
+  return {
+    label: "Feed pending",
+    title: "Waiting for the first live price tick.",
+    className: "border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-[var(--ph-dim)]",
+  };
+}
+
+function settlementSourceMeta(source: SettlementSource | null | undefined): {
+  label: string;
+  title: string;
+  className: string;
+} | null {
+  if (source === "oracle-guard") {
+    return {
+      label: "OracleGuard",
+      title: "Strike or close used OracleGuard compute_window_price / get_window_price.",
+      className: "border-[var(--ph-profit)]/35 bg-[var(--ph-up)]/12 text-[var(--ph-profit)]",
+    };
+  }
+  if (source === "local-twap-fallback") {
+    return {
+      label: "Local TWAP fallback",
+      title: "OracleGuard could not return a boundary price, so the API used a local 60s TWAP.",
+      className: "border-[var(--ph-warn)]/35 bg-[var(--ph-warn)]/12 text-[var(--ph-warn)]",
+    };
+  }
+  return null;
+}
+
+function SourceBadge({
+  label,
+  title,
+  className,
+}: {
+  label: string;
+  title: string;
+  className: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${className}`}
+    >
+      {label}
+    </span>
+  );
 }
 
 export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: string }) {
@@ -110,6 +184,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
 
   const targetNum = Number(activeWindow.price_to_beat ?? 0);
   const tick = livePrices[activeWindow.symbol];
+  const liveSource = priceSourceMeta(tick?.source);
+  const strikeMeta = settlementSourceMeta(activeWindow.strike_source);
+  const settleMeta = settlementSourceMeta(activeWindow.settlement_source);
   const currentNum = Number(
     tick?.price ?? tick?.twap_60s ?? activeWindow.current_price ?? targetNum,
   );
@@ -209,9 +286,19 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               </div>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[11px] font-semibold text-[var(--ph-secondary)]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[var(--ph-profit)]" />
-              <span>Live 60s TWAP</span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <div
+                title={liveSource.title}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-semibold ${liveSource.className}`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>{liveSource.label}</span>
+              </div>
+              {activeWindow.status === "settled" && settleMeta ? (
+                <SourceBadge {...settleMeta} />
+              ) : strikeMeta ? (
+                <SourceBadge {...strikeMeta} />
+              ) : null}
             </div>
           </div>
 
@@ -280,10 +367,15 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     minute: "2-digit",
                   })}
                 </div>
+                {strikeMeta && (
+                  <div className="mt-1">
+                    <SourceBadge {...strikeMeta} />
+                  </div>
+                )}
               </div>
 
               <div className="px-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)]">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)] flex items-center gap-1.5">
                   Now · 1 Hz Spot
                 </div>
                 <div
@@ -301,6 +393,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                   {isUp ? "+" : ""}
                   {diff.toFixed(currentSeries.price_decimals)} ({diffPct >= 0 ? "+" : ""}
                   {diffPct.toFixed(3)}%)
+                </div>
+                <div className="mt-1">
+                  <SourceBadge {...liveSource} />
                 </div>
               </div>
 
@@ -331,6 +426,11 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     <div className="text-[10px] text-[var(--ph-dim)] tabular-nums">
                       TWAP ${twapNum.toFixed(currentSeries.price_decimals)}
                     </div>
+                  </div>
+                )}
+                {activeWindow.status === "settled" && settleMeta && (
+                  <div className="mt-1 flex justify-end">
+                    <SourceBadge {...settleMeta} />
                   </div>
                 )}
               </div>
@@ -573,11 +673,35 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                   <p>
                     ▼ Down wins only if {currentSeries.symbol} closes strictly below Target Price.
                     The live terminal uses a 60-second{" "}
-                    {currentSeries.category === "pre-ipo" ? "median" : "TWAP"} of the streamed feed.
+                    {currentSeries.category === "pre-ipo" ? "median" : "TWAP"} of the streamed feed
+                    {tick?.source === "reflector"
+                      ? " sourced from Reflector SEP-40"
+                      : tick?.source === "spot-feed"
+                        ? " sourced from Coinbase spot"
+                        : tick?.source === "synthetic"
+                          ? " from the synthetic demo feed"
+                          : ""}
+                    .
                     {currentSeries.category === "crypto"
-                      ? " Crypto windows are also submitted to MarketSettlement on Stellar Testnet when confirmation succeeds."
+                      ? " Crypto strikes and closes read OracleGuard when Reflector history is sufficient, otherwise a local TWAP fallback. Windows are also submitted to MarketSettlement on Stellar Testnet when confirmation succeeds."
                       : " Stock and pre-IPO windows settle off-chain."}
                   </p>
+                  {(strikeMeta || settleMeta) && (
+                    <p className="flex flex-wrap items-center gap-1.5">
+                      {strikeMeta && (
+                        <>
+                          <span>Strike</span>
+                          <SourceBadge {...strikeMeta} />
+                        </>
+                      )}
+                      {settleMeta && (
+                        <>
+                          <span>Settlement</span>
+                          <SourceBadge {...settleMeta} />
+                        </>
+                      )}
+                    </p>
+                  )}
                   <p>
                     Each winning contract pays <strong className="text-[var(--ph-text)]">$1.00 demo cash</strong>{" "}
                     on the matching engine; losing contracts expire at $0.00.

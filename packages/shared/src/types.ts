@@ -5,6 +5,8 @@ export type OrderAction = "buy" | "sell";
 export type TimeInForce = "good_till_canceled" | "immediate_or_cancel";
 export type OrderStatus = "resting" | "executed" | "canceled";
 export type WindowStatus = "pending" | "open" | "closed" | "settling" | "settled";
+export type PriceSource = "reflector" | "spot-feed" | "synthetic";
+export type SettlementSource = "oracle-guard" | "local-twap-fallback";
 
 export interface SeriesConfig {
   series_ticker: string;
@@ -46,6 +48,8 @@ export interface MarketWindow {
   onchain_settle_tx: string | null;
   onchain_open_status: "pending" | "confirmed" | "failed" | "skipped";
   onchain_settle_status: "pending" | "confirmed" | "failed" | "skipped";
+  strike_source: SettlementSource | null;
+  settlement_source: SettlementSource | null;
 }
 
 export type OrderbookLevel = [price: string, size: string];
@@ -177,6 +181,7 @@ export interface PriceTick {
   symbol: string;
   price: string;
   twap_60s: string;
+  source: PriceSource;
   t_ms: number;
 }
 
