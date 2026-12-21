@@ -42,6 +42,10 @@ export interface MarketWindow {
   down_ask_size: string | null;
   volume_contracts: string;
   tick_size: "0.01";
+  onchain_open_tx: string | null;
+  onchain_settle_tx: string | null;
+  onchain_open_status: "pending" | "confirmed" | "failed" | "skipped";
+  onchain_settle_status: "pending" | "confirmed" | "failed" | "skipped";
 }
 
 export type OrderbookLevel = [price: string, size: string];

@@ -52,4 +52,26 @@ export const config = {
     "",
   x402FacilitatorUrl: process.env.X402_FACILITATOR_URL ?? "local",
   enableOnchainTx: process.env.ENABLE_ONCHAIN_TX !== "false",
+
+  adminSecretKey: process.env.ADMIN_SECRET_KEY ?? "",
+  mmBotAuthSecret: process.env.MM_BOT_AUTH_SECRET ?? "d5-mm-bot-dev-secret",
+  x402AgentDemoSeedDollars: Number(process.env.X402_AGENT_DEMO_SEED_DOLLARS ?? 0),
+
+  webauthnRpName: process.env.WEBAUTHN_RP_NAME ?? "d5markets",
+  webauthnRpId:
+    process.env.WEBAUTHN_RP_ID ??
+    (process.env.NODE_ENV === "production" ||
+    (process.env.CORS_ORIGIN ?? "").includes("d5markets.vercel.app")
+      ? "d5markets.vercel.app"
+      : "localhost"),
+  webauthnOrigins: (
+    process.env.WEBAUTHN_ORIGIN ??
+    (process.env.NODE_ENV === "production" ||
+    (process.env.CORS_ORIGIN ?? "").includes("d5markets.vercel.app")
+      ? "https://d5markets.vercel.app,http://localhost:3000"
+      : "http://localhost:3000,http://127.0.0.1:3000")
+  )
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
 };

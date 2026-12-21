@@ -61,6 +61,10 @@ export interface UserAccount {
   makerContracts30d: number;
   rewardPoints: number;
   createdTsMs: number;
+  faucetWindowStartMs: number;
+  faucetWindowCount: number;
+  faucetDayKey: string;
+  faucetDayDollars: number;
 }
 
 export interface ApiKeyEntry {
@@ -327,6 +331,10 @@ export class MatchingEngine {
       makerContracts30d: 0,
       rewardPoints: 0,
       createdTsMs: Date.now(),
+      faucetWindowStartMs: 0,
+      faucetWindowCount: 0,
+      faucetDayKey: "",
+      faucetDayDollars: 0,
     };
     this.users.set(userId, user);
     this.usersByAddress.set(params.stellarAddress, userId);
@@ -386,8 +394,31 @@ export class MatchingEngine {
 
   faucetDeposit(userId: string, amountDollars: number): UserAccount {
     const user = this.requireUser(userId);
-    const addStroops = dollarsToStroops(amountDollars);
-    user.cashStroops += addStroops;
+    if (amountDollars <= 0 || amountDollars > 1_000) {
+      throw new ApiError(400, "FAUCET_LIMIT", "Demo faucet credits are limited to $1,000 per request.");
+    }
+
+    const now = Date.now();
+    if (now - user.faucetWindowStartMs > 10 * 60_000) {
+      user.faucetWindowStartMs = now;
+      user.faucetWindowCount = 0;
+    }
+    if (user.faucetWindowCount >= 6) {
+      throw new ApiError(429, "FAUCET_RATE_LIMIT", "Demo faucet is limited to 6 requests every 10 minutes.");
+    }
+
+    const dayKey = new Date(now).toISOString().slice(0, 10);
+    if (user.faucetDayKey !== dayKey) {
+      user.faucetDayKey = dayKey;
+      user.faucetDayDollars = 0;
+    }
+    if (user.faucetDayDollars + amountDollars > 5_000) {
+      throw new ApiError(429, "FAUCET_DAILY_CAP", "Demo faucet is limited to $5,000 per UTC day.");
+    }
+
+    user.faucetWindowCount += 1;
+    user.faucetDayDollars += amountDollars;
+    user.cashStroops += dollarsToStroops(amountDollars);
     return user;
   }
 
@@ -889,7 +920,7 @@ export class MatchingEngine {
 
     const user = this.requireUser(userId);
     user.cashStroops += proceeds;
-    user.realizedPnlStroops += proceeds - boost.stakeStroops;
+    this.applyBoostOutcome(user, boost.stakeStroops, proceeds);
     return this.toBoostRecord(boost);
   }
 
@@ -988,7 +1019,7 @@ export class MatchingEngine {
       const user = this.users.get(boost.userId);
       if (user) {
         user.cashStroops += totalPay;
-        user.realizedPnlStroops += totalPay - boost.stakeStroops;
+        this.applyBoostOutcome(user, boost.stakeStroops, totalPay);
       }
     }
 
@@ -1174,7 +1205,13 @@ export class MatchingEngine {
 
   getLeaderboard(mode: "elo" | "pnl" | "tournament"): LeaderboardRow[] {
     const rows = Array.from(this.users.values())
-      .filter((u) => u.userId !== "usr_mm_bot")
+      .filter(
+        (u) =>
+          u.userId !== "usr_mm_bot" &&
+          u.userId !== "usr_alpha_bot" &&
+          u.userId !== "usr_mm_quoter",
+      )
+      .filter((u) => u.volumeDollars > 0 || u.wins + u.losses > 0)
       .map((u) => {
         const pnlDollars = Number(u.realizedPnlStroops) / 10_000_000;
         const roiPct = u.volumeDollars > 0 ? (pnlDollars / u.volumeDollars) * 100 : 0;
@@ -1212,6 +1249,40 @@ export class MatchingEngine {
     const u = this.users.get(userId);
     if (!u) throw new ApiError(401, "UNAUTHORIZED", "User account not found");
     return u;
+  }
+
+  recordWindowOnchain(
+    ticker: string,
+    patch: {
+      onchain_open_tx?: string | null;
+      onchain_settle_tx?: string | null;
+      onchain_open_status?: MarketWindow["onchain_open_status"];
+      onchain_settle_status?: MarketWindow["onchain_settle_status"];
+    },
+  ): MarketWindow | undefined {
+    const window = this.windows.get(ticker);
+    if (!window) return undefined;
+    if (patch.onchain_open_tx !== undefined) window.onchain_open_tx = patch.onchain_open_tx;
+    if (patch.onchain_settle_tx !== undefined) window.onchain_settle_tx = patch.onchain_settle_tx;
+    if (patch.onchain_open_status) window.onchain_open_status = patch.onchain_open_status;
+    if (patch.onchain_settle_status) window.onchain_settle_status = patch.onchain_settle_status;
+    return window;
+  }
+
+  private applyBoostOutcome(user: UserAccount, stakeStroops: bigint, payoutStroops: bigint): void {
+    const pnl = payoutStroops - stakeStroops;
+    user.realizedPnlStroops += pnl;
+    const won = pnl >= 0n;
+    if (won) user.wins += 1;
+    else user.losses += 1;
+    user.settledCount += 1;
+    const delta = calculateEloDelta({
+      entryPriceCents: 50,
+      won,
+      costDollars: Number(stakeStroops) / 10_000_000,
+      settledCount: user.settledCount,
+    });
+    user.elo = Math.max(0, user.elo + delta);
   }
 
   private findMatchingCandidates(taker: InternalOrder): InternalOrder[] {

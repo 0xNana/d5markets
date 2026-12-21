@@ -1,23 +1,23 @@
 ---
 title: Introduction to d5markets
-description: Fast 5-, 15-, and 60-minute directional prediction markets on Stellar Soroban, secured by Reflector SEP-40 oracles and enabled for @x402/stellar agents.
+description: Fast 5- and 15-minute directional prediction markets on Stellar Testnet, with deployed Soroban contracts and @x402/stellar agent payments.
 section: Getting Started
 order: 1
 ---
 
-**d5markets** is an institutional-grade directional prediction terminal built on **Stellar Soroban** for **Stellar Hacks: Full Orbit**.
+**d5markets** is a directional prediction terminal built for **Stellar Hacks: Full Orbit**.
 
-Every market asks a single deterministic question across a fixed 5-, 15-, or 60-minute clock window:
+Every market asks a single deterministic question across a fixed 5- or 15-minute clock window:
 
 > Will the underlying asset close **at or above** its opening Target Price (`▲ Up`) or strictly **below** (`▼ Down`)?
 
-Every winning contract settles automatically to **`$1.00 USDC`**, while losing contracts expire at `$0.00`.
+Live trading currently matches on an off-chain order book and pays **`$1.00` demo cash** per winning contract. Losing contracts expire at `$0.00`.
 
 <CardGrid>
   <DocCard
     title="Quickstart in 60 Seconds"
     href="/docs/quickstart"
-    description="Create a Passkey Smart Account, claim Testnet USDC, and place your first Up/Down, Boost, or Bundle trade."
+    description="Create a verified passkey or demo session, claim demo cash, and place your first Up/Down, Boost, or Bundle trade."
   />
   <DocCard
     title="Soroban Smart Contracts"
@@ -27,7 +27,7 @@ Every winning contract settles automatically to **`$1.00 USDC`**, while losing c
   <DocCard
     title="x402 AI Agent Rails"
     href="/docs/x402-ai-agents"
-    description="Pay $0.01-$0.02 USDC per HTTP request using HTTP 402 challenges via @x402/stellar."
+    description="Pay $0.01-$0.02 Testnet USDC per HTTP request using HTTP 402 challenges via @x402/stellar."
   />
   <DocCard
     title="REST & WebSocket Reference"
@@ -36,14 +36,12 @@ Every winning contract settles automatically to **`$1.00 USDC`**, while losing c
   />
 </CardGrid>
 
-## Why Stellar Soroban?
+## What is live today
 
-Traditional short-duration prediction markets suffer from high gas fees, slow oracle settlement, or opaque off-chain custody. **d5markets** combines fast sub-second CLOB matching with Soroban primitives:
-
-- **Passkey Smart Accounts (`secp256r1`)**: WebAuthn biometric onboarding paired with delegated session keys for frictionless 1-tap order flow.
-- **Reflector SEP-40 Oracle Guard**: Window strikes and closes settle against 60-second Time-Weighted Average Prices (TWAP) or Pre-IPO medians with staleness and cross-oracle deviation bounds.
-- **USDC Binary Collateralization**: Every matched Up + Down contract pair holds exactly `$1.00` in Testnet Circle USDC SAC reserves inside `D5Vault`.
-- **Native AI Monetization (`@x402/stellar`)**: Autonomous trading agents pay USDC per HTTP call to read live Reflector edge signals and execute orders without API subscriptions.
+- **Verified WebAuthn passkeys**: The server issues a challenge, verifies registration or assertion, and only then creates a session. This is passkey login, not a deployed smart-account wallet.
+- **Off-chain matching with demo cash**: Fills, faucet credits, Boost, and binary payouts currently settle in the API matching engine.
+- **Deployed Soroban contracts**: `D5Vault`, `OracleGuard`, and `MarketSettlement` are live on Stellar Testnet. Crypto windows are submitted with `open_window` / `settle_window` when operator confirmation succeeds.
+- **x402 payments**: Agent signal and order endpoints charge real Testnet USDC over HTTP 402. Order execution still uses the off-chain demo book, bound to the verified payer.
 
 ## Deployed Testnet Contracts
 
@@ -61,6 +59,6 @@ Traditional short-duration prediction markets suffer from high gas fees, slow or
 
 <ContractCard
   name="MarketSettlement"
-  role="Binary Pairs, Boost & Batch Payouts"
+  role="Windows, Binary Pairs, Boost & Batch Payouts"
   address="CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW"
 />

@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
   title: "d5markets | Fast 5-Min Prediction Markets on Stellar",
   description:
-    "Trade 5-, 15-, and 60-minute Up/Down interval markets, Boost spreads, and x402 AI agent rails on Stellar Soroban.",
+    "Trade 5- and 15-minute Up/Down interval markets, Boost spreads, and x402 AI agent rails on Stellar Testnet.",
   manifest: "/site.webmanifest",
   icons: {
     icon: [

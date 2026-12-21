@@ -157,7 +157,10 @@ async function main(): Promise<void> {
     }),
   });
   if (!orderRes.ok) {
-    throw new Error(`agent-order failed: ${orderRes.status} ${await orderRes.text()}`);
+    const errText = await orderRes.text();
+    throw new Error(
+      `agent-order failed: ${orderRes.status} ${errText}. The verified payer needs demo buying power; set X402_AGENT_DEMO_SEED_DOLLARS on the API for local demos.`,
+    );
   }
   const orderReceipt = orderRes.headers.get("payment-response");
   if (orderReceipt) {

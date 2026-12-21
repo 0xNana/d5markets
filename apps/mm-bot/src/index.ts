@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import dotenv from "dotenv";
 import WebSocket from "ws";
-import { Keypair } from "@stellar/stellar-sdk";
 import {
   type MarketWindow,
   centsToPriceStr,
@@ -108,19 +107,14 @@ class D5MarketMakerBot {
       return;
     }
 
-    const mmSecret = process.env.MM_BOT_SECRET_KEY;
-    const stellarAddress =
-      mmSecret && mmSecret.startsWith("S")
-        ? Keypair.fromSecret(mmSecret).publicKey()
-        : Keypair.random().publicKey();
-
-    const authRes = await fetch(`${API_URL}/trade-api/v1/auth/passkey`, {
+    const botSecret = process.env.MM_BOT_AUTH_SECRET ?? "d5-mm-bot-dev-secret";
+    const authRes = await fetch(`${API_URL}/trade-api/v1/auth/bot`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: "D5_MarketMaker",
-        stellar_address: stellarAddress,
-      }),
+      headers: {
+        "Content-Type": "application/json",
+        "x-mm-bot-secret": botSecret,
+      },
+      body: JSON.stringify({ username: "D5_MarketMaker" }),
     });
     if (!authRes.ok) {
       throw new Error(`MM auth failed: ${authRes.status} ${await authRes.text()}`);
@@ -129,16 +123,6 @@ class D5MarketMakerBot {
       token: string;
       user: { user_id: string; username: string };
     };
-
-    // Fund MM wallet via Testnet faucet
-    await fetch(`${API_URL}/trade-api/v1/portfolio/faucet`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authData.token}`,
-      },
-      body: JSON.stringify({ amount_dollars: 10_000 }),
-    });
 
     // Mint a dedicated Live Trade API key
     const keyRes = await fetch(`${API_URL}/trade-api/v1/portfolio/api-keys`, {
@@ -151,7 +135,7 @@ class D5MarketMakerBot {
     });
     const keyData = (await keyRes.json()) as { api_key: string };
     this.apiKey = keyData.api_key;
-    console.log(`[mm-bot] Authenticated as ${authData.user.username} (${stellarAddress.slice(0, 8)}...)`);
+    console.log(`[mm-bot] Authenticated as ${authData.user.username}`);
   }
 
   private async syncOpenMarkets(): Promise<void> {

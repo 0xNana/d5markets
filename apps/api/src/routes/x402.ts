@@ -16,6 +16,7 @@ import { MarketQuickBuySchema } from "@d5markets/shared";
 import { config } from "../config.js";
 import type { MatchingEngine } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
+import { extractVerifiedPayerAddress } from "../services/x402-payer.js";
 
 /**
  * In-process Stellar x402 Facilitator backed by @x402/stellar/exact/facilitator
@@ -204,25 +205,66 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
       return;
     }
 
-    const agentAddr =
-      (req.headers["x-agent-address"] as string | undefined) ??
-      "GD5X402AGENTDEFAULTSTELLARADDRESS00000000000000000000000";
+    let payer: string;
+    try {
+      payer = extractVerifiedPayerAddress(req);
+    } catch (err) {
+      res.status(401).json({
+        code: "UNVERIFIED_PAYER",
+        message: (err as Error).message,
+      });
+      return;
+    }
+
+    const claimedAgent = req.header("x-agent-address");
+    if (claimedAgent && claimedAgent !== payer) {
+      res.status(403).json({
+        code: "PAYER_MISMATCH",
+        message: "x-agent-address must match the verified x402 payer",
+        payer,
+      });
+      return;
+    }
+
     const agentUser = engine.ensureUser({
-      username: `Agent_${agentAddr.slice(0, 6)}`,
-      stellarAddress: agentAddr,
+      username: `Agent_${payer.slice(0, 6)}`,
+      stellarAddress: payer,
+      initialCashStroops: 0n,
+      initialCreditStroops: 0n,
     });
+
+    if (
+      config.x402AgentDemoSeedDollars > 0 &&
+      engine.getAvailableBuyingPowerStroops(agentUser) <
+        BigInt(Math.round(parsed.data.amount_dollars * 10_000_000))
+    ) {
+      const seed = Math.min(config.x402AgentDemoSeedDollars, 1_000);
+      agentUser.cashStroops += BigInt(Math.round(seed * 10_000_000));
+    }
+
+    if (engine.getAvailableBuyingPowerStroops(agentUser) <= 0n) {
+      res.status(400).json({
+        code: "INSUFFICIENT_DEMO_BALANCE",
+        message:
+          "Verified payer has no demo buying power for off-chain execution. Fund this Stellar address on a signed-in demo account, or set X402_AGENT_DEMO_SEED_DOLLARS for local agent demos.",
+        payer,
+      });
+      return;
+    }
 
     try {
       const result = engine.quickMarketTrade(agentUser.userId, parsed.data);
       res.status(201).json({
         executed_via: "x402",
+        payer,
         agent_user_id: agentUser.userId,
+        settlement: "off-chain-demo-matching",
         ...result,
       });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 400;
       const code = (err as { code?: string }).code ?? "ORDER_REJECTED";
-      res.status(status).json({ code, message: (err as Error).message });
+      res.status(status).json({ code, message: (err as Error).message, payer });
     }
   });
 

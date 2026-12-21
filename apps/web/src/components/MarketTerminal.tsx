@@ -211,7 +211,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
 
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[11px] font-semibold text-[var(--ph-secondary)]">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--ph-profit)]" />
-              <span>Reflector 60s TWAP</span>
+              <span>Live 60s TWAP</span>
             </div>
           </div>
 
@@ -572,17 +572,40 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                   </div>
                   <p>
                     ▼ Down wins only if {currentSeries.symbol} closes strictly below Target Price.
-                    Both prices are verified via a 60-second{" "}
-                    {currentSeries.category === "pre-ipo" ? "median" : "TWAP"} computed by{" "}
-                    <span className="text-[var(--ph-accent)] font-mono">OracleGuard</span> over
-                    Reflector SEP-40 feeds on Stellar Testnet.
+                    The live terminal uses a 60-second{" "}
+                    {currentSeries.category === "pre-ipo" ? "median" : "TWAP"} of the streamed feed.
+                    {currentSeries.category === "crypto"
+                      ? " Crypto windows are also submitted to MarketSettlement on Stellar Testnet when confirmation succeeds."
+                      : " Stock and pre-IPO windows settle off-chain."}
                   </p>
                   <p>
-                    Each winning contract pays <strong className="text-[var(--ph-text)]">$1.00 USDC</strong>{" "}
-                    automatically via{" "}
-                    <span className="text-[var(--ph-accent)] font-mono">MarketSettlement</span>; losing
-                    contracts expire at $0.00.
+                    Each winning contract pays <strong className="text-[var(--ph-text)]">$1.00 demo cash</strong>{" "}
+                    on the matching engine; losing contracts expire at $0.00.
                   </p>
+                  {(activeWindow.onchain_open_tx || activeWindow.onchain_settle_tx) && (
+                    <p className="space-y-1">
+                      {activeWindow.onchain_open_tx && (
+                        <a
+                          className="block text-[var(--ph-accent)] hover:underline"
+                          href={`https://stellar.expert/explorer/testnet/tx/${activeWindow.onchain_open_tx}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          On-chain open tx
+                        </a>
+                      )}
+                      {activeWindow.onchain_settle_tx && (
+                        <a
+                          className="block text-[var(--ph-accent)] hover:underline"
+                          href={`https://stellar.expert/explorer/testnet/tx/${activeWindow.onchain_settle_tx}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          On-chain settle tx
+                        </a>
+                      )}
+                    </p>
+                  )}
                 </div>
               )}
 

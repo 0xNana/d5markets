@@ -51,7 +51,7 @@ export default function PortfolioPage() {
         <Wallet className="h-10 w-10 mx-auto text-[var(--ph-up)]" />
         <h1 className="text-xl font-bold">Sign in to view your Portfolio</h1>
         <p className="text-xs text-[var(--ph-dim)]">
-          Your Stellar Passkey Smart Account, USDC balance, positions, API keys, and ELO rating live here.
+          Your verified passkey session, demo cash balance, positions, API keys, and ELO rating live here.
         </p>
         <button
           type="button"
@@ -128,7 +128,7 @@ export default function PortfolioPage() {
               </span>
             </div>
             <div className="text-xs font-mono text-[var(--ph-dim)] mt-0.5">
-              Stellar Smart Account: {formatShortAddress(user.stellar_address)}
+              Session address: {formatShortAddress(user.stellar_address)}
             </div>
             <div className="flex items-center gap-4 text-xs text-[var(--ph-muted)] mt-2">
               <span>Volume: ${user.volume}</span>

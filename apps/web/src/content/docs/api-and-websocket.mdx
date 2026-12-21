@@ -13,7 +13,7 @@ Build high-frequency market-making bots, execution scripts, or analytics dashboa
 
 ## Authentication
 
-Passkey sign-ins, demo sessions, and API keys (`sk_live_...` / `sk_test_...`) authenticate via standard Bearer tokens:
+Verified passkey sessions, demo sessions, bot sessions, and API keys authenticate via standard Bearer tokens:
 
 ```http
 Authorization: Bearer d5s_...
@@ -31,7 +31,7 @@ Returns exchange trading status, Stellar network, deployed contract IDs, and ser
 
 <EndpointBadge method="GET" path="/trade-api/v1/series" />
 
-Lists all active trading series (`btc-5m`, `btc-15m`, `eth-5m`, `eth-15m`, `sol-5m`, `xlm-5m`, `aapl-15m`, `nvda-15m`, `tsla-15m`, `openai-60m`, `anthropic-60m`).
+Lists all active trading series (`btc-5m`, `btc-15m`, `eth-5m`, `sol-5m`, `xlm-5m`, `aapl-15m`, `nvda-15m`, `openai-15m`).
 
 <EndpointBadge method="GET" path="/trade-api/v1/markets?status=open&category=crypto" />
 
@@ -100,5 +100,5 @@ Subscribe to real-time channels immediately after opening the socket:
 | `ticker` | `ticker` | Live BBO quotes (`up_bid`, `up_ask`, sizes) |
 | `orderbook_delta` | `orderbook_snapshot` | Updated resting depth ladders on order changes |
 | `trade` | `trade` | Matched contract fills across active windows |
-| `window_lifecycle` | `window_lifecycle` | Grid open and `OracleGuard` settlement notifications |
+| `window_lifecycle` | `window_lifecycle` | Grid open and live TWAP settlement notifications |
 | `feed` | `take` | Live user trade Takes posted to the social feed |
