@@ -18,6 +18,7 @@ import {
 } from "smart-account-kit";
 import { config } from "../config.js";
 import { decryptSecret, isClassicAddress, isContractAddress } from "./session-crypto.js";
+import { decodeOnchainWindowStatus } from "./onchain-windows.js";
 
 export interface ReflectorPriceResult {
   symbol: string;
@@ -531,6 +532,25 @@ export class StellarClient {
     return this.invokeMarketSettlement("settle_window", [
       nativeToScVal(windowId, { type: "symbol" }),
     ]);
+  }
+
+  async readMarketWindow(
+    windowId: string,
+  ): Promise<{ status: "Open" | "Settled" | "Refunded" } | null> {
+    if (!config.marketSettlementContractId.startsWith("C")) return null;
+    try {
+      const decoded = await this.simulateRead(config.marketSettlementContractId, "get_window", [
+        nativeToScVal(windowId, { type: "symbol" }),
+      ]);
+      const status = decodeOnchainWindowStatus(decoded);
+      return status ? { status } : null;
+    } catch (err) {
+      console.warn(
+        `[stellar] MarketSettlement window ${windowId} unavailable:`,
+        (err as Error).message,
+      );
+      return null;
+    }
   }
 
   async confirmTransaction(hash: string): Promise<ConfirmedTx | null> {

@@ -342,6 +342,22 @@ export class WindowScheduler {
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
       return;
     }
+
+    const existing = await this.stellar.readMarketWindow(contractWinId);
+    if (existing?.status === "Settled") {
+      // Local settle status can lag behind chain after a restart. Retrying
+      // settle_window on an already settled window panics with #8 WindowNotOpen.
+      this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "confirmed" });
+      return;
+    }
+    if (!existing) {
+      console.error(
+        `[scheduler] skip on-chain settle for ${contractWinId}: window missing on-chain`,
+      );
+      this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
+      return;
+    }
+
     const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
       symbol: win.symbol,
       boundaryTs: closeTsSec,
@@ -355,6 +371,11 @@ export class WindowScheduler {
 
     const confirmed = await this.stellar.settleWindowOnchain(contractWinId);
     if (!confirmed) {
+      const latest = await this.stellar.readMarketWindow(contractWinId);
+      if (latest?.status === "Settled") {
+        this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "confirmed" });
+        return;
+      }
       console.error(`[scheduler] on-chain settle_window failed for ${contractWinId}`);
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
       return;
