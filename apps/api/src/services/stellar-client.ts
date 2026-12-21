@@ -24,6 +24,8 @@ export interface WindowPriceResult {
 }
 
 const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
+const SIMULATION_FALLBACK_ACCOUNT =
+  "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 
 const DEFAULT_BASE_PRICES: Record<string, number> = {
   BTC: 96420.5,
@@ -200,10 +202,7 @@ export class StellarClient {
 
   private async simulateReflectorLastPrice(symbol: string): Promise<number | null> {
     if (!config.reflectorOracleId) return null;
-    const dummyAccount =
-      this.operatorKeypair?.publicKey() ??
-      config.adminPublicKey ??
-      "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+    const dummyAccount = this.simulationAccount();
 
     const contract = new Contract(config.reflectorOracleId);
     const rpcAccount = await this.rpc.getAccount(dummyAccount).catch(() => {
@@ -335,7 +334,7 @@ export class StellarClient {
     symbol: string,
     boundaryTs: number,
   ): Promise<{ price: number; isFallback: boolean } | null> {
-    if (!config.oracleGuardContractId || !CRYPTO_SYMBOLS.has(symbol.toUpperCase())) {
+    if (!config.oracleGuardContractId.startsWith("C") || !CRYPTO_SYMBOLS.has(symbol.toUpperCase())) {
       return null;
     }
     const upper = symbol.toUpperCase();
@@ -376,6 +375,21 @@ export class StellarClient {
     };
   }
 
+  private simulationAccount(): string {
+    const candidates = [
+      this.operatorKeypair?.publicKey(),
+      config.adminPublicKey,
+      config.operatorPublicKey,
+      SIMULATION_FALLBACK_ACCOUNT,
+    ];
+    for (const candidate of candidates) {
+      if (candidate && candidate.startsWith("G") && candidate.length === 56) {
+        return candidate;
+      }
+    }
+    return SIMULATION_FALLBACK_ACCOUNT;
+  }
+
   private decodeGuardedPrice(
     decoded: unknown,
   ): { price: number; isFallback: boolean } | null {
@@ -401,10 +415,7 @@ export class StellarClient {
     symbol: string,
     boundaryTs: number,
   ): Promise<unknown> {
-    const dummyAccount =
-      this.operatorKeypair?.publicKey() ??
-      config.adminPublicKey ??
-      "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+    const dummyAccount = this.simulationAccount();
     const rpcAccount = await this.rpc.getAccount(dummyAccount);
     const contract = new Contract(config.oracleGuardContractId);
     const tx = new TransactionBuilder(rpcAccount, {
