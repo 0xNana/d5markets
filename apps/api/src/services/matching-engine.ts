@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import {
+  type AccountKind,
   type BoostOrderRecord,
   type FillRecord,
+  type OnchainMirrorStatus,
   type LeaderboardRow,
   type MarketWindow,
   type OrderAction,
@@ -47,6 +49,11 @@ export interface UserAccount {
   username: string;
   stellarAddress: string;
   credentialId: string | null;
+  accountKind: AccountKind;
+  sessionKeyPublic: string | null;
+  sessionKeySecretEnc: string | null;
+  lastVaultTx: string | null;
+  vaultAvailableStroops: bigint;
   avatarSeed: string;
   cashStroops: bigint;
   heldStroops: bigint;
@@ -127,6 +134,7 @@ export interface EngineSnapshot {
     realizedPnlStroops: bigint;
     settledPayoutStroops: bigint | null;
     claimed: boolean;
+    onchainPayoutTx: string | null;
   }>;
   boosts: Array<{
     boostId: string;
@@ -151,7 +159,7 @@ export interface EngineSnapshot {
   takeLikes: string[];
 }
 
-interface InternalOrder {
+export interface InternalOrder {
   orderId: string;
   clientOrderId: string;
   userId: string;
@@ -186,6 +194,7 @@ interface InternalPosition {
   realizedPnlStroops: bigint;
   settledPayoutStroops: bigint | null;
   claimed: boolean;
+  onchainPayoutTx: string | null;
 }
 
 interface InternalBoost {
@@ -336,6 +345,19 @@ export class MatchingEngine {
   private takeSeq = 1;
   private persistHook: (() => void) | null = null;
   private hydrating = false;
+  private fillHook:
+    | ((event: {
+        window: MarketWindow;
+        taker: InternalOrder;
+        maker: InternalOrder;
+        fillCenti: number;
+        takerPriceCents: number;
+        takerFeeStroops: bigint;
+        makerRebateStroops: bigint;
+        takerFillId: string;
+        makerFillId: string;
+      }) => void)
+    | null = null;
 
   constructor(private readonly wsHub: WsHub) {
     for (const s of DEFAULT_SERIES) {
@@ -349,6 +371,7 @@ export class MatchingEngine {
       stellarAddress: "GD5MMBOTLIQUIDITYPROVIDERSTELLARTESTNET0000000000000001",
       initialCashStroops: 1_000_000n * STROOPS_PER_DOLLAR,
       elo: 1420,
+      accountKind: "bot",
     });
     this.ensureUser({
       userId: "usr_alpha_bot",
@@ -356,6 +379,7 @@ export class MatchingEngine {
       stellarAddress: "GD5ALPHAQUOTERSTELLARTESTNET00000000000000000000000002",
       initialCashStroops: 250_000n * STROOPS_PER_DOLLAR,
       elo: 1680,
+      accountKind: "bot",
     });
   }
 
@@ -367,7 +391,16 @@ export class MatchingEngine {
     initialCashStroops?: bigint;
     initialCreditStroops?: bigint;
     elo?: number;
+    accountKind?: AccountKind;
   }): UserAccount {
+    const existingById = params.userId ? this.users.get(params.userId) : undefined;
+    if (existingById) {
+      if (params.credentialId && !existingById.credentialId) {
+        existingById.credentialId = params.credentialId;
+        this.notifyPersist();
+      }
+      return existingById;
+    }
     const existingId = this.usersByAddress.get(params.stellarAddress);
     if (existingId) {
       const existing = this.users.get(existingId)!;
@@ -392,6 +425,11 @@ export class MatchingEngine {
       username,
       stellarAddress: params.stellarAddress,
       credentialId: params.credentialId ?? null,
+      accountKind: params.accountKind ?? (params.credentialId ? "passkey" : "guest"),
+      sessionKeyPublic: null,
+      sessionKeySecretEnc: null,
+      lastVaultTx: null,
+      vaultAvailableStroops: 0n,
       avatarSeed: crypto.createHash("sha256").update(userId).digest("hex").slice(0, 12),
       cashStroops: params.initialCashStroops ?? 100n * STROOPS_PER_DOLLAR,
       heldStroops: 0n,
@@ -1364,6 +1402,113 @@ export class MatchingEngine {
     this.persistHook = hook;
   }
 
+  setFillHook(
+    hook:
+      | ((event: {
+          window: MarketWindow;
+          taker: InternalOrder;
+          maker: InternalOrder;
+          fillCenti: number;
+          takerPriceCents: number;
+          takerFeeStroops: bigint;
+          makerRebateStroops: bigint;
+          takerFillId: string;
+          makerFillId: string;
+        }) => void)
+      | null,
+  ): void {
+    this.fillHook = hook;
+  }
+
+  bindSmartAccount(userId: string, contractId: string, credentialId?: string | null): UserAccount {
+    const user = this.requireUser(userId);
+    if (!/^C[A-Z0-9]{55}$/.test(contractId)) {
+      throw new ApiError(400, "INVALID_SMART_ACCOUNT", "Smart account address must be a C... contract id");
+    }
+    const taken = this.usersByAddress.get(contractId);
+    if (taken && taken !== userId) {
+      throw new ApiError(409, "SMART_ACCOUNT_TAKEN", "That smart account is already bound to another user");
+    }
+    this.usersByAddress.delete(user.stellarAddress);
+    user.stellarAddress = contractId;
+    user.accountKind = "smart-account";
+    if (credentialId) user.credentialId = credentialId;
+    this.usersByAddress.set(contractId, userId);
+    this.notifyPersist();
+    return user;
+  }
+
+  updateVaultState(
+    userId: string,
+    patch: { vaultAvailableStroops?: bigint; lastVaultTx?: string | null },
+  ): UserAccount {
+    const user = this.requireUser(userId);
+    if (patch.vaultAvailableStroops !== undefined) user.vaultAvailableStroops = patch.vaultAvailableStroops;
+    if (patch.lastVaultTx !== undefined) user.lastVaultTx = patch.lastVaultTx;
+    this.notifyPersist();
+    return user;
+  }
+
+  setSessionKey(userId: string, publicKey: string, secretEnc: string): UserAccount {
+    const user = this.requireUser(userId);
+    user.sessionKeyPublic = publicKey;
+    user.sessionKeySecretEnc = secretEnc;
+    this.notifyPersist();
+    return user;
+  }
+
+  recordFillOnchain(
+    fillIds: string[],
+    patch: {
+      onchain_tx?: string | null;
+      onchain_status: OnchainMirrorStatus;
+      onchain_method?: FillRecord["onchain_method"];
+    },
+  ): void {
+    const idSet = new Set(fillIds);
+    for (const fill of this.fills) {
+      if (!idSet.has(fill.fill_id)) continue;
+      if (patch.onchain_tx !== undefined) fill.onchain_tx = patch.onchain_tx;
+      fill.onchain_status = patch.onchain_status;
+      if (patch.onchain_method !== undefined) fill.onchain_method = patch.onchain_method;
+      const order = this.orders.get(fill.order_id);
+      if (order) this.wsHub.sendUserEvent(order.userId, "fill", "fill", fill);
+    }
+    this.notifyPersist();
+  }
+
+  recordPositionPayoutTx(userId: string, marketTicker: string, txHash: string): void {
+    const pos = this.positions.get(`${userId}:${marketTicker}`);
+    if (!pos) return;
+    pos.onchainPayoutTx = txHash;
+    pos.claimed = true;
+    this.notifyPersist();
+  }
+
+  getUsersWithPositions(marketTicker: string): UserAccount[] {
+    const out: UserAccount[] = [];
+    for (const pos of this.positions.values()) {
+      if (pos.marketTicker !== marketTicker) continue;
+      if (pos.upCenti <= 0 && pos.downCenti <= 0) continue;
+      const user = this.users.get(pos.userId);
+      if (user) out.push(user);
+    }
+    return out;
+  }
+
+  rebindUserAddress(userId: string, stellarAddress: string): UserAccount {
+    const user = this.requireUser(userId);
+    const taken = this.usersByAddress.get(stellarAddress);
+    if (taken && taken !== userId) {
+      throw new ApiError(409, "ADDRESS_TAKEN", "That Stellar address is already bound to another user");
+    }
+    this.usersByAddress.delete(user.stellarAddress);
+    user.stellarAddress = stellarAddress;
+    this.usersByAddress.set(stellarAddress, userId);
+    this.notifyPersist();
+    return user;
+  }
+
   markDirty(): void {
     this.notifyPersist();
   }
@@ -1388,9 +1533,17 @@ export class MatchingEngine {
     this.hydrating = true;
     try {
       for (const user of snapshot.users) {
-        this.users.set(user.userId, { ...user });
-        this.usersByAddress.set(user.stellarAddress, user.userId);
-        this.usersByUsername.set(user.username.toLowerCase(), user.userId);
+        const hydrated: UserAccount = {
+          ...user,
+          accountKind: user.accountKind ?? (user.credentialId ? "passkey" : "guest"),
+          sessionKeyPublic: user.sessionKeyPublic ?? null,
+          sessionKeySecretEnc: user.sessionKeySecretEnc ?? null,
+          lastVaultTx: user.lastVaultTx ?? null,
+          vaultAvailableStroops: user.vaultAvailableStroops ?? 0n,
+        };
+        this.users.set(hydrated.userId, hydrated);
+        this.usersByAddress.set(hydrated.stellarAddress, hydrated.userId);
+        this.usersByUsername.set(hydrated.username.toLowerCase(), hydrated.userId);
       }
       for (const session of snapshot.sessions) {
         this.sessionTokens.set(session.token, session.userId);
@@ -1407,7 +1560,14 @@ export class MatchingEngine {
         this.orderSeq = Math.max(this.orderSeq, order.seq + 1);
       }
       this.fills.length = 0;
-      this.fills.push(...snapshot.fills.map((f) => ({ ...f })));
+      this.fills.push(
+        ...snapshot.fills.map((f) => ({
+          ...f,
+          onchain_tx: f.onchain_tx ?? null,
+          onchain_status: f.onchain_status ?? "skipped",
+          onchain_method: f.onchain_method ?? null,
+        })),
+      );
       this.trades.length = 0;
       this.trades.push(...snapshot.trades.map((t) => ({ ...t })));
       for (const fill of snapshot.fills) {
@@ -1419,7 +1579,10 @@ export class MatchingEngine {
         if (Number.isFinite(n)) this.tradeSeq = Math.max(this.tradeSeq, n + 1);
       }
       for (const pos of snapshot.positions) {
-        this.positions.set(`${pos.userId}:${pos.marketTicker}`, { ...pos });
+        this.positions.set(`${pos.userId}:${pos.marketTicker}`, {
+          ...pos,
+          onchainPayoutTx: pos.onchainPayoutTx ?? null,
+        });
       }
       for (const boost of snapshot.boosts) {
         this.boosts.set(boost.boostId, { ...boost });
@@ -1631,6 +1794,9 @@ export class MatchingEngine {
       rebate: "0.0000",
       post_position: centiToContractsStr(takerPostCenti),
       ts_ms: tsMs,
+      onchain_tx: null,
+      onchain_status: "pending",
+      onchain_method: null,
     };
 
     const makerFill: FillRecord = {
@@ -1646,6 +1812,9 @@ export class MatchingEngine {
       rebate: stroopsToDollarsStr(makerRebate, 4),
       post_position: centiToContractsStr(makerPostCenti),
       ts_ms: tsMs,
+      onchain_tx: null,
+      onchain_status: "pending",
+      onchain_method: null,
     };
 
     this.fills.unshift(takerFill, makerFill);
@@ -1665,6 +1834,17 @@ export class MatchingEngine {
 
     this.wsHub.sendUserEvent(taker.userId, "fill", "fill", takerFill);
     this.wsHub.sendUserEvent(maker.userId, "fill", "fill", makerFill);
+    this.fillHook?.({
+      window,
+      taker,
+      maker,
+      fillCenti,
+      takerPriceCents,
+      takerFeeStroops: takerFee,
+      makerRebateStroops: makerRebate,
+      takerFillId: takerFill.fill_id,
+      makerFillId: makerFill.fill_id,
+    });
     this.wsHub.sendUserEvent(maker.userId, "user_orders", "user_order", this.toOrderRecord(maker));
     this.wsHub.sendUserEvent(taker.userId, "market_positions", "market_position", this.toPositionRecord(takerPos));
     this.wsHub.sendUserEvent(maker.userId, "market_positions", "market_position", this.toPositionRecord(makerPos));
@@ -1727,6 +1907,7 @@ export class MatchingEngine {
         realizedPnlStroops: 0n,
         settledPayoutStroops: null,
         claimed: false,
+        onchainPayoutTx: null,
       };
       this.positions.set(key, pos);
     }
@@ -1837,6 +2018,7 @@ export class MatchingEngine {
         p.settledPayoutStroops !== null ? stroopsToDollarsStr(p.settledPayoutStroops) : null,
       realized_pnl: stroopsToDollarsStr(p.realizedPnlStroops),
       claimed: p.claimed,
+      onchain_payout_tx: p.onchainPayoutTx,
     };
   }
 

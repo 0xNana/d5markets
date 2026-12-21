@@ -84,7 +84,7 @@ const FAQS = [
   },
   {
     q: "How is every binary contract backed for $1.00 USDC payout?",
-    a: "The matching engine pays $1.00 of demo cash per winning contract. D5Vault is deployed and can escrow Circle USDC, but user deposits and on-chain pair minting are not wired into live trading yet.",
+    a: "Guest sessions still settle in demo cash. Passkey smart accounts can deposit Testnet USDC into D5Vault, and vault-funded crypto fills submit mint_pair when both counterparties can authorize. Confirmed hashes link to Stellar Expert.",
   },
   {
     q: "How does Boost reach up to 100× without margin liquidations?",
@@ -560,7 +560,7 @@ export function LandingPage() {
                 <strong className="text-[var(--ph-text)]">$1.00 demo-cash</strong>{" "}
                 Up/Down interval contracts across crypto, US equities, and Pre-IPO
                 valuations. Sign in with a{" "}
-                <strong className="text-[var(--ph-text)]">verified WebAuthn passkey</strong>,
+                <strong className="text-[var(--ph-text)]">passkey smart account</strong>,
                 amplify moves up to{" "}
                 <strong className="text-[var(--ph-text)]">100× with Boost</strong>,
                 or route AI agents via{" "}
@@ -1123,7 +1123,7 @@ export function LandingPage() {
                   Ready to trade the next 5-minute window?
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                  Create a passkey or demo trader handle in seconds, claim demo cash, and trade the live 5- and 15-minute windows.
+                  Create a passkey smart account or guest demo handle in seconds, then trade the live 5- and 15-minute windows.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">

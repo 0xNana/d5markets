@@ -21,10 +21,14 @@ export interface UserSummary {
   user_id: string;
   username: string;
   stellar_address: string;
+  account_kind?: "guest" | "passkey" | "smart-account" | "bot";
   avatar_seed: string;
   cash: string;
   buying_power: string;
   trade_credit: string;
+  vault_available?: string;
+  last_vault_tx?: string | null;
+  session_key_ready?: boolean;
   elo: number;
   elo_tier: string;
   wins: number;
@@ -301,6 +305,57 @@ export const d5Api = {
         standings: LeaderboardRow[];
       };
     }>("/trade-api/v1/social/tournament"),
+
+  bindSmartAccount: (token: string, contract_id: string, credential_id?: string) =>
+    apiFetch<{ user: UserSummary }>(
+      "/trade-api/v1/auth/passkey/smart-account",
+      { method: "POST", body: JSON.stringify({ contract_id, credential_id }) },
+      token,
+    ),
+
+  prepareSessionKey: (token: string) =>
+    apiFetch<{ public_key: string; verifier: string; note: string }>(
+      "/trade-api/v1/auth/session-key/prepare",
+      { method: "POST", body: "{}" },
+      token,
+    ),
+
+  confirmSessionKey: (token: string, public_key: string) =>
+    apiFetch<{ session_key_ready: boolean; user: UserSummary }>(
+      "/trade-api/v1/auth/session-key/confirm",
+      { method: "POST", body: JSON.stringify({ public_key }) },
+      token,
+    ),
+
+  getVault: (token: string) =>
+    apiFetch<{
+      account_kind: string;
+      stellar_address: string;
+      vault_available: string | null;
+      wallet_usdc: string | null;
+      last_vault_tx: string | null;
+      demo_cash: string;
+      session_key_ready: boolean;
+    }>("/trade-api/v1/portfolio/vault", {}, token),
+
+  fundTestnetUsdc: (token: string, amount_dollars = 10) =>
+    apiFetch<{ tx_hash: string; explorer_url: string; wallet_usdc: string | null }>(
+      "/trade-api/v1/portfolio/vault/fund-usdc",
+      { method: "POST", body: JSON.stringify({ amount_dollars }) },
+      token,
+    ),
+
+  confirmVaultDeposit: (token: string, tx_hash: string, amount_dollars?: number) =>
+    apiFetch<{
+      tx_hash: string;
+      explorer_url: string;
+      vault_available: string | null;
+      account: UserSummary;
+    }>(
+      "/trade-api/v1/portfolio/vault/deposit/confirm",
+      { method: "POST", body: JSON.stringify({ tx_hash, amount_dollars }) },
+      token,
+    ),
 
   getX402Info: () =>
     apiFetch<{

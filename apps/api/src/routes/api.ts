@@ -14,6 +14,10 @@ import {
   PasskeyLoginVerifySchema,
   PasskeyRegisterOptionsSchema,
   PasskeyRegisterVerifySchema,
+  BindSmartAccountSchema,
+  ConfirmSessionKeySchema,
+  ConfirmVaultDepositSchema,
+  FundTestnetUsdcSchema,
   getEloTier,
   stroopsToDollarsStr,
 } from "@d5markets/shared";
@@ -21,11 +25,15 @@ import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { Keypair } from "@stellar/stellar-sdk";
 import { config } from "../config.js";
 import { ApiError, type MatchingEngine } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
 import { WebAuthnService } from "../services/webauthn.js";
+import {
+  encryptSecret,
+  generateSessionKeypair,
+  isContractAddress,
+} from "../services/session-crypto.js";
 
 interface AuthedRequest extends Request {
   auth?: {
@@ -173,12 +181,26 @@ export function createApiRouter(
         challengeId: parsed.data.challenge_id,
         response: parsed.data.credential as unknown as RegistrationResponseJSON,
       });
-      const stellarAddress = Keypair.random().publicKey();
+      const requestedContract = parsed.data.smart_account_contract_id;
+      if (requestedContract && !(await stellar.contractExists(requestedContract))) {
+        res.status(400).json({
+          code: "SMART_ACCOUNT_NOT_FOUND",
+          message: "smart_account_contract_id is not a deployed contract on Stellar Testnet",
+        });
+        return;
+      }
+      const stellarAddress =
+        requestedContract ??
+        `PASSKEY${crypto.createHash("sha256").update(credential.id).digest("hex").slice(0, 49).toUpperCase()}`;
       const user = engine.ensureUser({
         username: parsed.data.username,
         stellarAddress,
         credentialId: credential.id,
+        accountKind: requestedContract ? "smart-account" : "passkey",
       });
+      if (requestedContract) {
+        engine.bindSmartAccount(user.userId, requestedContract, credential.id);
+      }
       webauthn.saveCredential(user.userId, credential);
       const token = engine.issueSessionToken(user.userId);
       res.status(201).json({
@@ -237,12 +259,73 @@ export function createApiRouter(
     const user = engine.ensureUser({
       username: bodyUsername,
       stellarAddress: pseudoAddress,
+      accountKind: "guest",
     });
     const token = engine.issueSessionToken(user.userId);
     res.status(201).json({
       token,
       user: formatUserSummary(user, engine),
       demo: true,
+    });
+  });
+
+  router.post("/auth/passkey/smart-account", requireAuth("trade"), async (req: AuthedRequest, res) => {
+    const parsed = BindSmartAccountSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const exists = await stellar.contractExists(parsed.data.contract_id);
+    if (!exists) {
+      res.status(400).json({
+        code: "SMART_ACCOUNT_NOT_FOUND",
+        message: "That C... address is not a deployed contract on Stellar Testnet.",
+      });
+      return;
+    }
+    const user = engine.bindSmartAccount(
+      req.auth!.userId,
+      parsed.data.contract_id,
+      parsed.data.credential_id,
+    );
+    res.json({ user: formatUserSummary(user, engine) });
+  });
+
+  router.post("/auth/session-key/prepare", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const user = engine.requireUser(req.auth!.userId);
+    if (user.accountKind !== "smart-account") {
+      res.status(400).json({
+        code: "SMART_ACCOUNT_REQUIRED",
+        message: "Session keys are only issued for passkey smart accounts.",
+      });
+      return;
+    }
+    const generated = generateSessionKeypair();
+    engine.setSessionKey(user.userId, generated.publicKeyHex, encryptSecret(generated.secret));
+    res.json({
+      public_key: generated.publicKeyHex,
+      verifier: config.smartAccountEd25519Verifier,
+      note: "Add this Ed25519 public key as a signer on the smart account default rule, then confirm.",
+    });
+  });
+
+  router.post("/auth/session-key/confirm", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const parsed = ConfirmSessionKeySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.requireUser(req.auth!.userId);
+    if (user.sessionKeyPublic !== parsed.data.public_key) {
+      res.status(400).json({
+        code: "SESSION_KEY_MISMATCH",
+        message: "Confirmed public key does not match the prepared session key.",
+      });
+      return;
+    }
+    res.json({
+      session_key_ready: true,
+      user: formatUserSummary(user, engine),
     });
   });
 
@@ -267,6 +350,7 @@ export function createApiRouter(
         : "GD5MMQUOTERSTELLARTESTNET000000000000000000000000003",
       initialCashStroops: 1_000_000n * 10_000_000n,
       initialCreditStroops: 0n,
+      accountKind: "bot",
     });
     const token = engine.issueSessionToken(user.userId);
     res.status(201).json({
@@ -282,18 +366,125 @@ export function createApiRouter(
     res.json({ account: formatUserSummary(user, engine) });
   });
 
-  router.get("/portfolio/balance", requireAuth("read"), (req: AuthedRequest, res) => {
+  router.get("/portfolio/balance", requireAuth("read"), async (req: AuthedRequest, res) => {
     const user = engine.requireUser(req.auth!.userId);
     const buyingPower = engine.getAvailableBuyingPowerStroops(user);
+    let vaultAvailable = user.vaultAvailableStroops;
+    if (user.accountKind === "smart-account" || user.accountKind === "bot") {
+      const live = await stellar.readVaultBalance(user.stellarAddress);
+      if (live !== null) {
+        vaultAvailable = live;
+        engine.updateVaultState(user.userId, { vaultAvailableStroops: live });
+      }
+    }
     res.json({
       balance: {
         cash: stroopsToDollarsStr(user.cashStroops),
         held: stroopsToDollarsStr(user.heldStroops),
         buying_power: stroopsToDollarsStr(buyingPower),
         trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+        vault_available: stroopsToDollarsStr(vaultAvailable),
+        last_vault_tx: user.lastVaultTx,
         currency: "USDC",
         network: config.stellarNetwork,
+        demo_cash: user.accountKind !== "smart-account",
       },
+    });
+  });
+
+  router.get("/portfolio/vault", requireAuth("read"), async (req: AuthedRequest, res) => {
+    const user = engine.requireUser(req.auth!.userId);
+    const vault =
+      user.accountKind === "guest"
+        ? null
+        : await stellar.readVaultBalance(user.stellarAddress);
+    const walletUsdc =
+      user.accountKind === "guest"
+        ? null
+        : await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
+    if (vault !== null) {
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: vault });
+    }
+    res.json({
+      account_kind: user.accountKind,
+      stellar_address: user.stellarAddress,
+      vault_contract: config.vaultContractId,
+      usdc_sac: config.usdcSacContractId,
+      vault_available: vault !== null ? stroopsToDollarsStr(vault) : null,
+      wallet_usdc: walletUsdc !== null ? stroopsToDollarsStr(walletUsdc) : null,
+      last_vault_tx: user.lastVaultTx,
+      demo_cash: stroopsToDollarsStr(user.cashStroops),
+      session_key_ready: Boolean(user.sessionKeyPublic),
+    });
+  });
+
+  router.post("/portfolio/vault/fund-usdc", requireAuth("trade"), async (req: AuthedRequest, res) => {
+    const parsed = FundTestnetUsdcSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.requireUser(req.auth!.userId);
+    if (user.accountKind !== "smart-account" || !isContractAddress(user.stellarAddress)) {
+      res.status(400).json({
+        code: "SMART_ACCOUNT_REQUIRED",
+        message: "Testnet USDC funding is only available for passkey smart accounts.",
+      });
+      return;
+    }
+    const amountStroops = BigInt(Math.round(parsed.data.amount_dollars * 10_000_000));
+    const confirmed = await stellar.transferUsdcFromInventory({
+      to: user.stellarAddress,
+      amountStroops,
+    });
+    if (!confirmed) {
+      res.status(503).json({
+        code: "USDC_INVENTORY_UNAVAILABLE",
+        message:
+          "Testnet USDC inventory is not configured or the transfer failed. Fund the smart account from a Circle Testnet USDC source, then deposit into D5Vault.",
+      });
+      return;
+    }
+    const walletUsdc = await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
+    res.json({
+      tx_hash: confirmed.hash,
+      explorer_url: `https://stellar.expert/explorer/testnet/tx/${confirmed.hash}`,
+      wallet_usdc: walletUsdc !== null ? stroopsToDollarsStr(walletUsdc) : null,
+    });
+  });
+
+  router.post("/portfolio/vault/deposit/confirm", requireAuth("trade"), async (req: AuthedRequest, res) => {
+    const parsed = ConfirmVaultDepositSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.requireUser(req.auth!.userId);
+    if (user.accountKind !== "smart-account") {
+      res.status(400).json({
+        code: "SMART_ACCOUNT_REQUIRED",
+        message: "D5Vault deposits require a passkey smart account.",
+      });
+      return;
+    }
+    const confirmed = await stellar.confirmTransaction(parsed.data.tx_hash);
+    if (!confirmed) {
+      res.status(400).json({
+        code: "TX_NOT_CONFIRMED",
+        message: "Deposit transaction was not confirmed on Stellar Testnet.",
+      });
+      return;
+    }
+    const vault = await stellar.readVaultBalance(user.stellarAddress);
+    engine.updateVaultState(user.userId, {
+      vaultAvailableStroops: vault ?? user.vaultAvailableStroops,
+      lastVaultTx: confirmed.hash,
+    });
+    res.json({
+      tx_hash: confirmed.hash,
+      explorer_url: `https://stellar.expert/explorer/testnet/tx/${confirmed.hash}`,
+      vault_available: vault !== null ? stroopsToDollarsStr(vault) : null,
+      account: formatUserSummary(engine.requireUser(user.userId), engine),
     });
   });
 
@@ -616,10 +807,14 @@ function formatUserSummary(
     user_id: user.userId,
     username: user.username,
     stellar_address: user.stellarAddress,
+    account_kind: user.accountKind,
     avatar_seed: user.avatarSeed,
     cash: stroopsToDollarsStr(user.cashStroops),
     buying_power: stroopsToDollarsStr(engine.getAvailableBuyingPowerStroops(user)),
     trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+    vault_available: stroopsToDollarsStr(user.vaultAvailableStroops),
+    last_vault_tx: user.lastVaultTx,
+    session_key_ready: Boolean(user.sessionKeyPublic),
     elo: user.elo,
     elo_tier: tier.label,
     wins: user.wins,

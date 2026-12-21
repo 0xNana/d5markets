@@ -128,7 +128,7 @@ export default function PortfolioPage() {
               </span>
             </div>
             <div className="text-xs font-mono text-[var(--ph-dim)] mt-0.5">
-              Session address: {formatShortAddress(user.stellar_address)}
+              {user.account_kind === "smart-account" ? "Smart account" : user.account_kind === "guest" ? "Guest demo" : "Passkey session"}: {formatShortAddress(user.stellar_address)}
             </div>
             <div className="flex items-center gap-4 text-xs text-[var(--ph-muted)] mt-2">
               <span>Volume: ${user.volume}</span>
@@ -147,10 +147,30 @@ export default function PortfolioPage() {
 
         <div className="flex items-center gap-2.5">
           <div className="text-right mr-2">
-            <div className="text-[11px] text-[var(--ph-dim)]">Available Cash</div>
+            <div className="text-[11px] text-[var(--ph-dim)]">
+              {user.account_kind === "smart-account" ? "Demo cash buying power" : "Available demo cash"}
+            </div>
             <div className="text-xl font-bold text-[var(--ph-profit)] tabular-nums">
               ${user.buying_power}
             </div>
+            {user.account_kind === "smart-account" && (
+              <div className="text-[11px] text-[var(--ph-accent)]">
+                D5Vault USDC ${user.vault_available ?? "0.00"}
+                {user.last_vault_tx && (
+                  <>
+                    {" · "}
+                    <a
+                      className="underline"
+                      href={`https://stellar.expert/explorer/testnet/tx/${user.last_vault_tx}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      vault tx
+                    </a>
+                  </>
+                )}
+              </div>
+            )}
             {Number(user.trade_credit) > 0 && (
               <div className="text-[11px] text-[var(--ph-accent)]">
                 +${user.trade_credit} Trade Credit
@@ -248,6 +268,16 @@ export default function PortfolioPage() {
                     <div className="font-semibold">
                       {p.settled_payout !== null ? `Paid $${p.settled_payout}` : "Open"}
                     </div>
+                    {p.onchain_payout_tx && (
+                      <a
+                        className="block text-[var(--ph-accent)] hover:underline"
+                        href={`https://stellar.expert/explorer/testnet/tx/${p.onchain_payout_tx}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        payout tx
+                      </a>
+                    )}
                     <div
                       className={
                         Number(p.realized_pnl) >= 0 ? "text-[var(--ph-profit)]" : "text-[var(--ph-down)]"
@@ -278,8 +308,21 @@ export default function PortfolioPage() {
                     {f.action.toUpperCase()} {f.outcome.toUpperCase()} {f.count} @{" "}
                     {Math.round(Number(f.price) * 100)}¢
                   </span>
-                  <span className="text-[var(--ph-dim)]">
+                  <span className="text-[var(--ph-dim)] text-right">
                     {f.is_taker ? `Fee $${f.fee}` : `Rebate +$${f.rebate}`}
+                    {f.onchain_tx && (
+                      <a
+                        className="block text-[var(--ph-accent)] hover:underline"
+                        href={`https://stellar.expert/explorer/testnet/tx/${f.onchain_tx}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {f.onchain_method ?? "on-chain"} tx
+                      </a>
+                    )}
+                    {!f.onchain_tx && f.onchain_status && f.onchain_status !== "skipped" && (
+                      <span className="block">{f.onchain_status}</span>
+                    )}
                   </span>
                 </div>
               ))}
