@@ -35,9 +35,12 @@ interface AuthedRequest extends Request {
   };
 }
 
-export function createApiRouter(engine: MatchingEngine, stellar: StellarClient): Router {
+export function createApiRouter(
+  engine: MatchingEngine,
+  stellar: StellarClient,
+  webauthn: WebAuthnService = new WebAuthnService(),
+): Router {
   const router = express.Router();
-  const webauthn = new WebAuthnService();
 
   const requireAuth = (neededPermission?: "read" | "trade") => {
     return (req: AuthedRequest, res: Response, next: NextFunction): void => {
@@ -254,10 +257,14 @@ export function createApiRouter(engine: MatchingEngine, stellar: StellarClient):
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
       return;
     }
+    const requested = (parsed.data.username ?? "D5_MarketMaker").trim();
+    const isDemoTaker = requested.toLowerCase() === "d5_demotaker";
     const user = engine.ensureUser({
-      userId: "usr_mm_quoter",
-      username: parsed.data.username ?? "D5_MarketMaker",
-      stellarAddress: "GD5MMQUOTERSTELLARTESTNET000000000000000000000000003",
+      userId: isDemoTaker ? "usr_demo_taker" : "usr_mm_quoter",
+      username: isDemoTaker ? "D5_DemoTaker" : requested || "D5_MarketMaker",
+      stellarAddress: isDemoTaker
+        ? "GD5DEMOTAKERSTELLARTESTNET00000000000000000000000004"
+        : "GD5MMQUOTERSTELLARTESTNET000000000000000000000000003",
       initialCashStroops: 1_000_000n * 10_000_000n,
       initialCreditStroops: 0n,
     });

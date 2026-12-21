@@ -79,6 +79,78 @@ export interface ApiKeyEntry {
   createdTsMs: number;
 }
 
+export const SYSTEM_BOT_USER_IDS = [
+  "usr_mm_bot",
+  "usr_alpha_bot",
+  "usr_mm_quoter",
+  "usr_demo_taker",
+] as const;
+
+export interface EngineSnapshot {
+  users: UserAccount[];
+  sessions: Array<{ token: string; userId: string }>;
+  apiKeys: ApiKeyEntry[];
+  windows: MarketWindow[];
+  orders: Array<{
+    orderId: string;
+    clientOrderId: string;
+    userId: string;
+    marketTicker: string;
+    outcome: Outcome;
+    action: OrderAction;
+    priceCents: number;
+    timeInForce: TimeInForce;
+    postOnly: boolean;
+    status: "resting" | "executed" | "canceled";
+    countCenti: number;
+    fillCenti: number;
+    remainingCenti: number;
+    fillNotionalStroops: bigint;
+    feesPaidStroops: bigint;
+    heldStroops: bigint;
+    heldContractsCenti: number;
+    createdTsMs: number;
+    updatedTsMs: number;
+    seq: number;
+    isApiOrder: boolean;
+  }>;
+  fills: FillRecord[];
+  trades: PublicTradeRecord[];
+  positions: Array<{
+    userId: string;
+    marketTicker: string;
+    seriesTicker: string;
+    upCenti: number;
+    downCenti: number;
+    upCostStroops: bigint;
+    downCostStroops: bigint;
+    realizedPnlStroops: bigint;
+    settledPayoutStroops: bigint | null;
+    claimed: boolean;
+  }>;
+  boosts: Array<{
+    boostId: string;
+    clientOrderId: string;
+    userId: string;
+    marketTicker: string;
+    outcome: Outcome;
+    stakeStroops: bigint;
+    betCostStroops: bigint;
+    maxPayoutStroops: bigint;
+    multiplier: number;
+    strikePrice: number;
+    priceToBeat: number;
+    stepDollars: number;
+    ratePerStepDollars: number;
+    status: "open" | "settled" | "cashed_out";
+    payoutStroops: bigint | null;
+    createdTsMs: number;
+    closeTsMs: number;
+  }>;
+  takes: SocialTakeRecord[];
+  takeLikes: string[];
+}
+
 interface InternalOrder {
   orderId: string;
   clientOrderId: string;
@@ -262,6 +334,8 @@ export class MatchingEngine {
   private tradeSeq = 1;
   private boostSeq = 1;
   private takeSeq = 1;
+  private persistHook: (() => void) | null = null;
+  private hydrating = false;
 
   constructor(private readonly wsHub: WsHub) {
     for (const s of DEFAULT_SERIES) {
@@ -299,6 +373,7 @@ export class MatchingEngine {
       const existing = this.users.get(existingId)!;
       if (params.credentialId && !existing.credentialId) {
         existing.credentialId = params.credentialId;
+        this.notifyPersist();
       }
       return existing;
     }
@@ -339,12 +414,14 @@ export class MatchingEngine {
     this.users.set(userId, user);
     this.usersByAddress.set(params.stellarAddress, userId);
     this.usersByUsername.set(username.toLowerCase(), userId);
+    this.notifyPersist();
     return user;
   }
 
   issueSessionToken(userId: string): string {
     const token = `d5s_${crypto.randomBytes(24).toString("hex")}`;
     this.sessionTokens.set(token, userId);
+    this.notifyPersist();
     return token;
   }
 
@@ -369,6 +446,7 @@ export class MatchingEngine {
       createdTsMs: Date.now(),
     };
     this.apiKeysByHash.set(keyHash, entry);
+    this.notifyPersist();
     const { keyHash: _omit, ...safeRecord } = entry;
     return { api_key: rawKey, record: safeRecord };
   }
@@ -419,6 +497,7 @@ export class MatchingEngine {
     user.faucetWindowCount += 1;
     user.faucetDayDollars += amountDollars;
     user.cashStroops += dollarsToStroops(amountDollars);
+    this.notifyPersist();
     return user;
   }
 
@@ -436,6 +515,7 @@ export class MatchingEngine {
     const dollars = blocks * 5;
     user.rewardPoints -= pointsSpent;
     user.tradeCreditStroops += dollarsToStroops(dollars);
+    this.notifyPersist();
     return {
       claimed_dollars: dollars.toFixed(2),
       points_spent: pointsSpent,
@@ -470,6 +550,7 @@ export class MatchingEngine {
   upsertWindow(win: MarketWindow): void {
     this.windows.set(win.ticker, win);
     this.refreshWindowBBO(win.ticker);
+    this.notifyPersist();
   }
 
   /**
@@ -612,6 +693,7 @@ export class MatchingEngine {
     this.wsHub.sendUserEvent(userId, "user_orders", "user_order", record);
     this.refreshWindowBBO(window.ticker);
     this.broadcastBookSnapshot(window);
+    this.notifyPersist();
     return record;
   }
 
@@ -712,6 +794,7 @@ export class MatchingEngine {
     }
 
     const cashUsed = spentStroops - creditUsed;
+    this.notifyPersist();
     return {
       order,
       spent_dollars: stroopsToDollarsStr(spentStroops),
@@ -741,6 +824,7 @@ export class MatchingEngine {
       this.refreshWindowBBO(window.ticker);
       this.broadcastBookSnapshot(window);
     }
+    this.notifyPersist();
     return rec;
   }
 
@@ -898,6 +982,7 @@ export class MatchingEngine {
     this.boostsByClientId.set(idempKey, boost.boostId);
     const rec = this.toBoostRecord(boost);
     this.wsHub.broadcastFeedEvent("boost_trade", rec);
+    this.notifyPersist();
     return rec;
   }
 
@@ -921,6 +1006,7 @@ export class MatchingEngine {
     const user = this.requireUser(userId);
     user.cashStroops += proceeds;
     this.applyBoostOutcome(user, boost.stakeStroops, proceeds);
+    this.notifyPersist();
     return this.toBoostRecord(boost);
   }
 
@@ -1032,6 +1118,7 @@ export class MatchingEngine {
       unchanged,
     });
 
+    this.notifyPersist();
     return window;
   }
 
@@ -1080,6 +1167,7 @@ export class MatchingEngine {
     this.takes.unshift(take);
     if (this.takes.length > 200) this.takes.pop();
     this.wsHub.broadcastFeedEvent("take", take);
+    this.notifyPersist();
     return take;
   }
 
@@ -1093,6 +1181,7 @@ export class MatchingEngine {
       take.likes_count += 1;
       const author = this.users.get(take.user_id);
       if (author) author.rewardPoints += 2;
+      this.notifyPersist();
     }
     return take;
   }
@@ -1205,12 +1294,7 @@ export class MatchingEngine {
 
   getLeaderboard(mode: "elo" | "pnl" | "tournament"): LeaderboardRow[] {
     const rows = Array.from(this.users.values())
-      .filter(
-        (u) =>
-          u.userId !== "usr_mm_bot" &&
-          u.userId !== "usr_alpha_bot" &&
-          u.userId !== "usr_mm_quoter",
-      )
+      .filter((u) => !SYSTEM_BOT_USER_IDS.includes(u.userId as (typeof SYSTEM_BOT_USER_IDS)[number]))
       .filter((u) => u.volumeDollars > 0 || u.wins + u.losses > 0)
       .map((u) => {
         const pnlDollars = Number(u.realizedPnlStroops) / 10_000_000;
@@ -1266,7 +1350,107 @@ export class MatchingEngine {
     if (patch.onchain_settle_tx !== undefined) window.onchain_settle_tx = patch.onchain_settle_tx;
     if (patch.onchain_open_status) window.onchain_open_status = patch.onchain_open_status;
     if (patch.onchain_settle_status) window.onchain_settle_status = patch.onchain_settle_status;
+    this.notifyPersist();
     return window;
+  }
+
+  setPersistHook(hook: (() => void) | null): void {
+    this.persistHook = hook;
+  }
+
+  markDirty(): void {
+    this.notifyPersist();
+  }
+
+  dumpSnapshot(): EngineSnapshot {
+    return {
+      users: Array.from(this.users.values()).map((u) => ({ ...u })),
+      sessions: Array.from(this.sessionTokens.entries()).map(([token, userId]) => ({ token, userId })),
+      apiKeys: Array.from(this.apiKeysByHash.values()).map((k) => ({ ...k })),
+      windows: Array.from(this.windows.values()).map((w) => ({ ...w })),
+      orders: Array.from(this.orders.values()).map((o) => ({ ...o })),
+      fills: this.fills.map((f) => ({ ...f })),
+      trades: this.trades.map((t) => ({ ...t })),
+      positions: Array.from(this.positions.values()).map((p) => ({ ...p })),
+      boosts: Array.from(this.boosts.values()).map((b) => ({ ...b })),
+      takes: this.takes.map((t) => ({ ...t })),
+      takeLikes: Array.from(this.takeLikes),
+    };
+  }
+
+  loadSnapshot(snapshot: EngineSnapshot): void {
+    this.hydrating = true;
+    try {
+      for (const user of snapshot.users) {
+        this.users.set(user.userId, { ...user });
+        this.usersByAddress.set(user.stellarAddress, user.userId);
+        this.usersByUsername.set(user.username.toLowerCase(), user.userId);
+      }
+      for (const session of snapshot.sessions) {
+        this.sessionTokens.set(session.token, session.userId);
+      }
+      for (const key of snapshot.apiKeys) {
+        this.apiKeysByHash.set(key.keyHash, { ...key });
+      }
+      for (const win of snapshot.windows) {
+        this.windows.set(win.ticker, { ...win });
+      }
+      for (const order of snapshot.orders) {
+        this.orders.set(order.orderId, { ...order });
+        this.ordersByClientId.set(`${order.userId}:${order.clientOrderId}`, order.orderId);
+        this.orderSeq = Math.max(this.orderSeq, order.seq + 1);
+      }
+      this.fills.length = 0;
+      this.fills.push(...snapshot.fills.map((f) => ({ ...f })));
+      this.trades.length = 0;
+      this.trades.push(...snapshot.trades.map((t) => ({ ...t })));
+      for (const fill of snapshot.fills) {
+        const n = Number(fill.fill_id.replace(/^fl_/, ""));
+        if (Number.isFinite(n)) this.fillSeq = Math.max(this.fillSeq, n + 1);
+      }
+      for (const trade of snapshot.trades) {
+        const n = Number(trade.trade_id.replace(/^tr_/, ""));
+        if (Number.isFinite(n)) this.tradeSeq = Math.max(this.tradeSeq, n + 1);
+      }
+      for (const pos of snapshot.positions) {
+        this.positions.set(`${pos.userId}:${pos.marketTicker}`, { ...pos });
+      }
+      for (const boost of snapshot.boosts) {
+        this.boosts.set(boost.boostId, { ...boost });
+        this.boostsByClientId.set(`${boost.userId}:${boost.clientOrderId}`, boost.boostId);
+      }
+      this.takes.length = 0;
+      this.takes.push(
+        ...snapshot.takes.map((t) => ({
+          ...t,
+          elo_tier: t.elo_tier || getEloTier(t.elo).label,
+        })),
+      );
+      for (const take of snapshot.takes) {
+        const n = Number(take.take_id.replace(/^tk_/, ""));
+        if (Number.isFinite(n)) this.takeSeq = Math.max(this.takeSeq, n + 1);
+      }
+      this.takeLikes.clear();
+      for (const like of snapshot.takeLikes) this.takeLikes.add(like);
+
+      for (const win of this.windows.values()) {
+        if (win.status === "open") this.refreshWindowBBO(win.ticker);
+      }
+    } finally {
+      this.hydrating = false;
+    }
+  }
+
+  getLatestSettledFinal(seriesTicker: string): string | undefined {
+    const settled = Array.from(this.windows.values())
+      .filter((w) => w.series_ticker === seriesTicker && w.final_price)
+      .sort((a, b) => b.close_ts_ms - a.close_ts_ms);
+    return settled[0]?.final_price ?? undefined;
+  }
+
+  private notifyPersist(): void {
+    if (this.hydrating) return;
+    this.persistHook?.();
   }
 
   private applyBoostOutcome(user: UserAccount, stakeStroops: bigint, payoutStroops: bigint): void {

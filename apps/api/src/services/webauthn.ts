@@ -28,6 +28,34 @@ export interface StoredPasskey {
 export class WebAuthnService {
   private readonly challenges = new Map<string, ChallengeRecord>();
   private readonly credentials = new Map<string, StoredPasskey>();
+  private persistHook: (() => void) | null = null;
+
+  setPersistHook(hook: (() => void) | null): void {
+    this.persistHook = hook;
+  }
+
+  loadCredentials(stored: StoredPasskey[]): void {
+    this.credentials.clear();
+    for (const entry of stored) {
+      this.credentials.set(entry.credential.id, {
+        userId: entry.userId,
+        credential: {
+          ...entry.credential,
+          publicKey: new Uint8Array(entry.credential.publicKey),
+        },
+      });
+    }
+  }
+
+  dumpCredentials(): StoredPasskey[] {
+    return Array.from(this.credentials.values()).map((entry) => ({
+      userId: entry.userId,
+      credential: {
+        ...entry.credential,
+        publicKey: new Uint8Array(entry.credential.publicKey),
+      },
+    }));
+  }
 
   getCredential(credentialId: string): StoredPasskey | undefined {
     return this.credentials.get(credentialId);
@@ -35,11 +63,13 @@ export class WebAuthnService {
 
   saveCredential(userId: string, credential: WebAuthnCredential): void {
     this.credentials.set(credential.id, { credential, userId });
+    this.persistHook?.();
   }
 
   updateCounter(credentialId: string, counter: number): void {
     const stored = this.credentials.get(credentialId);
     if (stored) stored.credential.counter = counter;
+    this.persistHook?.();
   }
 
   async createRegistrationOptions(username: string): Promise<{

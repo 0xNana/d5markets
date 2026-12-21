@@ -3,6 +3,7 @@ FROM node:22-slim AS builder
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
+RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -20,11 +21,12 @@ RUN pnpm install --frozen-lockfile --filter @d5markets/shared --filter api
 COPY packages/shared packages/shared
 COPY apps/api apps/api
 
-RUN pnpm --filter @d5markets/shared build && pnpm --filter api build
+RUN pnpm --filter api prisma:generate && pnpm --filter @d5markets/shared build && pnpm --filter api build
 
 FROM node:22-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
@@ -34,4 +36,4 @@ COPY --from=builder /app/apps/api ./apps/api
 
 WORKDIR /app/apps/api
 EXPOSE 4000
-CMD ["node", "dist/index.js"]
+CMD ["node", "scripts/start.mjs"]

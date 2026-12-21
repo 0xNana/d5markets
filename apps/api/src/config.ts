@@ -16,9 +16,7 @@ if (fs.existsSync(apiEnvPath)) {
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:3000",
-  databaseUrl:
-    process.env.DATABASE_URL ??
-    "postgresql://d5:d5password@localhost:5433/d5markets?schema=public",
+  databaseUrl: process.env.DATABASE_URL?.trim() || null,
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   jwtSecret: process.env.JWT_SECRET ?? "d5markets-dev-secret-change-in-prod",
 
