@@ -267,6 +267,21 @@ export class PersistenceService {
         counter: c.counter,
         transports: c.transports as WebAuthnCredential["transports"],
       },
+      ...(c.walletContractId &&
+      c.birthWasmHash &&
+      c.creationTransactionHash &&
+      c.creationLedger &&
+      c.birthConstructorArgsHash
+        ? {
+            walletProvenance: {
+              contractId: c.walletContractId,
+              birthWasmHash: c.birthWasmHash,
+              creationTransactionHash: c.creationTransactionHash,
+              creationLedger: c.creationLedger,
+              birthConstructorArgsHash: c.birthConstructorArgsHash,
+            },
+          }
+        : {}),
     }));
     webauthn.loadCredentials(stored);
 
@@ -368,12 +383,22 @@ export class PersistenceService {
               publicKey: Buffer.from(cred.credential.publicKey),
               counter: cred.credential.counter,
               transports: cred.credential.transports ?? [],
+              walletContractId: cred.walletProvenance?.contractId ?? null,
+              birthWasmHash: cred.walletProvenance?.birthWasmHash ?? null,
+              creationTransactionHash: cred.walletProvenance?.creationTransactionHash ?? null,
+              creationLedger: cred.walletProvenance?.creationLedger ?? null,
+              birthConstructorArgsHash: cred.walletProvenance?.birthConstructorArgsHash ?? null,
             },
             update: {
               userId: cred.userId,
               publicKey: Buffer.from(cred.credential.publicKey),
               counter: cred.credential.counter,
               transports: cred.credential.transports ?? [],
+              walletContractId: cred.walletProvenance?.contractId ?? null,
+              birthWasmHash: cred.walletProvenance?.birthWasmHash ?? null,
+              creationTransactionHash: cred.walletProvenance?.creationTransactionHash ?? null,
+              creationLedger: cred.walletProvenance?.creationLedger ?? null,
+              birthConstructorArgsHash: cred.walletProvenance?.birthConstructorArgsHash ?? null,
             },
           });
         }

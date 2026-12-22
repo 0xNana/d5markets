@@ -129,11 +129,21 @@ export const FaucetRequestSchema = z.object({
   amount_dollars: z.number().positive().max(1_000).default(100),
 });
 
+export const WalletBirthProvenanceSchema = z.object({
+  birth_wasm_hash: z.string().regex(/^[a-fA-F0-9]{64}$/),
+  creation_transaction_hash: z.string().regex(/^[a-fA-F0-9]{64}$/),
+  creation_ledger: z.number().int().positive(),
+  birth_constructor_args_hash: z.string().regex(/^[a-fA-F0-9]{64}$/),
+});
+
+export type WalletBirthProvenance = z.infer<typeof WalletBirthProvenanceSchema>;
+
 export const BindSmartAccountSchema = z.object({
   contract_id: z
     .string()
     .regex(/^C[A-Z0-9]{55}$/, "contract_id must be a Stellar contract address"),
   credential_id: z.string().min(8).max(512).optional(),
+  wallet_provenance: WalletBirthProvenanceSchema.optional(),
 });
 
 export const ConfirmVaultDepositSchema = z.object({

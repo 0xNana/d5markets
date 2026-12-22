@@ -10,6 +10,7 @@ import type {
   PublicTradeRecord,
   SeriesConfig,
   SocialTakeRecord,
+  WalletBirthProvenance,
 } from "@d5markets/shared";
 
 export const API_BASE =
@@ -328,10 +329,30 @@ export const d5Api = {
       };
     }>("/trade-api/v1/social/tournament"),
 
-  bindSmartAccount: (token: string, contract_id: string, credential_id?: string) =>
+  bindSmartAccount: (
+    token: string,
+    contract_id: string,
+    credential_id?: string,
+    wallet_provenance?: WalletBirthProvenance,
+  ) =>
     apiFetch<{ user: UserSummary }>(
       "/trade-api/v1/auth/passkey/smart-account",
-      { method: "POST", body: JSON.stringify({ contract_id, credential_id }) },
+      {
+        method: "POST",
+        body: JSON.stringify({ contract_id, credential_id, wallet_provenance }),
+      },
+      token,
+    ),
+
+  getPasskeyWalletProvenance: (token: string) =>
+    apiFetch<{
+      credential_id: string | null;
+      contract_id: string;
+      public_key: string | null;
+      wallet_provenance: WalletBirthProvenance | null;
+    }>(
+      "/trade-api/v1/auth/passkey/provenance",
+      {},
       token,
     ),
 
