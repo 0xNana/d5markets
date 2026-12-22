@@ -14,8 +14,9 @@ import {
 } from "lucide-react";
 import { d5Api } from "@/lib/api";
 import {
-  createOrConnectPasskeyWallet,
+  createPasskeyWallet,
   formatShortAddress,
+  signInWithPasskey,
   type PasskeyProgressStep,
 } from "@/lib/passkey";
 import { useD5Store } from "@/lib/store";
@@ -37,6 +38,7 @@ export function PasskeyLoginModal() {
 
   const [username, setUsername] = useState("");
   const [loading, setLoading] = useState<"passkey" | "guest" | null>(null);
+  const [passkeyAction, setPasskeyAction] = useState<"sign-in" | "create" | null>(null);
   const [progress, setProgress] = useState<PasskeyProgressStep | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,18 +53,23 @@ export function PasskeyLoginModal() {
 
   if (!open) return null;
 
-  const handlePasskey = async () => {
+  const handlePasskey = async (action: "sign-in" | "create") => {
     setLoading("passkey");
+    setPasskeyAction(action);
     setError(null);
     setProgress("passkey");
     try {
-      const wallet = await createOrConnectPasskeyWallet(username || undefined, setProgress);
+      const wallet =
+        action === "create"
+          ? await createPasskeyWallet(username || undefined, setProgress)
+          : await signInWithPasskey(setProgress);
       setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLoading(null);
+      setPasskeyAction(null);
       setProgress(null);
     }
   };
@@ -96,7 +103,7 @@ export function PasskeyLoginModal() {
               <Fingerprint className="h-4 w-4" />
             </div>
             <div>
-              <h2 id="d5-login-title" className="text-base font-semibold tracking-tight">Sign in to d5markets</h2>
+              <h2 id="d5-login-title" className="text-base font-semibold tracking-tight">Sign in or create an account</h2>
               <p className="text-xs text-[var(--ph-dim)] mt-0.5">
                 Passkey smart account recommended · Guest stays demo-only
               </p>
@@ -154,14 +161,31 @@ export function PasskeyLoginModal() {
         <button
           type="button"
           disabled={Boolean(loading)}
-          onClick={handlePasskey}
+          onClick={() => handlePasskey("sign-in")}
           className="w-full flex items-center justify-center gap-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-semibold py-2.5 text-sm hover:opacity-90 disabled:opacity-50 transition"
         >
           <Fingerprint className="h-4 w-4" />
-          {loading === "passkey" ? "Continuing with passkey…" : "Continue with Passkey"}
+          {loading === "passkey" && passkeyAction === "sign-in"
+            ? "Signing in with passkey…"
+            : "Sign in with Passkey"}
         </button>
         <div className="mt-1.5 mb-3 text-center text-[10px] uppercase tracking-[0.12em] text-[var(--ph-dim)]">
-          Recommended
+          Returning user
+        </div>
+
+        <button
+          type="button"
+          disabled={Boolean(loading)}
+          onClick={() => handlePasskey("create")}
+          className="w-full flex items-center justify-center gap-2 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] text-[var(--ph-text)] font-medium py-2.5 text-sm hover:bg-[var(--ph-hover)] disabled:opacity-50 transition"
+        >
+          <Fingerprint className="h-4 w-4" />
+          {loading === "passkey" && passkeyAction === "create"
+            ? "Creating passkey account…"
+            : "Create account with Passkey"}
+        </button>
+        <div className="mt-1.5 mb-3 text-center text-[10px] uppercase tracking-[0.12em] text-[var(--ph-dim)]">
+          New user
         </div>
 
         <button

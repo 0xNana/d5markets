@@ -269,40 +269,49 @@ async function registerPasskey(
   };
 }
 
-/**
- * Signs in with a verified WebAuthn passkey. Returning users complete an
- * assertion; first-time users register a new credential. When the smart-account
- * factory is configured, the verified credential is bound to a secp256r1
- * Soroban contract wallet. Cancelled prompts throw instead of minting a fake session.
- */
-export async function createOrConnectPasskeyWallet(
-  preferredUsername?: string,
-  onProgress?: (step: PasskeyProgressStep) => void,
-): Promise<PasskeyWalletResult> {
+function assertWebAuthnSupported(): void {
   if (typeof window === "undefined" || typeof window.PublicKeyCredential === "undefined") {
     throw new Error("This browser does not support WebAuthn passkeys. Use the demo session instead.");
   }
+}
 
+function isPasskeyCancellation(err: unknown): boolean {
+  const message = err instanceof Error ? err.message.toLowerCase() : "";
+  return message.includes("cancel") || message.includes("not allowed") || message.includes("abort");
+}
+
+/**
+ * Signs in with a verified WebAuthn passkey. When the smart-account factory is
+ * configured, the verified credential is bound to a secp256r1 Soroban wallet.
+ */
+export async function signInWithPasskey(
+  onProgress?: (step: PasskeyProgressStep) => void,
+): Promise<PasskeyWalletResult> {
+  assertWebAuthnSupported();
   const saved = getSavedPasskeyWallet();
   if (saved?.credentialId) {
     try {
       return await loginWithPasskey(saved.credentialId, onProgress);
     } catch (err) {
-      const message = (err as Error).message.toLowerCase();
-      if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
-        throw err;
-      }
+      if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
     }
   }
 
   try {
     return await loginWithPasskey(undefined, onProgress);
   } catch (err) {
-    const message = (err as Error).message.toLowerCase();
-    if (message.includes("cancel") || message.includes("not allowed") || message.includes("abort")) {
-      throw new Error("Passkey sign-in was cancelled.");
-    }
+    if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
+    throw err;
   }
+}
 
+/**
+ * Registers a new user and passkey without attempting sign-in first.
+ */
+export async function createPasskeyWallet(
+  preferredUsername?: string,
+  onProgress?: (step: PasskeyProgressStep) => void,
+): Promise<PasskeyWalletResult> {
+  assertWebAuthnSupported();
   return registerPasskey(preferredUsername?.trim() || undefined, onProgress);
 }

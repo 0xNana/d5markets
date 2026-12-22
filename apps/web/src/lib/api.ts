@@ -116,7 +116,7 @@ export const d5Api = {
     ),
 
   authPasskey: () => {
-    throw new Error("Use createOrConnectPasskeyWallet() for verified WebAuthn sign-in.");
+    throw new Error("Use signInWithPasskey() or createPasskeyWallet() for verified WebAuthn auth.");
   },
 
   authGuest: (username?: string) =>
