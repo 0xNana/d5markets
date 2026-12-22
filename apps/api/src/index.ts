@@ -19,7 +19,11 @@ import { OnchainSettlementService } from "./services/onchain-settlement.js";
 async function main(): Promise<void> {
   const app = express();
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-  app.use(cors({ origin: config.corsOrigin === "*" ? true : config.corsOrigin.split(","), credentials: true }));
+  const corsOrigins = [
+    "https://d5markets.vercel.app",
+    ...config.corsOrigin.split(",").map((origin) => origin.trim()).filter(Boolean),
+  ];
+  app.use(cors({ origin: config.corsOrigin === "*" ? true : corsOrigins, credentials: true }));
   app.use(express.json());
 
   // Optional Redis connection for pub/sub & health checks (non-fatal if offline)
