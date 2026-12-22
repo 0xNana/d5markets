@@ -28,7 +28,32 @@ const VAULT_ID =
 const RELAYER_URL =
   process.env.NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL ?? `${API_BASE}/trade-api/v1/relayer`;
 
+const smartAccountStorage = new LocalStorageAdapter();
 let kitSingleton: SmartAccountKit | null = null;
+
+async function bindLocalCredentialToContract(
+  credentialId: string,
+  contractId: string,
+  required: boolean,
+): Promise<void> {
+  const credential = await smartAccountStorage.get(credentialId);
+  if (!credential) {
+    if (required) throw new Error("Smart account credential was not persisted locally.");
+    return;
+  }
+  if (credential.contractId === contractId) return;
+  const hasCompleteBirth =
+    Boolean(credential.birthWasmHash) &&
+    Boolean(credential.creationTransactionHash) &&
+    Number.isSafeInteger(credential.creationLedger) &&
+    (credential.creationLedger ?? 0) > 0 &&
+    Boolean(credential.birthConstructorArgsHash);
+  if (credential.contractId !== "" || !hasCompleteBirth) {
+    if (required) throw new Error("Smart account deployment provenance was not persisted locally.");
+    return;
+  }
+  await smartAccountStorage.update(credentialId, { contractId });
+}
 
 export function isSmartAccountConfigured(): boolean {
   return Boolean(WASM_HASH && WEBAUTHN_VERIFIER && VAULT_ID.startsWith("C"));
@@ -45,7 +70,7 @@ export function getSmartAccountKit(): SmartAccountKit {
       relayerUrl: RELAYER_URL,
       rpId: typeof window !== "undefined" ? window.location.hostname : "localhost",
       rpName: "d5markets",
-      storage: new LocalStorageAdapter(),
+      storage: smartAccountStorage,
     });
   }
   return kitSingleton;
@@ -67,6 +92,10 @@ export async function deploySmartAccountFromCredential(params: {
   if (deployed.submitResult && !deployed.submitResult.success) {
     throw new Error(deployed.submitResult.error.message);
   }
+  if (!deployed.submitResult) {
+    throw new Error("Smart account deployment did not return a submission result.");
+  }
+  await bindLocalCredentialToContract(params.credentialId, deployed.contractId, true);
   await kit.connectWallet({
     credentialId: params.credentialId,
     contractId: deployed.contractId,
@@ -83,6 +112,9 @@ export async function connectSmartAccount(params: {
   contractId?: string;
 }): Promise<string> {
   const kit = getSmartAccountKit();
+  if (params.contractId) {
+    await bindLocalCredentialToContract(params.credentialId, params.contractId, false);
+  }
   const connected = await kit.connectWallet({
     credentialId: params.credentialId,
     contractId: params.contractId,
