@@ -53,6 +53,11 @@ model WebAuthnCredential {
   publicKey    Bytes
   counter      Int      @default(0)
   transports   String[]
+  walletContractId         String?
+  birthWasmHash            String?
+  creationTransactionHash  String?
+  creationLedger           Int?
+  birthConstructorArgsHash String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }

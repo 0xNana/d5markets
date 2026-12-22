@@ -11,6 +11,7 @@ import {
   connectSmartAccount,
   deploySmartAccountFromCredential,
   enableSmartAccountSessionKey,
+  getLocalWalletBirthProvenance,
   isSmartAccountConfigured,
 } from "./smart-account";
 import { extractP256PublicKeyFromAttestation } from "./webauthn-pubkey";
@@ -130,11 +131,18 @@ async function bindAndEnableSession(params: {
   } else {
     params.onProgress?.("connecting");
     contractId = await connectSmartAccount({
+      token: params.token,
       credentialId: params.credentialId,
       contractId,
     });
   }
-  const bound = await d5Api.bindSmartAccount(params.token, contractId, params.credentialId);
+  const provenance = await getLocalWalletBirthProvenance(params.credentialId, contractId);
+  const bound = await d5Api.bindSmartAccount(
+    params.token,
+    contractId,
+    params.credentialId,
+    provenance ?? undefined,
+  );
   persistCredential({
     credentialId: params.credentialId,
     username: params.username,

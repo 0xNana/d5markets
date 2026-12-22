@@ -6,6 +6,7 @@ import {
   SmartAccountKit,
   createEd25519Signer,
 } from "smart-account-kit";
+import type { WalletBirthProvenance } from "@d5markets/shared";
 import { API_BASE, d5Api } from "./api";
 import { hexToBytes } from "./webauthn-pubkey";
 
@@ -31,6 +32,49 @@ const RELAYER_URL =
 const smartAccountStorage = new LocalStorageAdapter();
 let kitSingleton: SmartAccountKit | null = null;
 
+function hasCompleteBirthProvenance(credential: {
+  birthWasmHash?: string;
+  creationTransactionHash?: string;
+  creationLedger?: number;
+  birthConstructorArgsHash?: string;
+}): boolean {
+  return (
+    Boolean(credential.birthWasmHash) &&
+    Boolean(credential.creationTransactionHash) &&
+    Number.isSafeInteger(credential.creationLedger) &&
+    (credential.creationLedger ?? 0) > 0 &&
+    Boolean(credential.birthConstructorArgsHash)
+  );
+}
+
+function toWalletBirthProvenance(credential: {
+  birthWasmHash?: string;
+  creationTransactionHash?: string;
+  creationLedger?: number;
+  birthConstructorArgsHash?: string;
+}): WalletBirthProvenance | null {
+  const birthWasmHash = credential.birthWasmHash;
+  const creationTransactionHash = credential.creationTransactionHash;
+  const creationLedger = credential.creationLedger;
+  const birthConstructorArgsHash = credential.birthConstructorArgsHash;
+  if (
+    !birthWasmHash ||
+    !creationTransactionHash ||
+    typeof creationLedger !== "number" ||
+    !Number.isSafeInteger(creationLedger) ||
+    creationLedger < 1 ||
+    !birthConstructorArgsHash
+  ) {
+    return null;
+  }
+  return {
+    birth_wasm_hash: birthWasmHash,
+    creation_transaction_hash: creationTransactionHash,
+    creation_ledger: creationLedger,
+    birth_constructor_args_hash: birthConstructorArgsHash,
+  };
+}
+
 async function bindLocalCredentialToContract(
   credentialId: string,
   contractId: string,
@@ -42,17 +86,74 @@ async function bindLocalCredentialToContract(
     return;
   }
   if (credential.contractId === contractId) return;
-  const hasCompleteBirth =
-    Boolean(credential.birthWasmHash) &&
-    Boolean(credential.creationTransactionHash) &&
-    Number.isSafeInteger(credential.creationLedger) &&
-    (credential.creationLedger ?? 0) > 0 &&
-    Boolean(credential.birthConstructorArgsHash);
-  if (credential.contractId !== "" || !hasCompleteBirth) {
+  if (credential.contractId !== "" || !hasCompleteBirthProvenance(credential)) {
     if (required) throw new Error("Smart account deployment provenance was not persisted locally.");
     return;
   }
   await smartAccountStorage.update(credentialId, { contractId });
+}
+
+export async function getLocalWalletBirthProvenance(
+  credentialId: string,
+  contractId: string,
+): Promise<WalletBirthProvenance | null> {
+  const credential = await smartAccountStorage.get(credentialId);
+  if (!credential || credential.contractId !== contractId) return null;
+  return toWalletBirthProvenance(credential);
+}
+
+async function hydrateLocalCredentialFromServer(
+  kit: SmartAccountKit,
+  token: string,
+  credentialId: string,
+  contractId: string,
+): Promise<void> {
+  const response = await d5Api.getPasskeyWalletProvenance(token);
+  const provenance = response.wallet_provenance;
+  if (!provenance) return;
+  if (response.credential_id !== credentialId || response.contract_id !== contractId) {
+    throw new Error("Stored passkey provenance does not match the authenticated wallet.");
+  }
+  if (
+    !response.public_key ||
+    !/^[a-fA-F0-9]{130}$/.test(response.public_key) ||
+    !/^[a-fA-F0-9]{64}$/.test(provenance.birth_wasm_hash) ||
+    !/^[a-fA-F0-9]{64}$/.test(provenance.creation_transaction_hash) ||
+    !Number.isSafeInteger(provenance.creation_ledger) ||
+    provenance.creation_ledger < 1 ||
+    !/^[a-fA-F0-9]{64}$/.test(provenance.birth_constructor_args_hash)
+  ) {
+    throw new Error("Stored passkey provenance is incomplete or malformed.");
+  }
+
+  const localCredential = await smartAccountStorage.get(credentialId);
+  if (localCredential?.contractId && localCredential.contractId !== contractId) {
+    throw new Error("This passkey is already associated with a different smart account.");
+  }
+  if (localCredential) {
+    const localPublicKeyHex = Array.from(localCredential.publicKey)
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    if (localPublicKeyHex !== response.public_key.toLowerCase()) {
+      throw new Error("Stored passkey public key does not match the authenticated credential.");
+    }
+  } else {
+    await kit.credentials.save({
+      credentialId,
+      publicKey: hexToBytes(response.public_key),
+      nickname: "d5markets",
+      contractId,
+      isPrimary: true,
+    });
+  }
+  await smartAccountStorage.update(credentialId, {
+    contractId,
+    deploymentStatus: "deployed",
+    birthWasmHash: provenance.birth_wasm_hash,
+    creationTransactionHash: provenance.creation_transaction_hash,
+    creationLedger: provenance.creation_ledger,
+    birthConstructorArgsHash: provenance.birth_constructor_args_hash,
+  });
 }
 
 export function isSmartAccountConfigured(): boolean {
@@ -108,12 +209,21 @@ export async function deploySmartAccountFromCredential(params: {
 }
 
 export async function connectSmartAccount(params: {
+  token: string;
   credentialId: string;
   contractId?: string;
 }): Promise<string> {
   const kit = getSmartAccountKit();
   if (params.contractId) {
     await bindLocalCredentialToContract(params.credentialId, params.contractId, false);
+    if (!(await getLocalWalletBirthProvenance(params.credentialId, params.contractId))) {
+      await hydrateLocalCredentialFromServer(
+        kit,
+        params.token,
+        params.credentialId,
+        params.contractId,
+      );
+    }
   }
   const connected = await kit.connectWallet({
     credentialId: params.credentialId,

@@ -293,12 +293,80 @@ export function createApiRouter(
       });
       return;
     }
+    const currentUser = engine.requireUser(req.auth!.userId);
+    const provenanceCredentialId = parsed.data.credential_id ?? currentUser.credentialId;
+    if (parsed.data.wallet_provenance) {
+      const credential = provenanceCredentialId
+        ? webauthn.getCredential(provenanceCredentialId)
+        : undefined;
+      if (!credential || credential.userId !== currentUser.userId) {
+        res.status(403).json({
+          code: "PASSKEY_OWNERSHIP_REQUIRED",
+          message: "Wallet provenance can only be stored for the authenticated user's passkey.",
+        });
+        return;
+      }
+    }
     const user = engine.bindSmartAccount(
       req.auth!.userId,
       parsed.data.contract_id,
       parsed.data.credential_id,
     );
+    if (parsed.data.wallet_provenance) {
+      const credentialId = provenanceCredentialId;
+      if (!credentialId) {
+        res.status(400).json({
+          code: "PASSKEY_REQUIRED",
+          message: "A passkey credential is required to store wallet provenance.",
+        });
+        return;
+      }
+      // Clients verify this cached claim against immutable ledger history before connecting.
+      try {
+        webauthn.saveWalletProvenance(req.auth!.userId, credentialId, {
+          contractId: parsed.data.contract_id,
+          birthWasmHash: parsed.data.wallet_provenance.birth_wasm_hash,
+          creationTransactionHash: parsed.data.wallet_provenance.creation_transaction_hash,
+          creationLedger: parsed.data.wallet_provenance.creation_ledger,
+          birthConstructorArgsHash: parsed.data.wallet_provenance.birth_constructor_args_hash,
+        });
+      } catch (err) {
+        res.status(403).json({
+          code: "PASSKEY_OWNERSHIP_REQUIRED",
+          message: (err as Error).message,
+        });
+        return;
+      }
+    }
     res.json({ user: formatUserSummary(user, engine) });
+  });
+
+  router.get("/auth/passkey/provenance", requireAuth("trade"), (req: AuthedRequest, res) => {
+    const user = engine.requireUser(req.auth!.userId);
+    const credentialId = user.credentialId;
+    const stored = credentialId ? webauthn.getCredential(credentialId) : undefined;
+    const walletProvenance =
+      credentialId && stored?.userId === user.userId
+        ? webauthn.getWalletProvenance(user.userId, credentialId)
+        : null;
+    const provenance =
+      walletProvenance?.contractId === user.stellarAddress ? walletProvenance : null;
+
+    res.json({
+      credential_id: credentialId,
+      contract_id: user.stellarAddress,
+      public_key: provenance && stored
+        ? Buffer.from(stored.credential.publicKey).toString("hex")
+        : null,
+      wallet_provenance: provenance
+        ? {
+            birth_wasm_hash: provenance.birthWasmHash,
+            creation_transaction_hash: provenance.creationTransactionHash,
+            creation_ledger: provenance.creationLedger,
+            birth_constructor_args_hash: provenance.birthConstructorArgsHash,
+          }
+        : null,
+    });
   });
 
   router.post("/auth/session-key/prepare", requireAuth("trade"), (req: AuthedRequest, res) => {

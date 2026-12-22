@@ -23,6 +23,15 @@ interface ChallengeRecord {
 export interface StoredPasskey {
   credential: WebAuthnCredential;
   userId: string;
+  walletProvenance?: StoredWalletBirthProvenance;
+}
+
+export interface StoredWalletBirthProvenance {
+  contractId: string;
+  birthWasmHash: string;
+  creationTransactionHash: string;
+  creationLedger: number;
+  birthConstructorArgsHash: string;
 }
 
 export class WebAuthnService {
@@ -39,6 +48,9 @@ export class WebAuthnService {
     for (const entry of stored) {
       this.credentials.set(entry.credential.id, {
         userId: entry.userId,
+        ...(entry.walletProvenance
+          ? { walletProvenance: { ...entry.walletProvenance } }
+          : {}),
         credential: {
           ...entry.credential,
           publicKey: new Uint8Array(entry.credential.publicKey),
@@ -50,6 +62,9 @@ export class WebAuthnService {
   dumpCredentials(): StoredPasskey[] {
     return Array.from(this.credentials.values()).map((entry) => ({
       userId: entry.userId,
+      ...(entry.walletProvenance
+        ? { walletProvenance: { ...entry.walletProvenance } }
+        : {}),
       credential: {
         ...entry.credential,
         publicKey: new Uint8Array(entry.credential.publicKey),
@@ -59,6 +74,28 @@ export class WebAuthnService {
 
   getCredential(credentialId: string): StoredPasskey | undefined {
     return this.credentials.get(credentialId);
+  }
+
+  getWalletProvenance(userId: string, credentialId: string): StoredWalletBirthProvenance | null {
+    const stored = this.credentials.get(credentialId);
+    if (stored?.userId !== userId || !stored.walletProvenance) return null;
+    return { ...stored.walletProvenance };
+  }
+
+  saveWalletProvenance(
+    userId: string,
+    credentialId: string,
+    provenance: StoredWalletBirthProvenance,
+  ): void {
+    const stored = this.credentials.get(credentialId);
+    if (!stored || stored.userId !== userId) {
+      throw new Error("Cannot save wallet provenance for an unowned passkey credential.");
+    }
+    this.credentials.set(credentialId, {
+      ...stored,
+      walletProvenance: { ...provenance },
+    });
+    this.persistHook?.();
   }
 
   saveCredential(userId: string, credential: WebAuthnCredential): void {
