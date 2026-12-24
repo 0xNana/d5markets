@@ -387,7 +387,11 @@ export class WindowScheduler {
     if (alreadyOpen) {
       // A previous process or overlapping deploy may have opened this window.
       // Retrying open_window then panics with #6 WindowAlreadyExists.
-      this.recordConfirmedOnchainOpen(win, alreadyOpen);
+      const strikeSource = await this.readOracleBoundarySource(
+        series.symbol,
+        openTsSec,
+      );
+      this.recordConfirmedOnchainOpen(win, alreadyOpen, undefined, strikeSource);
       return;
     }
 
@@ -402,6 +406,10 @@ export class WindowScheduler {
       this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
       return;
     }
+    const strikeSource = await this.readOracleBoundarySource(
+      series.symbol,
+      openTsSec,
+    );
 
     const confirmed = await this.stellar.openWindowOnchain({
       seriesId: contractSeriesId,
@@ -413,7 +421,7 @@ export class WindowScheduler {
     if (!confirmed) {
       const latest = await this.stellar.readMarketWindow(contractWinId);
       if (latest) {
-        this.recordConfirmedOnchainOpen(win, latest);
+        this.recordConfirmedOnchainOpen(win, latest, undefined, strikeSource);
         return;
       }
       console.error(`[scheduler] on-chain open_window failed for ${contractWinId}`);
@@ -421,17 +429,31 @@ export class WindowScheduler {
       return;
     }
     const latest = await this.stellar.readMarketWindow(contractWinId);
-    this.recordConfirmedOnchainOpen(win, latest, confirmed.hash);
+    this.recordConfirmedOnchainOpen(win, latest, confirmed.hash, strikeSource);
+  }
+
+  private async readOracleBoundarySource(
+    symbol: string,
+    boundaryTs: number,
+  ): Promise<SettlementSource | undefined> {
+    const guarded = await this.stellar.readOracleGuardWindowPrice(
+      symbol,
+      boundaryTs,
+    );
+    if (!guarded) return undefined;
+    return guarded.isFallback ? "local-twap-fallback" : "oracle-guard";
   }
 
   private recordConfirmedOnchainOpen(
     win: MarketWindow,
     snapshot: Awaited<ReturnType<StellarClient["readMarketWindow"]>>,
     txHash?: string,
+    strikeSource?: SettlementSource,
   ): void {
     this.engine.recordWindowOnchain(win.ticker, {
       ...(txHash ? { onchain_open_tx: txHash } : {}),
       onchain_open_status: "confirmed",
+      ...(strikeSource ? { strike_source: strikeSource } : {}),
       ...(snapshot
         ? { price_to_beat: formatOraclePrice(snapshot.priceToBeat, ORACLE_GUARD_PRICE_DECIMALS) }
         : {}),

@@ -42,6 +42,9 @@ export interface WindowPriceResult {
 
 const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
 const RETIRED_DEMO_SYMBOLS = new Set(["AAPL", "NVDA", "OPENAI"]);
+const ORACLE_BOUNDARY_RETRY_ATTEMPTS = 6;
+const ORACLE_BOUNDARY_RETRY_DELAY_MS = 4_000;
+const ORACLE_BOUNDARY_RETRY_GRACE_SECS = 60;
 const SIMULATION_FALLBACK_ACCOUNT =
   "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 
@@ -398,8 +401,13 @@ export class StellarClient {
   async simulateComputeWindowPrice(
     symbol: string,
     boundaryTs: number,
+    logFailures = true,
   ): Promise<boolean> {
-    const priced = await this.readOracleGuardWindowPrice(symbol, boundaryTs);
+    const priced = await this.readOracleGuardWindowPrice(
+      symbol,
+      boundaryTs,
+      logFailures,
+    );
     return priced !== null;
   }
 
@@ -411,6 +419,7 @@ export class StellarClient {
   async readOracleGuardWindowPrice(
     symbol: string,
     boundaryTs: number,
+    logFailures = true,
   ): Promise<{ price: number; decimals: number; isFallback: boolean } | null> {
     if (
       !config.oracleGuardContractId.startsWith("C") ||
@@ -424,6 +433,7 @@ export class StellarClient {
         "get_window_price",
         upper,
         boundaryTs,
+        logFailures,
       );
       const cachedPrice = this.decodeGuardedPrice(cached);
       if (cachedPrice) return cachedPrice;
@@ -432,13 +442,16 @@ export class StellarClient {
         "compute_window_price",
         upper,
         boundaryTs,
+        logFailures,
       );
       return this.decodeGuardedPrice(computed);
     } catch (err) {
-      console.warn(
-        `[stellar] OracleGuard window price unavailable for ${upper}@${boundaryTs}:`,
-        (err as Error).message,
-      );
+      if (logFailures) {
+        console.warn(
+          `[stellar] OracleGuard window price unavailable for ${upper}@${boundaryTs}:`,
+          (err as Error).message,
+        );
+      }
       return null;
     }
   }
@@ -508,6 +521,7 @@ export class StellarClient {
     method: "get_window_price" | "compute_window_price",
     symbol: string,
     boundaryTs: number,
+    logFailures = true,
   ): Promise<unknown> {
     const dummyAccount = this.simulationAccount();
     const rpcAccount = await this.rpc.getAccount(dummyAccount);
@@ -527,16 +541,20 @@ export class StellarClient {
       .build();
     const sim = await this.rpc.simulateTransaction(tx);
     if (!Api.isSimulationSuccess(sim)) {
-      console.warn(
-        `[stellar] OracleGuard ${method} simulation failed for ${symbol}@${boundaryTs}:`,
-        sim.error,
-      );
+      if (logFailures) {
+        console.warn(
+          `[stellar] OracleGuard ${method} simulation failed for ${symbol}@${boundaryTs}:`,
+          sim.error,
+        );
+      }
       return null;
     }
     if (!sim.result?.retval) {
-      console.warn(
-        `[stellar] OracleGuard ${method} simulation returned no value for ${symbol}@${boundaryTs}`,
-      );
+      if (logFailures) {
+        console.warn(
+          `[stellar] OracleGuard ${method} simulation returned no value for ${symbol}@${boundaryTs}`,
+        );
+      }
       return null;
     }
     return scValToNative(sim.result.retval);
@@ -583,11 +601,29 @@ export class StellarClient {
         return false;
       }
     }
-    const available = await this.simulateComputeWindowPrice(
-      params.symbol,
-      params.boundaryTs,
-    );
-    if (available) return true;
+    // Reflector Pulse publishes on a five-minute cadence, and its boundary
+    // record can land a few seconds after the wall-clock boundary. Retry only
+    // current boundaries so a delayed live update can arrive before fallback.
+    const isCurrentBoundary =
+      Math.abs(Date.now() / 1000 - params.boundaryTs) <=
+      ORACLE_BOUNDARY_RETRY_GRACE_SECS;
+    const attempts = isCurrentBoundary ? ORACLE_BOUNDARY_RETRY_ATTEMPTS : 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      if (
+        await this.simulateComputeWindowPrice(
+          params.symbol,
+          params.boundaryTs,
+          attempt + 1 === attempts,
+        )
+      ) {
+        return true;
+      }
+      if (attempt + 1 < attempts) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, ORACLE_BOUNDARY_RETRY_DELAY_MS),
+        );
+      }
+    }
     console.warn(
       `[stellar] Guarded window price unavailable for ${params.symbol}@${params.boundaryTs}; attempting a secondary-validated OracleGuard fallback`,
     );

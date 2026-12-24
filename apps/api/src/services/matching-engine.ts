@@ -1736,6 +1736,7 @@ export class MatchingEngine {
       onchain_open_status?: MarketWindow["onchain_open_status"];
       onchain_settle_status?: MarketWindow["onchain_settle_status"];
       price_to_beat?: string;
+      strike_source?: MarketWindow["strike_source"];
       status?: MarketWindow["status"];
     },
   ): MarketWindow | undefined {
@@ -1745,6 +1746,7 @@ export class MatchingEngine {
     if (patch.onchain_settle_tx !== undefined) window.onchain_settle_tx = patch.onchain_settle_tx;
     if (patch.onchain_open_status) window.onchain_open_status = patch.onchain_open_status;
     if (patch.onchain_settle_status) window.onchain_settle_status = patch.onchain_settle_status;
+    if (patch.strike_source !== undefined) window.strike_source = patch.strike_source;
     if (patch.status) {
       window.status = patch.status;
       this.wsHub.broadcastMarketEvent(
@@ -1759,8 +1761,8 @@ export class MatchingEngine {
         },
       );
     }
-    if (patch.price_to_beat !== undefined) {
-      window.price_to_beat = patch.price_to_beat;
+    if (patch.price_to_beat !== undefined || patch.strike_source !== undefined) {
+      if (patch.price_to_beat !== undefined) window.price_to_beat = patch.price_to_beat;
       this.wsHub.broadcastMarketEvent(
         "window_lifecycle",
         "window_lifecycle",
@@ -1770,7 +1772,12 @@ export class MatchingEngine {
           event: "onchain_open_confirmed",
           market_ticker: ticker,
           series_ticker: window.series_ticker,
-          price_to_beat: patch.price_to_beat,
+          ...(patch.price_to_beat !== undefined
+            ? { price_to_beat: patch.price_to_beat }
+            : {}),
+          ...(patch.strike_source !== undefined
+            ? { strike_source: patch.strike_source }
+            : {}),
         },
       );
     }
