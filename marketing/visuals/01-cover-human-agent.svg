@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-label="Short-window markets on Stellar Testnet with passkeys for people and x402 payments for agents">
+<defs>
+  <radialGradient id="wash" cx="0" cy="0" r="1" gradientTransform="translate(790 190) rotate(120) scale(660 520)" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#0e2530" stop-opacity="0.76"/><stop offset="1" stop-color="#07080c" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+    <stop stop-color="#00bf63"/><stop offset="1" stop-color="#e02653"/>
+  </linearGradient>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+    <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"/>
+  </marker>
+</defs>
+<rect width="1200" height="675" fill="#07080c"/><rect width="1200" height="675" fill="url(#wash)"/>
+<circle cx="1090" cy="84" r="192" fill="none" stroke="#18212e" stroke-width="1" opacity="0.55"/>
+<circle cx="1090" cy="84" r="142" fill="none" stroke="#18212e" stroke-width="1" opacity="0.35"/>
+<g>
+  <rect x="54" y="38" width="44" height="44" rx="12" fill="#ffffff"/>
+  <text x="76" y="67" fill="#07080c" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="21" font-weight="900" text-anchor="middle" letter-spacing="-1">d5</text>
+  <rect x="64" y="72" width="18" height="3" rx="1.5" fill="#00bf63"/>
+  <rect x="84" y="72" width="10" height="3" rx="1.5" fill="#e02653"/>
+  <text x="112" y="67" fill="#f4f6fb" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start" letter-spacing="-0.6">d5markets</text>
+  <rect x="890" y="43" width="190" height="34" rx="17" fill="#0b1913" stroke="#00bf63" stroke-width="1"/><text x="985.0" y="66" fill="#00bf63" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0.4">STELLAR TESTNET</text>
+  <text x="1150" y="66" fill="#7d8698" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="700" text-anchor="end" letter-spacing="0.7">01 / 07</text>
+</g>
+<path d="M 54 108 H 1146" stroke="#232838" stroke-width="1"/>
+<text x="58" y="138" fill="#9aa3b5" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="1.1">PRODUCT POSITIONING</text>
+<text x="58" y="213" fill="#f4f6fb" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="60" font-weight="760" text-anchor="start" letter-spacing="-2">Short-window</text><text x="58" y="281" fill="#f4f6fb" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="60" font-weight="760" text-anchor="start" letter-spacing="-2">markets on Stellar</text><text x="58" y="349" fill="#00bf63" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="60" font-weight="760" text-anchor="start" letter-spacing="-2">Testnet.</text><text x="62" y="410" fill="#9aa3b5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="25" font-weight="500" text-anchor="start" letter-spacing="0">Passkeys for people. x402 for agents.</text><rect x="62" y="452" width="222" height="34" rx="17" fill="#101722" stroke="#5b9dff" stroke-width="1"/><text x="173.0" y="475" fill="#5b9dff" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0.4">5 + 15 MIN WINDOWS</text><rect x="298" y="452" width="188" height="34" rx="17" fill="#0b1913" stroke="#00bf63" stroke-width="1"/><text x="392.0" y="475" fill="#00bf63" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0.4">HUMAN + AGENT</text><rect x="748" y="185" width="380" height="350" rx="24" fill="#0b0e14" stroke="#232838" stroke-width="1.5"/><text x="782" y="225" fill="#7d8698" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1">TWO WAYS IN</text><rect x="782" y="252" width="312" height="98" rx="18" fill="#13161e" stroke="#232838" stroke-width="1.5"/><rect x="782" y="252" width="5" height="98" rx="2.5" fill="#00bf63"/><text x="802" y="284" fill="#00bf63" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15" font-weight="700" text-anchor="start" letter-spacing="0.7">HUMAN</text><text x="802" y="319" fill="#f4f6fb" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start" letter-spacing="0">Passkey smart account</text><text x="802" y="332" fill="#9aa3b5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="500" text-anchor="start" letter-spacing="0">secp256r1 · Testnet</text><rect x="782" y="374" width="312" height="98" rx="18" fill="#13161e" stroke="#232838" stroke-width="1.5"/><rect x="782" y="374" width="5" height="98" rx="2.5" fill="#5b9dff"/><text x="802" y="406" fill="#5b9dff" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15" font-weight="700" text-anchor="start" letter-spacing="0.7">AGENT</text><text x="802" y="441" fill="#f4f6fb" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start" letter-spacing="0">x402 paid API requests</text><text x="802" y="454" fill="#9aa3b5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="500" text-anchor="start" letter-spacing="0">Testnet USDC</text><rect x="782" y="493" width="312" height="4" rx="2" fill="url(#line)"/><text x="782" y="518" fill="#9aa3b5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start" letter-spacing="0">Selected Stellar contract flows</text>
+<path d="M 54 626 H 1146" stroke="#232838" stroke-width="1"/>
+<text x="58" y="653" fill="#7d8698" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" text-anchor="start" letter-spacing="0.2">TESTNET DEMO · CLOB MATCHING + DEMO CASH RUN OFF-CHAIN</text>
+<text x="1142" y="653" fill="#9aa3b5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" text-anchor="end" letter-spacing="0">d5markets.vercel.app</text>
+</svg>

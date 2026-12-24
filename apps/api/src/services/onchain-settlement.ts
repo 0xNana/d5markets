@@ -1,7 +1,12 @@
 import type { MarketWindow } from "@d5markets/shared";
 import { Keypair } from "@stellar/stellar-sdk";
 import { config } from "../config.js";
-import type { InternalOrder, MatchingEngine, UserAccount } from "./matching-engine.js";
+import type {
+  MatchingEngine,
+  OnchainFillEvent,
+  OnchainFillReceipt,
+  UserAccount,
+} from "./matching-engine.js";
 import { isClassicAddress, isContractAddress, isOnchainTraderAddress } from "./session-crypto.js";
 import type { AuthSigner, StellarClient } from "./stellar-client.js";
 import { isCryptoSymbol, toContractWindowId } from "./onchain-windows.js";
@@ -31,55 +36,15 @@ export class OnchainSettlementService {
     }
   }
 
-  async ensureMarketMakerVaultInventory(): Promise<void> {
-    const mm = this.mmKeypair();
-    if (!mm || !config.vaultContractId.startsWith("C")) return;
-    const vaultBal = (await this.stellar.readVaultBalance(mm.publicKey())) ?? 0n;
-    if (vaultBal >= 50n * 10_000_000n) return;
-    const walletBal = (await this.stellar.readTokenBalance(config.usdcSacContractId, mm.publicKey())) ?? 0n;
-    if (walletBal < 50n * 10_000_000n) {
-      const funded = await this.stellar.transferUsdcFromInventory({
-        to: mm.publicKey(),
-        amountStroops: 100n * 10_000_000n,
-      });
-      if (!funded) {
-        console.warn("[onchain] MM Testnet USDC inventory transfer skipped or failed");
-        return;
-      }
-    }
-    const deposited = await this.stellar.depositVaultAsClassic({
-      signer: mm,
-      amountStroops: 50n * 10_000_000n,
-    });
-    if (deposited) {
-      console.log(`[onchain] MM D5Vault deposit confirmed: ${deposited.hash}`);
-    } else {
-      console.warn("[onchain] MM D5Vault deposit failed; mint_pair will skip until the MM is funded");
-    }
-  }
-
-  async mirrorFill(event: {
-    window: MarketWindow;
-    taker: InternalOrder;
-    maker: InternalOrder;
-    fillCenti: number;
-    takerPriceCents: number;
-    takerFeeStroops: bigint;
-    makerRebateStroops: bigint;
-    takerFillId: string;
-    makerFillId: string;
-  }): Promise<void> {
-    const fillIds = [event.takerFillId, event.makerFillId];
+  async mirrorFill(event: OnchainFillEvent): Promise<OnchainFillReceipt | null> {
     if (!isCryptoSymbol(event.window.symbol)) {
-      this.engine.recordFillOnchain(fillIds, { onchain_status: "skipped" });
-      return;
+      return null;
     }
     if (event.window.onchain_open_status !== "confirmed") {
       console.warn(
         `[onchain] fill ${event.takerFillId} skipped: window ${event.window.ticker} is not confirmed on-chain`,
       );
-      this.engine.recordFillOnchain(fillIds, { onchain_status: "skipped" });
-      return;
+      return null;
     }
 
     const takerUser = this.engine.requireUser(event.taker.userId);
@@ -90,8 +55,7 @@ export class OnchainSettlementService {
       console.warn(
         `[onchain] fill ${event.takerFillId} skipped: both counterparties need a smart account session key or MM classic key`,
       );
-      this.engine.recordFillOnchain(fillIds, { onchain_status: "skipped" });
-      return;
+      return null;
     }
 
     const windowId = toContractWindowId(event.window.series_ticker, event.window.open_ts_ms);
@@ -119,19 +83,9 @@ export class OnchainSettlementService {
           makerRebateStroops: event.makerRebateStroops,
           signers: [takerSigner, makerSigner],
         });
-        if (!confirmed) {
-          this.engine.recordFillOnchain(fillIds, {
-            onchain_status: "failed",
-            onchain_method: "mint_pair",
-          });
-          return;
-        }
-        this.engine.recordFillOnchain(fillIds, {
-          onchain_tx: confirmed.hash,
-          onchain_status: "confirmed",
-          onchain_method: "mint_pair",
-        });
-        return;
+        return confirmed
+          ? { txHash: confirmed.hash, method: "mint_pair" }
+          : null;
       }
 
       if (secondaryTransfer) {
@@ -149,28 +103,18 @@ export class OnchainSettlementService {
           makerRebateStroops: event.makerRebateStroops,
           signers: [takerSigner, makerSigner],
         });
-        if (!confirmed) {
-          this.engine.recordFillOnchain(fillIds, {
-            onchain_status: "failed",
-            onchain_method: "transfer_position",
-          });
-          return;
-        }
-        this.engine.recordFillOnchain(fillIds, {
-          onchain_tx: confirmed.hash,
-          onchain_status: "confirmed",
-          onchain_method: "transfer_position",
-        });
-        return;
+        return confirmed
+          ? { txHash: confirmed.hash, method: "transfer_position" }
+          : null;
       }
 
       console.warn(
         `[onchain] fill ${event.takerFillId} skipped: complementary sells have no on-chain burn entrypoint`,
       );
-      this.engine.recordFillOnchain(fillIds, { onchain_status: "skipped" });
+      return null;
     } catch (err) {
       console.error(`[onchain] fill ${event.takerFillId} mirror failed:`, (err as Error).message);
-      this.engine.recordFillOnchain(fillIds, { onchain_status: "failed" });
+      return null;
     }
   }
 

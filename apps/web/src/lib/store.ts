@@ -132,13 +132,7 @@ export const useD5Store = create<D5Store>((set) => ({
   searchModalOpen: false,
   depositModalOpen: false,
 
-  setAuth: (token, user, method = null) => {
-    if (typeof window !== "undefined") {
-      if (token) localStorage.setItem("d5_token", token);
-      else localStorage.removeItem("d5_token");
-    }
-    set({ token, user, passkeyMethod: method });
-  },
+  setAuth: (token, user, method = null) => set({ token, user, passkeyMethod: method }),
 
   setTheme: (theme) => {
     if (typeof document !== "undefined") {

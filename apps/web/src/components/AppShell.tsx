@@ -145,6 +145,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isStandalone = pathname === "/" || pathname.startsWith("/docs");
 
   const user = useD5Store((s) => s.user);
+  const token = useD5Store((s) => s.token);
   const theme = useD5Store((s) => s.theme);
   const setTheme = useD5Store((s) => s.setTheme);
   const setAuth = useD5Store((s) => s.setAuth);
@@ -858,6 +859,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <button
                       type="button"
                       onClick={() => {
+                        if (token) void d5Api.revokeSession(token).catch(() => undefined);
                         setAuth(null, null);
                         setAvatarOpen(false);
                       }}

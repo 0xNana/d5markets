@@ -78,6 +78,7 @@ export const d5Api = {
     apiFetch<{
       exchange_active: boolean;
       network: string;
+      onchain_fill_mirror_enabled: boolean;
       contracts: Record<string, string | null>;
       oracle_guard?: {
         primary_oracle: string;
@@ -125,6 +126,13 @@ export const d5Api = {
       method: "POST",
       body: JSON.stringify(username ? { username } : {}),
     }),
+
+  revokeSession: (token: string) =>
+    apiFetch<{ revoked: boolean }>(
+      "/trade-api/v1/auth/session/revoke",
+      { method: "POST", body: "{}" },
+      token,
+    ),
 
   getAccount: (token: string) =>
     apiFetch<{ account: UserSummary }>("/trade-api/v1/portfolio/account", {}, token),

@@ -27,6 +27,7 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { config } from "../config.js";
+import { createRateLimiter, type RateLimitStore } from "../middleware/rate-limit.js";
 import { ApiError, type MatchingEngine } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
 import { WebAuthnService } from "../services/webauthn.js";
@@ -48,8 +49,37 @@ export function createApiRouter(
   engine: MatchingEngine,
   stellar: StellarClient,
   webauthn: WebAuthnService = new WebAuthnService(),
+  rateLimitStore?: RateLimitStore,
 ): Router {
   const router = express.Router();
+  const passkeyOptionsLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: "Too many passkey option requests. Try again shortly.",
+    keyPrefix: "auth-passkey-options",
+    store: rateLimitStore,
+  });
+  const passkeyVerifyLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: "Too many passkey verification attempts. Try again shortly.",
+    keyPrefix: "auth-passkey-verify",
+    store: rateLimitStore,
+  });
+  const guestAuthLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 10,
+    message: "Too many guest sessions requested. Try again shortly.",
+    keyPrefix: "auth-guest",
+    store: rateLimitStore,
+  });
+  const botAuthLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 5,
+    message: "Too many bot authentication attempts. Try again shortly.",
+    keyPrefix: "auth-bot",
+    store: rateLimitStore,
+  });
 
   const requireAuth = (neededPermission?: "read" | "trade") => {
     return (req: AuthedRequest, res: Response, next: NextFunction): void => {
@@ -79,6 +109,7 @@ export function createApiRouter(
     res.json({
       exchange_active: true,
       trading_active: true,
+      onchain_fill_mirror_enabled: config.enableOnchainFillMirror,
       network: config.stellarNetwork,
       contracts: {
         vault: config.vaultContractId,
@@ -164,7 +195,7 @@ export function createApiRouter(
     });
   });
 
-  router.post("/auth/passkey/register/options", async (req, res) => {
+  router.post("/auth/passkey/register/options", passkeyOptionsLimiter, async (req, res) => {
     const parsed = PasskeyRegisterOptionsSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
@@ -180,7 +211,7 @@ export function createApiRouter(
     }
   });
 
-  router.post("/auth/passkey/register/verify", async (req, res) => {
+  router.post("/auth/passkey/register/verify", passkeyVerifyLimiter, async (req, res) => {
     const parsed = PasskeyRegisterVerifySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
@@ -223,7 +254,7 @@ export function createApiRouter(
     }
   });
 
-  router.post("/auth/passkey/login/options", async (req, res) => {
+  router.post("/auth/passkey/login/options", passkeyOptionsLimiter, async (req, res) => {
     const parsed = PasskeyLoginOptionsSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
@@ -237,7 +268,7 @@ export function createApiRouter(
     }
   });
 
-  router.post("/auth/passkey/login/verify", async (req, res) => {
+  router.post("/auth/passkey/login/verify", passkeyVerifyLimiter, async (req, res) => {
     const parsed = PasskeyLoginVerifySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
@@ -260,7 +291,17 @@ export function createApiRouter(
     }
   });
 
-  router.post("/auth/guest", (req, res) => {
+  router.post("/auth/session/revoke", (req, res) => {
+    const header = req.headers.authorization;
+    const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (!token) {
+      res.status(401).json({ code: "UNAUTHORIZED", message: "Missing Bearer token" });
+      return;
+    }
+    res.json({ revoked: engine.revokeSessionToken(token) });
+  });
+
+  router.post("/auth/guest", guestAuthLimiter, (req, res) => {
     const bodyUsername =
       typeof req.body?.username === "string" && req.body.username.trim().length >= 3
         ? req.body.username.trim().slice(0, 24)
@@ -407,9 +448,9 @@ export function createApiRouter(
     });
   });
 
-  router.post("/auth/bot", (req, res) => {
+  router.post("/auth/bot", botAuthLimiter, (req, res) => {
     const secret = req.header("x-mm-bot-secret") ?? "";
-    if (!config.mmBotAuthSecret || secret !== config.mmBotAuthSecret) {
+    if (!config.mmBotAuthSecret || !secureStringEqual(secret, config.mmBotAuthSecret)) {
       res.status(401).json({ code: "UNAUTHORIZED", message: "Invalid market-maker bot secret" });
       return;
     }
@@ -641,67 +682,83 @@ export function createApiRouter(
     res.json({ order });
   });
 
-  router.post("/portfolio/orders", requireAuth("trade"), (req: AuthedRequest, res) => {
+  router.post("/portfolio/orders", requireAuth("trade"), async (req: AuthedRequest, res) => {
     const parsed = CreateOrderSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
       return;
     }
-    const order = engine.placeOrder(req.auth!.userId, parsed.data, Boolean(req.auth!.apiKeyId));
+    const order = await engine.placeOrder(
+      req.auth!.userId,
+      parsed.data,
+      Boolean(req.auth!.apiKeyId),
+    );
     res.status(201).json({ order });
   });
 
-  router.post("/portfolio/orders/batch", requireAuth("trade"), (req: AuthedRequest, res) => {
+  router.post("/portfolio/orders/batch", requireAuth("trade"), async (req: AuthedRequest, res) => {
     const parsed = BatchCreateOrdersSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "INVALID_BATCH", message: parsed.error.message });
       return;
     }
-    const results = parsed.data.orders.map((item) => {
+    const results = [];
+    for (const item of parsed.data.orders) {
       try {
-        return { order: engine.placeOrder(req.auth!.userId, item, Boolean(req.auth!.apiKeyId)) };
+        results.push({
+          order: await engine.placeOrder(
+            req.auth!.userId,
+            item,
+            Boolean(req.auth!.apiKeyId),
+          ),
+        });
       } catch (err) {
-        return {
+        results.push({
           error: {
             code: err instanceof ApiError ? err.code : "ORDER_REJECTED",
             message: (err as Error).message,
             client_order_id: item.client_order_id,
           },
-        };
+        });
       }
-    });
+    }
     res.status(207).json({ results });
   });
 
-  router.post("/portfolio/quick-buy", requireAuth("trade"), (req: AuthedRequest, res) => {
+  router.post("/portfolio/quick-buy", requireAuth("trade"), async (req: AuthedRequest, res) => {
     const parsed = MarketQuickBuySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
       return;
     }
-    const result = engine.quickMarketTrade(req.auth!.userId, parsed.data);
+    const result = await engine.quickMarketTrade(req.auth!.userId, parsed.data);
     res.status(201).json(result);
   });
 
-  router.post("/portfolio/bundle", requireAuth("trade"), (req: AuthedRequest, res) => {
+  router.post("/portfolio/bundle", requireAuth("trade"), async (req: AuthedRequest, res) => {
     const parsed = BundleOrderSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "INVALID_BUNDLE", message: parsed.error.message });
       return;
     }
     const userId = req.auth!.userId;
-    const picks = parsed.data.picks.map((pick) => {
+    const picks = [];
+    for (const pick of parsed.data.picks) {
       try {
-        const resPick = engine.quickMarketTrade(userId, pick);
-        return { status: "filled" as const, market_ticker: pick.market_ticker, ...resPick };
+        const resPick = await engine.quickMarketTrade(userId, pick);
+        picks.push({
+          status: "filled" as const,
+          market_ticker: pick.market_ticker,
+          ...resPick,
+        });
       } catch (err) {
-        return {
+        picks.push({
           status: "rejected" as const,
           market_ticker: pick.market_ticker,
           error: (err as Error).message,
-        };
+        });
       }
-    });
+    }
     if (parsed.data.take_body && picks.some((p) => p.status === "filled")) {
       const firstFilled = picks.find((p) => p.status === "filled");
       if (firstFilled && "order" in firstFilled) {
@@ -823,13 +880,17 @@ export function createApiRouter(
     res.json({ take });
   });
 
-  router.post("/social/takes/:takeId/copy", requireAuth("trade"), (req: AuthedRequest, res) => {
+  router.post("/social/takes/:takeId/copy", requireAuth("trade"), async (req: AuthedRequest, res) => {
     const parsed = CopyTakeSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
       return;
     }
-    const result = engine.copyTake(req.auth!.userId, String(req.params.takeId), parsed.data.amount_dollars);
+    const result = await engine.copyTake(
+      req.auth!.userId,
+      String(req.params.takeId),
+      parsed.data.amount_dollars,
+    );
     res.status(201).json(result);
   });
 
@@ -871,6 +932,12 @@ export function createApiRouter(
   });
 
   return router;
+}
+
+function secureStringEqual(value: string, expected: string): boolean {
+  const valueBytes = Buffer.from(value);
+  const expectedBytes = Buffer.from(expected);
+  return valueBytes.length === expectedBytes.length && crypto.timingSafeEqual(valueBytes, expectedBytes);
 }
 
 function formatUserSummary(

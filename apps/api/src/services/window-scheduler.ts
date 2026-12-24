@@ -1,4 +1,5 @@
 import type { MarketWindow, SeriesConfig, SettlementSource } from "@d5markets/shared";
+import { config } from "../config.js";
 import type { MatchingEngine } from "./matching-engine.js";
 import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
@@ -289,7 +290,7 @@ export class WindowScheduler {
     };
 
     this.engine.upsertWindow(win);
-    this.seedInitialLiquidity(win);
+    await this.seedInitialLiquidity(win);
 
     this.wsHub.broadcastMarketEvent("window_lifecycle", "window_lifecycle", ticker, series.series_ticker, {
       event: "open",
@@ -472,7 +473,13 @@ export class WindowScheduler {
    * Ensures every newly opened window starts with a clean two-sided 48c/52c quote ladder
    * from the system market maker so the UI & judges always see live executable depth.
    */
-  private seedInitialLiquidity(win: MarketWindow): void {
+  private async seedInitialLiquidity(win: MarketWindow): Promise<void> {
+    if (config.enableOnchainFillMirror && win.category === "crypto") {
+      console.log(
+        `[scheduler] skipped demo-cash market-maker quotes for on-chain crypto window ${win.ticker}`,
+      );
+      return;
+    }
     const mmUserId = "usr_mm_bot";
     const ts = Date.now();
     const ladder: Array<{ outcome: "up" | "down"; price: string; count: string }> = [
@@ -484,7 +491,7 @@ export class WindowScheduler {
     for (let i = 0; i < ladder.length; i++) {
       const leg = ladder[i]!;
       try {
-        this.engine.placeOrder(mmUserId, {
+        await this.engine.placeOrder(mmUserId, {
           market_ticker: win.ticker,
           outcome: leg.outcome,
           action: "buy",

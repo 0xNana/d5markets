@@ -12,7 +12,7 @@ Built for **Stellar Hacks: Full Orbit**.
 | Trading terminal | [https://d5markets.vercel.app/trade](https://d5markets.vercel.app/trade) |
 | Product docs | [https://d5markets.vercel.app/docs](https://d5markets.vercel.app/docs) |
 
-The matching engine still quotes and settles **demo cash** on an off-chain CLOB. Crypto windows also submit live Testnet `open_window` / `settle_window` calls. Passkey smart accounts can deposit Circle Testnet USDC into `D5Vault`. Vault-funded crypto fills mirror on-chain with `mint_pair` or `transfer_position` when both counterparties can authorize.
+Order matching still runs in the API, but crypto fills require contract settlement in production Testnet. A supported fill on a confirmed crypto window is recorded and broadcast only after `MarketSettlement` confirms `mint_pair` or `transfer_position`; a failed or unsupported chain operation creates no local fill. Set `ENABLE_ONCHAIN_FILL_MIRROR=false` for a deliberate rollback. Stock and AI markets remain demo-only because they have no deployed oracle-backed settlement path.
 
 ---
 
@@ -136,10 +136,10 @@ Judges should treat these as separate rails.
 - For a crypto window with a confirmed on-chain open, the API adopts the contract's strike and waits for its confirmed settlement before resolving the market view. The contract's final price and outcome drive the displayed result and demo-ledger payout. During a chain delay the window stays in `settling`, with new trades blocked.
 - Crypto strike and close prices prefer `OracleGuard.compute_window_price` / `get_window_price`. If Reflector history is too sparse, the contract records a fallback price and the API labels the window `local-twap-fallback`.
 - Passkey registration verifies WebAuthn on the server, then the browser deploys or reconnects a `C...` secp256r1 smart account through `smart-account-kit` when the factory, vault, and relayer are configured.
-- After bind, the API prepares an **Ed25519 session key**. The smart account adds that signer so later vault-funded fills can be authorized without another passkey prompt.
+- After bind, the API can prepare an **Ed25519 session key**. The smart account adds that signer so eligible contract calls can be authorized without another passkey prompt.
 - Passkey users can fund the smart account with Testnet USDC and sign `D5Vault.deposit`. The UI links the confirmed transaction on Stellar Expert.
-- Crypto fills between two authorizable counterparties (smart-account session key or the market-maker classic key) submit `mint_pair` for complementary buys, or `transfer_position` for secondary transfers, after the window is confirmed on-chain.
-- After a confirmed crypto `settle_window`, the API attempts `settle_payout_batch` for on-chain trader addresses.
+- `mint_pair` and `transfer_position` settle supported crypto fills. When `ENABLE_ONCHAIN_FILL_MIRROR=true`, the API waits for Testnet confirmation before it records a local fill; a failed or unsupported settlement is rejected. The orderbook and matching decision still run in the API.
+- After a confirmed crypto `settle_window`, the API attempts `settle_payout_batch` for known on-chain trader addresses.
 - x402 `GET /trade-api/v1/x402/alpha-signal` (`$0.01`) and `POST /trade-api/v1/x402/agent-order` (`$0.02`) charge real Testnet USDC.
 
 ### Off-chain today
@@ -147,6 +147,7 @@ Judges should treat these as separate rails.
 - The CLOB, order matching, Boost math, Elo, faucet credits, buying power, and demo-cash binary payouts run in `apps/api`. Buying power is `cash - held` on that ledger. A confirmed on-chain window now supplies the strike and result, while the API still maintains the trading ledger.
 - Guest sessions (`Instant Demo Session`) stay demo-only. Guest addresses are synthetic `GD5DEMO...` labels, not funded Stellar accounts.
 - The demo faucet credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
+- `ENABLE_ONCHAIN_FILL_MIRROR` is off by default in local development and on by default for production deployments using Stellar Testnet. Set it explicitly to `false` to turn it off. When enabled, supported crypto fills wait for Testnet contract confirmation before the API updates local order and position state; unsupported fills fail closed.
 - AAPL, NVDA, and OPENAI windows settle off-chain from the synthetic feed. Their on-chain open/settle status is `skipped`.
 - x402 agent orders bind to the **verified Stellar payer**, then execute on the off-chain book. New payer accounts start with `$0` demo cash unless that address is funded or `X402_AGENT_DEMO_SEED_DOLLARS` is set for local demos.
 - `/feed` seeds labeled **Demo** takes and fills (`MayaDemo`, `KenjiDemo`, `RioDemo`). Those rows are simulated, not organic users. Copy-trade still places a real `$5` matching-engine order for the signed-in trader.
@@ -251,12 +252,13 @@ Copy from `.env.example`. Never commit real secrets.
 | `D5_MARKET_SETTLEMENT_CONTRACT_ID` | Deployed `MarketSettlement` |
 | `OPERATOR_SECRET_KEY` | Operator signer for window txs and the in-process x402 facilitator |
 | `MM_BOT_SECRET_KEY` | Classic market-maker account used to authorize `mint_pair` |
-| `TESTNET_USDC_INVENTORY_SECRET_KEY` | Optional inventory account that funds smart accounts and MM vault deposits |
+| `TESTNET_USDC_INVENTORY_SECRET_KEY` | Optional inventory account that can fund smart-account Testnet USDC requests |
 | `SMART_ACCOUNT_WASM_HASH` | Passkey smart-account WASM hash |
 | `SMART_ACCOUNT_WEBAUTHN_VERIFIER` | secp256r1 WebAuthn verifier contract |
 | `SMART_ACCOUNT_ED25519_VERIFIER` | Ed25519 session-key verifier contract |
 | `ENABLE_SMART_ACCOUNT_RELAYER` | Fee-sponsor relayer at `/trade-api/v1/relayer` |
 | `ENABLE_ONCHAIN_TX` | Set `false` to skip operator window transactions |
+| `ENABLE_ONCHAIN_FILL_MIRROR` | Require Testnet contract confirmation before supported crypto fills are recorded. Defaults on in production Testnet; set `false` to disable |
 
 ### API, persistence, auth
 
@@ -264,6 +266,8 @@ Copy from `.env.example`. Never commit real secrets.
 | :--- | :--- |
 | `PORT` | API port, default `4000` |
 | `CORS_ORIGIN` | Allowed web origin |
+| `TRUST_PROXY_HOPS` | Number of trusted edge proxies used for client-IP rate limits. Set the exact trusted hop count, or `0` for direct exposure. |
+| `RELAYER_MAX_FEE_STROOPS` | Highest Soroban transaction fee the API will sponsor, default `10000000` stroops (1 XLM) |
 | `DATABASE_URL` | Postgres URL; omit for in-memory mode |
 | `REDIS_URL` | Redis URL |
 | `JWT_SECRET` | Encrypts stored session-key secrets |
@@ -272,6 +276,10 @@ Copy from `.env.example`. Never commit real secrets.
 | `X402_PAY_TO_ADDRESS` | x402 payment destination |
 | `X402_FACILITATOR_URL` | External facilitator URL when `X402_USE_EXTERNAL_FACILITATOR=true` |
 | `X402_AGENT_DEMO_SEED_DOLLARS` | Local-only demo cash seed for new x402 payers |
+
+Passkey and guest authentication routes are rate-limited. Browser bearer sessions are held as hashes in API memory, expire after 12 hours, and are cleared on server restart. Legacy plaintext session rows are deleted during startup hydration. API keys are separately stored as hashes.
+
+Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origins, wildcard CORS, and WebAuthn origins that do not match the relying-party domain. Auth throttles are shared through Redis when it is online and fall back to a bounded per-process limiter when Redis is offline. The fee relayer accepts only signed D5 smart-account calls and the configured smart-account deployment, with IP, per-account, global hourly (120 calls), deployment (60/hour), and per-transaction fee limits. Chain-confirmed fill settlement can run in production only when `STELLAR_NETWORK=testnet`.
 
 ### Market maker and web
 

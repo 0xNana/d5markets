@@ -209,7 +209,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
     });
   });
 
-  router.post("/agent-order", (req, res) => {
+  router.post("/agent-order", async (req, res) => {
     const parsed = MarketQuickBuySchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
@@ -265,7 +265,7 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
     }
 
     try {
-      const result = engine.quickMarketTrade(agentUser.userId, parsed.data);
+      const result = await engine.quickMarketTrade(agentUser.userId, parsed.data);
       res.status(201).json({
         executed_via: "x402",
         payer,

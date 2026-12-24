@@ -3,7 +3,6 @@ import {
   type AccountKind,
   type BoostOrderRecord,
   type FillRecord,
-  type OnchainMirrorStatus,
   type LeaderboardRow,
   type MarketWindow,
   type OrderAction,
@@ -38,6 +37,7 @@ import {
   priceStrToCents,
   stroopsToDollarsStr,
 } from "@d5markets/shared";
+import { config } from "../config.js";
 import type { WsHub } from "./ws-hub.js";
 
 export class ApiError extends Error {
@@ -104,7 +104,6 @@ export const SYSTEM_BOT_USER_IDS = [
 
 export interface EngineSnapshot {
   users: UserAccount[];
-  sessions: Array<{ token: string; userId: string }>;
   apiKeys: ApiKeyEntry[];
   windows: MarketWindow[];
   orders: Array<{
@@ -192,6 +191,25 @@ export interface InternalOrder {
   seq: number;
   isApiOrder: boolean;
 }
+
+export interface OnchainFillEvent {
+  window: MarketWindow;
+  taker: InternalOrder;
+  maker: InternalOrder;
+  fillCenti: number;
+  takerPriceCents: number;
+  takerFeeStroops: bigint;
+  makerRebateStroops: bigint;
+  takerFillId: string;
+  makerFillId: string;
+}
+
+export interface OnchainFillReceipt {
+  txHash: string;
+  method: "mint_pair" | "transfer_position";
+}
+
+type FillHook = (event: OnchainFillEvent) => Promise<OnchainFillReceipt | null>;
 
 interface InternalPosition {
   userId: string;
@@ -330,13 +348,14 @@ function crc32Simple(input: string): number {
 }
 
 export class MatchingEngine {
+  static readonly sessionTtlMs = 12 * 60 * 60 * 1000;
   readonly series = new Map<string, SeriesConfig>();
   readonly windows = new Map<string, MarketWindow>();
   readonly users = new Map<string, UserAccount>();
   readonly usersByAddress = new Map<string, string>();
   readonly usersByUsername = new Map<string, string>();
   readonly apiKeysByHash = new Map<string, ApiKeyEntry>();
-  readonly sessionTokens = new Map<string, string>();
+  private readonly sessionTokens = new Map<string, { userId: string; expiresAtMs: number }>();
 
   private readonly orders = new Map<string, InternalOrder>();
   private readonly ordersByClientId = new Map<string, string>(); // `${userId}:${clientOrderId}` -> orderId
@@ -356,19 +375,9 @@ export class MatchingEngine {
   private takeSeq = 1;
   private persistHook: (() => void) | null = null;
   private hydrating = false;
-  private fillHook:
-    | ((event: {
-        window: MarketWindow;
-        taker: InternalOrder;
-        maker: InternalOrder;
-        fillCenti: number;
-        takerPriceCents: number;
-        takerFeeStroops: bigint;
-        makerRebateStroops: bigint;
-        takerFillId: string;
-        makerFillId: string;
-      }) => void)
-    | null = null;
+  private fillHook: FillHook | null = null;
+  private orderQueue: Promise<void> = Promise.resolve();
+  private readonly pendingFillOrders = new Set<string>();
 
   constructor(private readonly wsHub: WsHub) {
     for (const s of DEFAULT_SERIES) {
@@ -467,11 +476,22 @@ export class MatchingEngine {
     return user;
   }
 
-  issueSessionToken(userId: string): string {
+  issueSessionToken(userId: string, nowMs = Date.now()): string {
+    if (!this.users.has(userId)) {
+      throw new ApiError(404, "USER_NOT_FOUND", "User not found");
+    }
     const token = `d5s_${crypto.randomBytes(24).toString("hex")}`;
-    this.sessionTokens.set(token, userId);
-    this.notifyPersist();
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    this.sessionTokens.set(tokenHash, {
+      userId,
+      expiresAtMs: nowMs + MatchingEngine.sessionTtlMs,
+    });
     return token;
+  }
+
+  revokeSessionToken(token: string): boolean {
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    return this.sessionTokens.delete(tokenHash);
   }
 
   createApiKey(
@@ -502,13 +522,16 @@ export class MatchingEngine {
 
   resolveAuthToken(
     token: string,
+    nowMs = Date.now(),
   ): { userId: string; apiKeyId?: string; permissions: Array<"read" | "trade"> } | null {
-    const sessionUserId = this.sessionTokens.get(token);
-    if (sessionUserId && this.users.has(sessionUserId)) {
-      return { userId: sessionUserId, permissions: ["read", "trade"] };
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const session = this.sessionTokens.get(tokenHash);
+    if (session && session.expiresAtMs <= nowMs) {
+      this.sessionTokens.delete(tokenHash);
+    } else if (session && this.users.has(session.userId)) {
+      return { userId: session.userId, permissions: ["read", "trade"] };
     }
-    const keyHash = crypto.createHash("sha256").update(token).digest("hex");
-    const apiKey = this.apiKeysByHash.get(keyHash);
+    const apiKey = this.apiKeysByHash.get(tokenHash);
     if (apiKey && this.users.has(apiKey.userId)) {
       return {
         userId: apiKey.userId,
@@ -620,7 +643,31 @@ export class MatchingEngine {
       client_order_id: string;
     },
     isApiOrder = false,
-  ): OrderRecord {
+  ): Promise<OrderRecord> {
+    const run = this.orderQueue.then(() =>
+      this.placeOrderSerialized(userId, input, isApiOrder),
+    );
+    this.orderQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async placeOrderSerialized(
+    userId: string,
+    input: {
+      market_ticker: string;
+      outcome: Outcome;
+      action: OrderAction;
+      price: string;
+      count: string;
+      time_in_force: TimeInForce;
+      post_only: boolean;
+      client_order_id: string;
+    },
+    isApiOrder: boolean,
+  ): Promise<OrderRecord> {
     const user = this.requireUser(userId);
     const idempKey = `${userId}:${input.client_order_id}`;
     const existingId = this.ordersByClientId.get(idempKey);
@@ -646,6 +693,40 @@ export class MatchingEngine {
     }
     if (window.status !== "open" || Date.now() >= window.close_ts_ms) {
       throw new ApiError(400, "MARKET_NOT_OPEN", "This window isn't trading right now.");
+    }
+    if (
+      config.enableOnchainFillMirror &&
+      window.category === "crypto" &&
+      !this.fillHook
+    ) {
+      throw new ApiError(
+        503,
+        "ONCHAIN_SETTLEMENT_UNAVAILABLE",
+        "Chain-confirmed settlement is enabled but its settlement service is unavailable.",
+      );
+    }
+    if (
+      config.enableOnchainFillMirror &&
+      window.category === "crypto" &&
+      (user.accountKind !== "smart-account" || !user.sessionKeySecretEnc)
+    ) {
+      throw new ApiError(
+        403,
+        "ONCHAIN_ACCOUNT_REQUIRED",
+        "Crypto orders in chain-confirmed mode require a passkey smart account with an active session key.",
+      );
+    }
+    if (
+      config.enableOnchainFillMirror &&
+      window.category === "crypto" &&
+      window.onchain_open_status !== "confirmed" &&
+      !input.post_only
+    ) {
+      throw new ApiError(
+        409,
+        "ONCHAIN_WINDOW_NOT_READY",
+        "This crypto window cannot execute a fill until Stellar confirms it is open.",
+      );
     }
 
     const priceCents = priceStrToCents(input.price);
@@ -715,18 +796,51 @@ export class MatchingEngine {
     this.ordersByClientId.set(idempKey, order.orderId);
 
     // Match against resting book
+    let settlementFailed = false;
     for (const maker of candidates) {
       if (order.remainingCenti <= 0) break;
       if (maker.userId === order.userId) continue; // Self-trade prevention
       if (maker.status !== "resting" || maker.remainingCenti <= 0) continue;
+      if (config.enableOnchainFillMirror && window.category === "crypto") {
+        const makerUser = this.users.get(maker.userId);
+        if (
+          makerUser?.accountKind !== "smart-account" ||
+          !makerUser.sessionKeySecretEnc
+        ) {
+          continue;
+        }
+      }
 
       const fillCenti = Math.min(order.remainingCenti, maker.remainingCenti);
       const execPriceCents = this.determineExecutionPriceCents(order, maker);
-      this.executeMatch(window, order, maker, fillCenti, execPriceCents);
+      this.pendingFillOrders.add(order.orderId);
+      this.pendingFillOrders.add(maker.orderId);
+      try {
+        const settled = await this.executeMatch(
+          window,
+          order,
+          maker,
+          fillCenti,
+          execPriceCents,
+        );
+        if (!settled) {
+          settlementFailed = true;
+          break;
+        }
+      } catch {
+        settlementFailed = true;
+        break;
+      } finally {
+        this.pendingFillOrders.delete(order.orderId);
+        this.pendingFillOrders.delete(maker.orderId);
+      }
     }
 
     // Finalize order state after matching
-    if (order.remainingCenti === 0) {
+    if (settlementFailed) {
+      order.status = "canceled";
+      this.releaseOrderHolds(order);
+    } else if (order.remainingCenti === 0) {
       order.status = "executed";
       this.releaseOrderHolds(order);
     } else if (order.timeInForce === "immediate_or_cancel") {
@@ -737,6 +851,17 @@ export class MatchingEngine {
       this.recomputeRemainingHold(order, takerRate);
     }
     order.updatedTsMs = Date.now();
+
+    if (settlementFailed && order.fillCenti === 0) {
+      this.orders.delete(order.orderId);
+      this.ordersByClientId.delete(idempKey);
+      this.notifyPersist();
+      throw new ApiError(
+        503,
+        "ONCHAIN_SETTLEMENT_FAILED",
+        "The trade was not recorded because Stellar did not confirm settlement.",
+      );
+    }
 
     const record = this.toOrderRecord(order);
     this.wsHub.sendUserEvent(userId, "user_orders", "user_order", record);
@@ -749,7 +874,7 @@ export class MatchingEngine {
   /**
    * Quick dollar-budgeted buy/sell from the ticket UI (uses trade credit before cash for buys).
    */
-  quickMarketTrade(
+  async quickMarketTrade(
     userId: string,
     input: {
       market_ticker: string;
@@ -758,14 +883,14 @@ export class MatchingEngine {
       max_price?: string;
       client_order_id?: string;
     },
-  ): {
+  ): Promise<{
     order: OrderRecord;
     spent_dollars: string;
     credit_used_dollars: string;
     cash_used_dollars: string;
     contracts: string;
     avg_price: string;
-  } {
+  }> {
     const user = this.requireUser(userId);
     const window = this.windows.get(input.market_ticker);
     if (!window) {
@@ -804,7 +929,7 @@ export class MatchingEngine {
 
     let order: OrderRecord;
     try {
-      order = this.placeOrder(userId, {
+      order = await this.placeOrder(userId, {
         market_ticker: input.market_ticker,
         outcome: input.outcome,
         action: "buy",
@@ -859,6 +984,13 @@ export class MatchingEngine {
     if (!order || order.userId !== userId) {
       throw new ApiError(404, "ORDER_NOT_FOUND", "Order not found.");
     }
+    if (this.pendingFillOrders.has(orderId)) {
+      throw new ApiError(
+        409,
+        "SETTLEMENT_PENDING",
+        "This order is in a chain settlement attempt. Try canceling it again shortly.",
+      );
+    }
     if (order.status !== "resting") {
       return this.toOrderRecord(order);
     }
@@ -884,6 +1016,7 @@ export class MatchingEngine {
     const canceled: OrderRecord[] = [];
     for (const order of this.orders.values()) {
       if (order.userId !== userId || order.status !== "resting") continue;
+      if (this.pendingFillOrders.has(order.orderId)) continue;
       if (filter?.apiOnly && !order.isApiOrder) continue;
       if (filter?.market_ticker && order.marketTicker !== filter.market_ticker) continue;
       if (filter?.series_ticker) {
@@ -1276,11 +1409,11 @@ export class MatchingEngine {
     if (this.trades.length > 1000) this.trades.length = 1000;
   }
 
-  copyTake(
+  async copyTake(
     userId: string,
     takeId: string,
     amountDollars = COPY_TRADE_AMOUNT_DOLLARS,
-  ): {
+  ): Promise<{
     take: SocialTakeRecord;
     order: OrderRecord;
     spent_dollars: string;
@@ -1290,7 +1423,7 @@ export class MatchingEngine {
     avg_price: string;
     credited_copy: boolean;
     reward_points_awarded: number;
-  } {
+  }> {
     this.requireUser(userId);
     const take = this.getTakeById(takeId);
     if (!take) throw new ApiError(404, "NOT_FOUND", "Take not found");
@@ -1303,7 +1436,7 @@ export class MatchingEngine {
       throw new ApiError(400, "MARKET_NOT_OPEN", "No open window right now for that series.");
     }
 
-    const fill = this.quickMarketTrade(userId, {
+    const fill = await this.quickMarketTrade(userId, {
       market_ticker: openWin.ticker,
       outcome: take.outcome,
       amount_dollars: amountDollars,
@@ -1336,9 +1469,18 @@ export class MatchingEngine {
   getOrderbook(ticker: string): OrderbookSnapshot {
     const upBids = new Map<number, number>();
     const downBids = new Map<number, number>();
+    const marketWindow = this.windows.get(ticker);
+    const chainSettledCrypto =
+      config.enableOnchainFillMirror && marketWindow?.category === "crypto";
 
     for (const o of this.orders.values()) {
       if (o.marketTicker !== ticker || o.status !== "resting" || o.remainingCenti <= 0) continue;
+      if (chainSettledCrypto) {
+        const user = this.users.get(o.userId);
+        if (user?.accountKind !== "smart-account" || !user.sessionKeySecretEnc) {
+          continue;
+        }
+      }
       if (o.action === "buy") {
         const map = o.outcome === "up" ? upBids : downBids;
         map.set(o.priceCents, (map.get(o.priceCents) ?? 0) + o.remainingCenti);
@@ -1625,21 +1767,7 @@ export class MatchingEngine {
     this.persistHook = hook;
   }
 
-  setFillHook(
-    hook:
-      | ((event: {
-          window: MarketWindow;
-          taker: InternalOrder;
-          maker: InternalOrder;
-          fillCenti: number;
-          takerPriceCents: number;
-          takerFeeStroops: bigint;
-          makerRebateStroops: bigint;
-          takerFillId: string;
-          makerFillId: string;
-        }) => void)
-      | null,
-  ): void {
+  setFillHook(hook: FillHook | null): void {
     this.fillHook = hook;
   }
 
@@ -1678,26 +1806,6 @@ export class MatchingEngine {
     user.sessionKeySecretEnc = secretEnc;
     this.notifyPersist();
     return user;
-  }
-
-  recordFillOnchain(
-    fillIds: string[],
-    patch: {
-      onchain_tx?: string | null;
-      onchain_status: OnchainMirrorStatus;
-      onchain_method?: FillRecord["onchain_method"];
-    },
-  ): void {
-    const idSet = new Set(fillIds);
-    for (const fill of this.fills) {
-      if (!idSet.has(fill.fill_id)) continue;
-      if (patch.onchain_tx !== undefined) fill.onchain_tx = patch.onchain_tx;
-      fill.onchain_status = patch.onchain_status;
-      if (patch.onchain_method !== undefined) fill.onchain_method = patch.onchain_method;
-      const order = this.orders.get(fill.order_id);
-      if (order) this.wsHub.sendUserEvent(order.userId, "fill", "fill", fill);
-    }
-    this.notifyPersist();
   }
 
   recordPositionPayoutTx(userId: string, marketTicker: string, txHash: string): void {
@@ -1739,7 +1847,6 @@ export class MatchingEngine {
   dumpSnapshot(): EngineSnapshot {
     return {
       users: Array.from(this.users.values()).map((u) => ({ ...u })),
-      sessions: Array.from(this.sessionTokens.entries()).map(([token, userId]) => ({ token, userId })),
       apiKeys: Array.from(this.apiKeysByHash.values()).map((k) => ({ ...k })),
       windows: Array.from(this.windows.values()).map((w) => ({ ...w })),
       orders: Array.from(this.orders.values()).map((o) => ({ ...o })),
@@ -1756,6 +1863,8 @@ export class MatchingEngine {
   loadSnapshot(snapshot: EngineSnapshot): void {
     this.hydrating = true;
     try {
+      // Session tokens are ephemeral and never belong to a persisted snapshot.
+      this.sessionTokens.clear();
       for (const user of snapshot.users) {
         const hydrated: UserAccount = {
           ...user,
@@ -1768,9 +1877,6 @@ export class MatchingEngine {
         this.users.set(hydrated.userId, hydrated);
         this.usersByAddress.set(hydrated.stellarAddress, hydrated.userId);
         this.usersByUsername.set(hydrated.username.toLowerCase(), hydrated.userId);
-      }
-      for (const session of snapshot.sessions) {
-        this.sessionTokens.set(session.token, session.userId);
       }
       for (const key of snapshot.apiKeys) {
         this.apiKeysByHash.set(key.keyHash, { ...key });
@@ -1922,13 +2028,13 @@ export class MatchingEngine {
     return 100 - maker.priceCents;
   }
 
-  private executeMatch(
+  private async executeMatch(
     window: MarketWindow,
     taker: InternalOrder,
     maker: InternalOrder,
     fillCenti: number,
     takerPriceCents: number,
-  ): void {
+  ): Promise<boolean> {
     const takerUser = this.requireUser(taker.userId);
     const makerUser = this.requireUser(maker.userId);
     const takerRate = this.getUserTakerRate(takerUser);
@@ -1939,6 +2045,26 @@ export class MatchingEngine {
     const makerExecCents = maker.priceCents;
     const takerNotional = BigInt(fillCenti) * BigInt(takerPriceCents) * STROOPS_PER_CENT_PER_CENTI;
     const makerNotional = BigInt(fillCenti) * BigInt(makerExecCents) * STROOPS_PER_CENT_PER_CENTI;
+    const takerFillId = `fl_${this.fillSeq}`;
+    const makerFillId = `fl_${this.fillSeq + 1}`;
+    const onchainReceipt =
+      this.fillHook && window.category === "crypto"
+        ? await this.fillHook({
+            window,
+            taker,
+            maker,
+            fillCenti,
+            takerPriceCents,
+            takerFeeStroops: takerFee,
+            makerRebateStroops: makerRebate,
+            takerFillId,
+            makerFillId,
+          })
+        : null;
+    if (this.fillHook && window.category === "crypto" && !onchainReceipt) {
+      return false;
+    }
+    this.fillSeq += 2;
 
     // Settle cash & positions
     const takerPos = this.getOrCreatePosition(taker.userId, window.ticker, window.series_ticker);
@@ -2014,7 +2140,7 @@ export class MatchingEngine {
     const makerPostCenti = maker.outcome === "up" ? makerPos.upCenti : makerPos.downCenti;
 
     const takerFill: FillRecord = {
-      fill_id: `fl_${this.fillSeq++}`,
+      fill_id: takerFillId,
       order_id: taker.orderId,
       market_ticker: window.ticker,
       outcome: taker.outcome,
@@ -2026,13 +2152,13 @@ export class MatchingEngine {
       rebate: "0.0000",
       post_position: centiToContractsStr(takerPostCenti),
       ts_ms: tsMs,
-      onchain_tx: null,
-      onchain_status: "pending",
-      onchain_method: null,
+      onchain_tx: onchainReceipt?.txHash ?? null,
+      onchain_status: onchainReceipt ? "confirmed" : "skipped",
+      onchain_method: onchainReceipt?.method ?? null,
     };
 
     const makerFill: FillRecord = {
-      fill_id: `fl_${this.fillSeq++}`,
+      fill_id: makerFillId,
       order_id: maker.orderId,
       market_ticker: window.ticker,
       outcome: maker.outcome,
@@ -2044,9 +2170,9 @@ export class MatchingEngine {
       rebate: stroopsToDollarsStr(makerRebate, 4),
       post_position: centiToContractsStr(makerPostCenti),
       ts_ms: tsMs,
-      onchain_tx: null,
-      onchain_status: "pending",
-      onchain_method: null,
+      onchain_tx: onchainReceipt?.txHash ?? null,
+      onchain_status: onchainReceipt ? "confirmed" : "skipped",
+      onchain_method: onchainReceipt?.method ?? null,
     };
 
     this.fills.unshift(takerFill, makerFill);
@@ -2067,21 +2193,11 @@ export class MatchingEngine {
 
     this.wsHub.sendUserEvent(taker.userId, "fill", "fill", takerFill);
     this.wsHub.sendUserEvent(maker.userId, "fill", "fill", makerFill);
-    this.fillHook?.({
-      window,
-      taker,
-      maker,
-      fillCenti,
-      takerPriceCents,
-      takerFeeStroops: takerFee,
-      makerRebateStroops: makerRebate,
-      takerFillId: takerFill.fill_id,
-      makerFillId: makerFill.fill_id,
-    });
     this.wsHub.sendUserEvent(maker.userId, "user_orders", "user_order", this.toOrderRecord(maker));
     this.wsHub.sendUserEvent(taker.userId, "market_positions", "market_position", this.toPositionRecord(takerPos));
     this.wsHub.sendUserEvent(maker.userId, "market_positions", "market_position", this.toPositionRecord(makerPos));
     this.wsHub.broadcastMarketEvent("trade", "trade", window.ticker, window.series_ticker, pubTrade);
+    return true;
   }
 
   private releaseOrderHolds(order: InternalOrder): void {

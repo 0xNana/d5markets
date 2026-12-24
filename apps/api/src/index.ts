@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { Redis } from "ioredis";
-import { config } from "./config.js";
+import { assertProductionConfig, config } from "./config.js";
 import { WsHub } from "./services/ws-hub.js";
 import { StellarClient } from "./services/stellar-client.js";
 import { MatchingEngine } from "./services/matching-engine.js";
@@ -15,16 +15,24 @@ import { createApiRouter } from "./routes/api.js";
 import { createX402Router } from "./routes/x402.js";
 import { createRelayerRouter } from "./routes/relayer.js";
 import { OnchainSettlementService } from "./services/onchain-settlement.js";
+import type { RateLimitStore } from "./middleware/rate-limit.js";
 
 async function main(): Promise<void> {
+  assertProductionConfig();
   const app = express();
+  if (config.trustProxyHops > 0) app.set("trust proxy", config.trustProxyHops);
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-  const corsOrigins = [
-    "https://d5markets.vercel.app",
-    ...config.corsOrigin.split(",").map((origin) => origin.trim()).filter(Boolean),
-  ];
-  app.use(cors({ origin: config.corsOrigin === "*" ? true : corsOrigins, credentials: true }));
-  app.use(express.json());
+  const corsOrigins = Array.from(
+    new Set([
+      "https://d5markets.vercel.app",
+      ...config.corsOrigin
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter((origin) => origin && origin !== "*"),
+    ]),
+  );
+  app.use(cors({ origin: corsOrigins }));
+  app.use(express.json({ limit: "64kb" }));
 
   // Optional Redis connection for pub/sub & health checks (non-fatal if offline)
   let redisConnected = false;
@@ -43,6 +51,22 @@ async function main(): Promise<void> {
   } catch {
     console.warn("[redis] Unavailable — running with in-memory orderbook & feed");
   }
+  const rateLimitStore: RateLimitStore | undefined = redisConnected
+    ? {
+        async increment(key, windowMs) {
+          const result = (await redis.eval(
+            "local count = redis.call('INCR', KEYS[1]); if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]); end; local ttl = redis.call('PTTL', KEYS[1]); return {count, ttl}",
+            1,
+            `d5:rate-limit:${key}`,
+            windowMs,
+          )) as [number | string, number | string];
+          return {
+            count: Number(result[0]),
+            resetAfterMs: Math.max(1, Number(result[1])),
+          };
+        },
+      }
+    : undefined;
 
   const wsHub = new WsHub();
   const stellar = new StellarClient();
@@ -91,6 +115,27 @@ async function main(): Promise<void> {
   });
 
   const onchain = new OnchainSettlementService(engine, stellar);
+  if (config.enableOnchainFillMirror) {
+    if (!config.enableOnchainTx) {
+      throw new Error(
+        "ENABLE_ONCHAIN_FILL_MIRROR requires ENABLE_ONCHAIN_TX=true",
+      );
+    }
+    if (!stellar.operatorKeypair && !stellar.adminKeypair) {
+      throw new Error(
+        "ENABLE_ONCHAIN_FILL_MIRROR requires OPERATOR_SECRET_KEY or ADMIN_SECRET_KEY",
+      );
+    }
+    const [settlementContractExists, vaultContractExists] = await Promise.all([
+      stellar.contractExists(config.marketSettlementContractId),
+      stellar.contractExists(config.vaultContractId),
+    ]);
+    if (!settlementContractExists || !vaultContractExists) {
+      throw new Error(
+        "ENABLE_ONCHAIN_FILL_MIRROR requires deployed MarketSettlement and D5Vault contracts on the configured Stellar network",
+      );
+    }
+  }
   engine.ensureUser({
     userId: "usr_mm_quoter",
     username: "D5_MarketMaker",
@@ -99,11 +144,12 @@ async function main(): Promise<void> {
     initialCreditStroops: 0n,
     accountKind: "bot",
   });
-  onchain.bindMarketMakerAddresses();
-  void onchain.ensureMarketMakerVaultInventory();
-  engine.setFillHook((event) => {
-    void onchain.mirrorFill(event);
-  });
+  if (config.enableOnchainFillMirror) {
+    engine.setFillHook((event) => onchain.mirrorFill(event));
+    console.warn(
+      "[onchain] Chain-confirmed fill settlement is enabled for supported crypto windows; unconfirmed fills fail closed.",
+    );
+  }
 
   const scheduler = new WindowScheduler(engine, stellar, wsHub, onchain);
 
@@ -120,8 +166,8 @@ async function main(): Promise<void> {
   });
 
   app.use("/trade-api/v1/x402", createX402Router(engine, stellar));
-  app.use("/trade-api/v1/relayer", createRelayerRouter(stellar));
-  app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn));
+  app.use("/trade-api/v1/relayer", createRelayerRouter(stellar, engine, rateLimitStore));
+  app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn, rateLimitStore));
 
   const server = http.createServer(app);
   server.on("upgrade", (req, socket, head) => {

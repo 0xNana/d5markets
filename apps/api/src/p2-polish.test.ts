@@ -53,13 +53,13 @@ function makeWindow(params: {
   };
 }
 
-function seedLiquidity(engine: MatchingEngine, ticker: string): void {
+async function seedLiquidity(engine: MatchingEngine, ticker: string): Promise<void> {
   const ladder: Array<{ outcome: "up" | "down"; price: string }> = [
     { outcome: "up", price: "0.48" },
     { outcome: "down", price: "0.48" },
   ];
   for (const [i, leg] of ladder.entries()) {
-    engine.placeOrder("usr_mm_bot", {
+    await engine.placeOrder("usr_mm_bot", {
       market_ticker: ticker,
       outcome: leg.outcome,
       action: "buy",
@@ -72,7 +72,10 @@ function seedLiquidity(engine: MatchingEngine, ticker: string): void {
   }
 }
 
-function openSeriesWindows(engine: MatchingEngine, closeTsMs = Date.now() + 240_000): void {
+async function openSeriesWindows(
+  engine: MatchingEngine,
+  closeTsMs = Date.now() + 240_000,
+): Promise<void> {
   for (const series of DEFAULT_SERIES) {
     const ticker = `${series.series_ticker}-test`;
     engine.upsertWindow(
@@ -83,14 +86,136 @@ function openSeriesWindows(engine: MatchingEngine, closeTsMs = Date.now() + 240_
         closeTsMs,
       }),
     );
-    seedLiquidity(engine, ticker);
+    await seedLiquidity(engine, ticker);
   }
 }
 
 describe("P2.1 labeled demo takes and fills", () => {
-  it("seeds labeled demo activity once and stays idempotent", () => {
+  it("keeps ordinary fills off-chain when no settlement hook is enabled", async () => {
     const engine = new MatchingEngine(new WsHub());
-    openSeriesWindows(engine);
+    engine.upsertWindow(
+      makeWindow({
+        ticker: "btc-5m-fill-mode",
+        seriesTicker: "btc-5m",
+        symbol: "BTC",
+        closeTsMs: Date.now() + 60_000,
+      }),
+    );
+    await seedLiquidity(engine, "btc-5m-fill-mode");
+    const trader = engine.ensureUser({
+      userId: "usr_fill_mode",
+      username: "FillMode",
+      stellarAddress: "GFILLMODETESTACCOUNT0000000000000000000000000001",
+      initialCashStroops: 1_000n * 10_000_000n,
+    });
+
+    await engine.quickMarketTrade(trader.userId, {
+      market_ticker: "btc-5m-fill-mode",
+      outcome: "up",
+      amount_dollars: 5,
+    });
+
+    assert.ok(engine.getFillsForUser(trader.userId).every((fill) => fill.onchain_status === "skipped"));
+  });
+
+  it("does not publish or debit an on-chain fill when settlement fails", async () => {
+    const engine = new MatchingEngine(new WsHub());
+    engine.upsertWindow(
+      makeWindow({
+        ticker: "btc-5m-fail-closed",
+        seriesTicker: "btc-5m",
+        symbol: "BTC",
+        closeTsMs: Date.now() + 60_000,
+      }),
+    );
+    await seedLiquidity(engine, "btc-5m-fail-closed");
+    const trader = engine.ensureUser({
+      userId: "usr_fail_closed",
+      username: "FailClosed",
+      stellarAddress: "GFAILCLOSEDTESTACCOUNT00000000000000000000000001",
+      initialCashStroops: 1_000n * 10_000_000n,
+    });
+    const cashBefore = trader.cashStroops;
+    engine.setFillHook(async () => null);
+
+    await assert.rejects(
+      engine.quickMarketTrade(trader.userId, {
+        market_ticker: "btc-5m-fail-closed",
+        outcome: "up",
+        amount_dollars: 5,
+      }),
+      { code: "ONCHAIN_SETTLEMENT_FAILED" },
+    );
+
+    assert.equal(trader.cashStroops, cashBefore);
+    assert.equal(engine.getFillsForUser(trader.userId).length, 0);
+    assert.equal(engine.getOrderbook("btc-5m-fail-closed").down[0]?.[1], "200.00");
+  });
+
+  it("publishes a crypto fill only after the contract receipt arrives", async () => {
+    const engine = new MatchingEngine(new WsHub());
+    engine.upsertWindow(
+      makeWindow({
+        ticker: "btc-5m-chain-confirmed",
+        seriesTicker: "btc-5m",
+        symbol: "BTC",
+        closeTsMs: Date.now() + 60_000,
+      }),
+    );
+    const maker = await engine.placeOrder("usr_mm_bot", {
+      market_ticker: "btc-5m-chain-confirmed",
+      outcome: "down",
+      action: "buy",
+      price: "0.48",
+      count: "100.00",
+      time_in_force: "good_till_canceled",
+      post_only: true,
+      client_order_id: "maker-chain-confirmed",
+    });
+    const trader = engine.ensureUser({
+      userId: "usr_chain_confirmed",
+      username: "ChainConfirmed",
+      stellarAddress: "GCHAINCONFIRMEDTESTACCOUNT00000000000000000000001",
+      initialCashStroops: 1_000n * 10_000_000n,
+    });
+    let beginSettlement!: () => void;
+    let confirmSettlement!: () => void;
+    const started = new Promise<void>((resolve) => {
+      beginSettlement = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      confirmSettlement = resolve;
+    });
+    engine.setFillHook(async () => {
+      beginSettlement();
+      await gate;
+      return { txHash: "stellar-testnet-fill-hash", method: "mint_pair" };
+    });
+
+    const trade = engine.quickMarketTrade(trader.userId, {
+      market_ticker: "btc-5m-chain-confirmed",
+      outcome: "up",
+      amount_dollars: 5,
+    });
+    await started;
+
+    assert.equal(engine.getFillsForUser(trader.userId).length, 0);
+    assert.throws(
+      () => engine.cancelOrder("usr_mm_bot", maker.order_id),
+      { code: "SETTLEMENT_PENDING" },
+    );
+
+    confirmSettlement();
+    await trade;
+    const [fill] = engine.getFillsForUser(trader.userId);
+    assert.equal(fill?.onchain_status, "confirmed");
+    assert.equal(fill?.onchain_tx, "stellar-testnet-fill-hash");
+    assert.equal(fill?.onchain_method, "mint_pair");
+  });
+
+  it("seeds labeled demo activity once and stays idempotent", async () => {
+    const engine = new MatchingEngine(new WsHub());
+    await openSeriesWindows(engine);
 
     const first = seedDemoSocialActivity(engine);
     const second = seedDemoSocialActivity(engine);
@@ -119,9 +244,9 @@ describe("P2.1 labeled demo takes and fills", () => {
 });
 
 describe("P2.5 copies_count and copy-trade rewards", () => {
-  it("increments copies_count once, awards author points, and survives snapshot restore", () => {
+  it("increments copies_count once, awards author points, and survives snapshot restore", async () => {
     const engine = new MatchingEngine(new WsHub());
-    openSeriesWindows(engine);
+    await openSeriesWindows(engine);
     seedDemoSocialActivity(engine);
 
     const author = engine.ensureUser({
@@ -146,13 +271,13 @@ describe("P2.5 copies_count and copy-trade rewards", () => {
     });
     const pointsBefore = engine.requireUser(author.userId).rewardPoints;
 
-    const first = engine.copyTake(copier.userId, take.take_id, 5);
+    const first = await engine.copyTake(copier.userId, take.take_id, 5);
     assert.equal(first.credited_copy, true);
     assert.equal(first.take.copies_count, 1);
     assert.equal(first.reward_points_awarded, 5);
     assert.equal(engine.requireUser(author.userId).rewardPoints, pointsBefore + 5);
 
-    const second = engine.copyTake(copier.userId, take.take_id, 5);
+    const second = await engine.copyTake(copier.userId, take.take_id, 5);
     assert.equal(second.credited_copy, false);
     assert.equal(second.take.copies_count, 1);
     assert.equal(engine.requireUser(author.userId).rewardPoints, pointsBefore + 5);
@@ -160,7 +285,7 @@ describe("P2.5 copies_count and copy-trade rewards", () => {
     const restored = new MatchingEngine(new WsHub());
     restored.loadSnapshot(engine.dumpSnapshot());
     assert.equal(restored.getTakeById(take.take_id)?.copies_count, 1);
-    const third = restored.copyTake(copier.userId, take.take_id, 5);
+    const third = await restored.copyTake(copier.userId, take.take_id, 5);
     assert.equal(third.credited_copy, false);
     assert.equal(third.take.copies_count, 1);
   });
@@ -202,7 +327,7 @@ describe("P2.4 Boost docs and constants", () => {
 });
 
 describe("P2.6 sliding tournament", () => {
-  it("ranks settled demo-cash ROI inside a real 7-day window and drops fake prizes", () => {
+  it("ranks settled demo-cash ROI inside a real 7-day window and drops fake prizes", async () => {
     const engine = new MatchingEngine(new WsHub());
     const now = Date.now();
     engine.upsertWindow(
@@ -213,7 +338,7 @@ describe("P2.6 sliding tournament", () => {
         closeTsMs: now + 60_000,
       }),
     );
-    seedLiquidity(engine, "btc-5m-recent");
+    await seedLiquidity(engine, "btc-5m-recent");
 
     const trader = engine.ensureUser({
       userId: "usr_tourn",
@@ -221,7 +346,7 @@ describe("P2.6 sliding tournament", () => {
       stellarAddress: "GTOURNTRADERTESTACCOUNT0000000000000000000000000003",
       initialCashStroops: 1_000n * 10_000_000n,
     });
-    engine.quickMarketTrade(trader.userId, {
+    await engine.quickMarketTrade(trader.userId, {
       market_ticker: "btc-5m-recent",
       outcome: "up",
       amount_dollars: 60,

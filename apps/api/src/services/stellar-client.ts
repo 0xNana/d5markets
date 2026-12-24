@@ -17,7 +17,11 @@ import {
   signAuthEntryWithSigners,
 } from "smart-account-kit";
 import { config } from "../config.js";
-import { decryptSecret, isClassicAddress, isContractAddress } from "./session-crypto.js";
+import {
+  decryptSecret,
+  isClassicAddress,
+  isContractAddress,
+} from "./session-crypto.js";
 import {
   decodeOnchainMarketWindow,
   type OnchainMarketWindow,
@@ -61,10 +65,18 @@ export class StellarClient {
   readonly rpc: RpcServer;
   readonly operatorKeypair: Keypair | null;
   readonly adminKeypair: Keypair | null;
-  private lastKnownPrices = new Map<string, number>(Object.entries(DEFAULT_BASE_PRICES));
+  private lastKnownPrices = new Map<string, number>(
+    Object.entries(DEFAULT_BASE_PRICES),
+  );
   private lastPriceSources = new Map<string, PriceSource>();
-  private reflectorAnchors = new Map<string, { price: number; fetchedAtMs: number }>();
-  private priceHistory = new Map<string, Array<{ price: number; t_ms: number }>>();
+  private reflectorAnchors = new Map<
+    string,
+    { price: number; fetchedAtMs: number }
+  >();
+  private priceHistory = new Map<
+    string,
+    Array<{ price: number; t_ms: number }>
+  >();
   private reflectorDecimals: number | null = null;
   private txQueue: Promise<unknown> = Promise.resolve();
 
@@ -96,9 +108,12 @@ export class StellarClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1400);
     try {
-      const res = await fetch(`https://api.coinbase.com/v2/prices/${symbol}-USD/spot`, {
-        signal: controller.signal,
-      });
+      const res = await fetch(
+        `https://api.coinbase.com/v2/prices/${symbol}-USD/spot`,
+        {
+          signal: controller.signal,
+        },
+      );
       if (!res.ok) return null;
       const json = (await res.json()) as { data?: { amount?: string } };
       const parsed = Number(json.data?.amount);
@@ -120,7 +135,12 @@ export class StellarClient {
     const upper = symbol.toUpperCase();
     const now = Date.now();
     const isCrypto = CRYPTO_SYMBOLS.has(upper);
-    const decimals = upper === "XLM" ? 4 : ["BTC", "ETH", "OPENAI", "ANTHROPIC"].includes(upper) ? 2 : 4;
+    const decimals =
+      upper === "XLM"
+        ? 4
+        : ["BTC", "ETH", "OPENAI", "ANTHROPIC"].includes(upper)
+          ? 2
+          : 4;
 
     if (isCrypto && config.reflectorOracleId) {
       const cached = this.reflectorAnchors.get(upper);
@@ -130,7 +150,10 @@ export class StellarClient {
         try {
           const fresh = await this.simulateReflectorLastPrice(upper);
           if (fresh !== null && fresh > 0) {
-            this.reflectorAnchors.set(upper, { price: fresh, fetchedAtMs: now });
+            this.reflectorAnchors.set(upper, {
+              price: fresh,
+              fetchedAtMs: now,
+            });
             reflectorPrice = fresh;
           }
         } catch {
@@ -140,7 +163,12 @@ export class StellarClient {
       if (reflectorPrice !== null && reflectorPrice > 0) {
         const snapped = Number(reflectorPrice.toFixed(decimals));
         this.recordPricePoint(upper, snapped, "reflector");
-        return { symbol: upper, price: snapped, timestampMs: now, source: "reflector" };
+        return {
+          symbol: upper,
+          price: snapped,
+          timestampMs: now,
+          source: "reflector",
+        };
       }
     }
 
@@ -149,19 +177,34 @@ export class StellarClient {
       if (coinbaseSpot !== null) {
         const snapped = Number(coinbaseSpot.toFixed(decimals));
         this.recordPricePoint(upper, snapped, "spot-feed");
-        return { symbol: upper, price: snapped, timestampMs: now, source: "spot-feed" };
+        return {
+          symbol: upper,
+          price: snapped,
+          timestampMs: now,
+          source: "spot-feed",
+        };
       }
     }
 
-    const prev = this.lastKnownPrices.get(upper) ?? DEFAULT_BASE_PRICES[upper] ?? 100;
+    const prev =
+      this.lastKnownPrices.get(upper) ?? DEFAULT_BASE_PRICES[upper] ?? 100;
     const targetAnchor = DEFAULT_BASE_PRICES[upper] ?? prev;
-    const volFactor = upper === "XLM" ? 0.0012 : ["OPENAI", "ANTHROPIC"].includes(upper) ? 0.0005 : 0.00075;
+    const volFactor =
+      upper === "XLM"
+        ? 0.0012
+        : ["OPENAI", "ANTHROPIC"].includes(upper)
+          ? 0.0005
+          : 0.00075;
     const reversion = (targetAnchor - prev) * 0.12;
     const shock = (Math.random() - 0.497) * prev * volFactor;
-    let next = Number(Math.max(prev + reversion + shock, 0.0001).toFixed(decimals));
+    let next = Number(
+      Math.max(prev + reversion + shock, 0.0001).toFixed(decimals),
+    );
     if (next === prev) {
       const step = 10 ** -decimals;
-      next = Number((prev + (Math.random() >= 0.5 ? step : -step)).toFixed(decimals));
+      next = Number(
+        (prev + (Math.random() >= 0.5 ? step : -step)).toFixed(decimals),
+      );
     }
 
     this.recordPricePoint(upper, next, "synthetic");
@@ -199,7 +242,11 @@ export class StellarClient {
     return this.priceHistory.get(symbol.toUpperCase()) ?? [];
   }
 
-  private recordPricePoint(symbol: string, price: number, source: PriceSource): void {
+  private recordPricePoint(
+    symbol: string,
+    price: number,
+    source: PriceSource,
+  ): void {
     this.lastKnownPrices.set(symbol, price);
     this.lastPriceSources.set(symbol, source);
     const arr = this.priceHistory.get(symbol) ?? [];
@@ -213,7 +260,9 @@ export class StellarClient {
     this.priceHistory.set(symbol, arr);
   }
 
-  private async simulateReflectorLastPrice(symbol: string): Promise<number | null> {
+  private async simulateReflectorLastPrice(
+    symbol: string,
+  ): Promise<number | null> {
     if (!config.reflectorOracleId) return null;
     const dummyAccount = this.simulationAccount();
 
@@ -232,7 +281,8 @@ export class StellarClient {
         .build();
       const decSim = await this.rpc.simulateTransaction(decTx);
       if (Api.isSimulationSuccess(decSim) && decSim.result?.retval) {
-        this.reflectorDecimals = Number(scValToNative(decSim.result.retval)) || 14;
+        this.reflectorDecimals =
+          Number(scValToNative(decSim.result.retval)) || 14;
       } else {
         this.reflectorDecimals = 14;
       }
@@ -280,7 +330,9 @@ export class StellarClient {
     signer: Keypair;
   }): Promise<ConfirmedTx | null> {
     if (!config.enableOnchainTx || !params.contractId) {
-      console.warn(`[stellar] ${params.method} skipped: on-chain tx disabled or contract id missing`);
+      console.warn(
+        `[stellar] ${params.method} skipped: on-chain tx disabled or contract id missing`,
+      );
       return null;
     }
 
@@ -310,7 +362,10 @@ export class StellarClient {
         prepared.sign(params.signer);
         const sendRes = await this.rpc.sendTransaction(prepared);
         if (sendRes.status === "ERROR") {
-          console.error(`[stellar] ${params.method} submission failed:`, sendRes);
+          console.error(
+            `[stellar] ${params.method} submission failed:`,
+            sendRes,
+          );
           return null;
         }
 
@@ -327,13 +382,19 @@ export class StellarClient {
         console.log(`[stellar] ${params.method} confirmed: ${sendRes.hash}`);
         return { hash: sendRes.hash, status: "confirmed" };
       } catch (err) {
-        console.error(`[stellar] ${params.method} failed:`, (err as Error).message);
+        console.error(
+          `[stellar] ${params.method} failed:`,
+          (err as Error).message,
+        );
         return null;
       }
     });
   }
 
-  async simulateComputeWindowPrice(symbol: string, boundaryTs: number): Promise<boolean> {
+  async simulateComputeWindowPrice(
+    symbol: string,
+    boundaryTs: number,
+  ): Promise<boolean> {
     const priced = await this.readOracleGuardWindowPrice(symbol, boundaryTs);
     return priced !== null;
   }
@@ -347,16 +408,27 @@ export class StellarClient {
     symbol: string,
     boundaryTs: number,
   ): Promise<{ price: number; decimals: number; isFallback: boolean } | null> {
-    if (!config.oracleGuardContractId.startsWith("C") || !CRYPTO_SYMBOLS.has(symbol.toUpperCase())) {
+    if (
+      !config.oracleGuardContractId.startsWith("C") ||
+      !CRYPTO_SYMBOLS.has(symbol.toUpperCase())
+    ) {
       return null;
     }
     const upper = symbol.toUpperCase();
     try {
-      const cached = await this.simulateOracleGuardCall("get_window_price", upper, boundaryTs);
+      const cached = await this.simulateOracleGuardCall(
+        "get_window_price",
+        upper,
+        boundaryTs,
+      );
       const cachedPrice = this.decodeGuardedPrice(cached);
       if (cachedPrice) return cachedPrice;
 
-      const computed = await this.simulateOracleGuardCall("compute_window_price", upper, boundaryTs);
+      const computed = await this.simulateOracleGuardCall(
+        "compute_window_price",
+        upper,
+        boundaryTs,
+      );
       return this.decodeGuardedPrice(computed);
     } catch (err) {
       console.warn(
@@ -415,7 +487,12 @@ export class StellarClient {
     if (rec.price === undefined || rec.price === null) return null;
     const raw = Number(rec.price);
     const decimals = Number(rec.decimals ?? 4);
-    if (!Number.isFinite(raw) || raw <= 0 || !Number.isFinite(decimals) || decimals < 0) {
+    if (
+      !Number.isFinite(raw) ||
+      raw <= 0 ||
+      !Number.isFinite(decimals) ||
+      decimals < 0
+    ) {
       return null;
     }
     const price = raw / 10 ** decimals;
@@ -480,7 +557,10 @@ export class StellarClient {
     boundaryTs: number;
     fallbackPrice: number;
   }): Promise<boolean> {
-    const available = await this.simulateComputeWindowPrice(params.symbol, params.boundaryTs);
+    const available = await this.simulateComputeWindowPrice(
+      params.symbol,
+      params.boundaryTs,
+    );
     if (available) return true;
     console.warn(
       `[stellar] Reflector samples insufficient for ${params.symbol}@${params.boundaryTs}; recording OracleGuard fallback`,
@@ -498,7 +578,9 @@ export class StellarClient {
     args: xdr.ScVal[],
   ): Promise<ConfirmedTx | null> {
     if (!this.operatorKeypair || !config.marketSettlementContractId) {
-      console.warn(`[stellar] ${method} skipped: operator key or MarketSettlement id missing`);
+      console.warn(
+        `[stellar] ${method} skipped: operator key or MarketSettlement id missing`,
+      );
       return null;
     }
     return this.invokeContract({
@@ -542,9 +624,11 @@ export class StellarClient {
   ): Promise<OnchainMarketWindow | null> {
     if (!config.marketSettlementContractId.startsWith("C")) return null;
     try {
-      const decoded = await this.simulateRead(config.marketSettlementContractId, "get_window", [
-        nativeToScVal(windowId, { type: "symbol" }),
-      ]);
+      const decoded = await this.simulateRead(
+        config.marketSettlementContractId,
+        "get_window",
+        [nativeToScVal(windowId, { type: "symbol" })],
+      );
       return decodeOnchainMarketWindow(decoded);
     } catch (err) {
       console.warn(
@@ -559,12 +643,17 @@ export class StellarClient {
     try {
       const confirmed = await this.rpc.pollTransaction(hash, { attempts: 20 });
       if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
-        console.error(`[stellar] tx ${hash} confirmation failed (${confirmed.status})`);
+        console.error(
+          `[stellar] tx ${hash} confirmation failed (${confirmed.status})`,
+        );
         return null;
       }
       return { hash, status: "confirmed" };
     } catch (err) {
-      console.error(`[stellar] tx ${hash} poll failed:`, (err as Error).message);
+      console.error(
+        `[stellar] tx ${hash} poll failed:`,
+        (err as Error).message,
+      );
       return null;
     }
   }
@@ -580,10 +669,16 @@ export class StellarClient {
   }
 
   async readVaultBalance(userAddress: string): Promise<bigint | null> {
-    if (!config.vaultContractId.startsWith("C") || !isOnchainAddress(userAddress)) return null;
-    const decoded = await this.simulateRead(config.vaultContractId, "balance_of", [
-      nativeToScVal(userAddress, { type: "address" }),
-    ]);
+    if (
+      !config.vaultContractId.startsWith("C") ||
+      !isOnchainAddress(userAddress)
+    )
+      return null;
+    const decoded = await this.simulateRead(
+      config.vaultContractId,
+      "balance_of",
+      [nativeToScVal(userAddress, { type: "address" })],
+    );
     if (decoded === null || decoded === undefined) return 0n;
     try {
       return BigInt(decoded as string | number | bigint);
@@ -592,8 +687,12 @@ export class StellarClient {
     }
   }
 
-  async readTokenBalance(tokenContractId: string, userAddress: string): Promise<bigint | null> {
-    if (!tokenContractId.startsWith("C") || !isOnchainAddress(userAddress)) return null;
+  async readTokenBalance(
+    tokenContractId: string,
+    userAddress: string,
+  ): Promise<bigint | null> {
+    if (!tokenContractId.startsWith("C") || !isOnchainAddress(userAddress))
+      return null;
     const decoded = await this.simulateRead(tokenContractId, "balance", [
       nativeToScVal(userAddress, { type: "address" }),
     ]);
@@ -706,24 +805,36 @@ export class StellarClient {
     });
   }
 
-  async settlePayoutBatchOnchain(windowId: string, users: string[]): Promise<ConfirmedTx | null> {
+  async settlePayoutBatchOnchain(
+    windowId: string,
+    users: string[],
+  ): Promise<ConfirmedTx | null> {
     if (users.length === 0) return null;
     return this.invokeMarketSettlement("settle_payout_batch", [
       nativeToScVal(windowId, { type: "symbol" }),
-      xdr.ScVal.scvVec(users.map((addr) => nativeToScVal(addr, { type: "address" }))),
+      xdr.ScVal.scvVec(
+        users.map((addr) => nativeToScVal(addr, { type: "address" })),
+      ),
     ]);
   }
 
-  async submitRelayerFuncAuth(funcB64: string, authB64: string[]): Promise<ConfirmedTx | null> {
+  async submitRelayerFuncAuth(
+    funcB64: string,
+    authB64: string[],
+  ): Promise<ConfirmedTx | null> {
     const feePayer = this.operatorKeypair ?? this.adminKeypair;
     if (!feePayer) {
-      console.error("[relayer] OPERATOR_SECRET_KEY or ADMIN_SECRET_KEY is required to sponsor fees");
+      console.error(
+        "[relayer] OPERATOR_SECRET_KEY or ADMIN_SECRET_KEY is required to sponsor fees",
+      );
       return null;
     }
     return this.enqueue(async () => {
       try {
         const func = xdr.HostFunction.fromXDR(funcB64, "base64");
-        const auth = authB64.map((entry) => xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64"));
+        const auth = authB64.map((entry) =>
+          xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64"),
+        );
         const account = await this.rpc.getAccount(feePayer.publicKey());
         const rawTx = new TransactionBuilder(account, {
           fee: "1000000",
@@ -733,47 +844,30 @@ export class StellarClient {
           .setTimeout(60)
           .build();
         const prepared = await this.rpc.prepareTransaction(rawTx);
+        if (BigInt(prepared.fee) > BigInt(config.relayerMaxFeeStroops)) {
+          console.error(
+            "[relayer] prepared transaction exceeds RELAYER_MAX_FEE_STROOPS",
+          );
+          return null;
+        }
         prepared.sign(feePayer);
         const sendRes = await this.rpc.sendTransaction(prepared);
         if (sendRes.status === "ERROR") {
           console.error("[relayer] func/auth submission failed:", sendRes);
           return null;
         }
-        const confirmed = await this.rpc.pollTransaction(sendRes.hash, { attempts: 20 });
+        const confirmed = await this.rpc.pollTransaction(sendRes.hash, {
+          attempts: 20,
+        });
         if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
-          console.error(`[relayer] confirmation failed (${confirmed.status}): ${sendRes.hash}`);
+          console.error(
+            `[relayer] confirmation failed (${confirmed.status}): ${sendRes.hash}`,
+          );
           return null;
         }
         return { hash: sendRes.hash, status: "confirmed" };
       } catch (err) {
         console.error("[relayer] func/auth failed:", (err as Error).message);
-        return null;
-      }
-    });
-  }
-
-  async submitRelayerXdr(xdrB64: string): Promise<ConfirmedTx | null> {
-    const feePayer = this.operatorKeypair ?? this.adminKeypair;
-    if (!feePayer) {
-      console.error("[relayer] OPERATOR_SECRET_KEY or ADMIN_SECRET_KEY is required to sponsor fees");
-      return null;
-    }
-    return this.enqueue(async () => {
-      try {
-        const tx = TransactionBuilder.fromXDR(xdrB64, config.stellarNetworkPassphrase);
-        const sendRes = await this.rpc.sendTransaction(tx);
-        if (sendRes.status === "ERROR") {
-          console.error("[relayer] xdr submission failed:", sendRes);
-          return null;
-        }
-        const confirmed = await this.rpc.pollTransaction(sendRes.hash, { attempts: 20 });
-        if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
-          console.error(`[relayer] xdr confirmation failed (${confirmed.status}): ${sendRes.hash}`);
-          return null;
-        }
-        return { hash: sendRes.hash, status: "confirmed" };
-      } catch (err) {
-        console.error("[relayer] xdr failed:", (err as Error).message);
         return null;
       }
     });
@@ -808,12 +902,16 @@ export class StellarClient {
     signers: AuthSigner[];
   }): Promise<ConfirmedTx | null> {
     if (!config.enableOnchainTx || !params.contractId.startsWith("C")) {
-      console.warn(`[stellar] ${params.method} skipped: on-chain tx disabled or contract id missing`);
+      console.warn(
+        `[stellar] ${params.method} skipped: on-chain tx disabled or contract id missing`,
+      );
       return null;
     }
     const feePayer = this.operatorKeypair ?? this.adminKeypair;
     if (!feePayer) {
-      console.error(`[stellar] ${params.method} skipped: operator/admin key missing`);
+      console.error(
+        `[stellar] ${params.method} skipped: operator/admin key missing`,
+      );
       return null;
     }
 
@@ -846,16 +944,22 @@ export class StellarClient {
           }
           const signer = params.signers.find((s) => s.address === address);
           if (!signer) {
-            console.error(`[stellar] ${params.method} missing signer for ${address}`);
+            console.error(
+              `[stellar] ${params.method} missing signer for ${address}`,
+            );
             return null;
           }
-          signedAuth.push(await signAuthEntryForAddress(entry, signer, expiration));
+          signedAuth.push(
+            await signAuthEntryForAddress(entry, signer, expiration),
+          );
         }
 
         const refreshed = await this.rpc.getAccount(feePayer.publicKey());
         const invokeBody = contract.call(params.method, ...params.args).body;
         if (invokeBody.type !== "invokeHostFunction") {
-          console.error(`[stellar] ${params.method} did not produce an invokeHostFunction operation`);
+          console.error(
+            `[stellar] ${params.method} did not produce an invokeHostFunction operation`,
+          );
           return null;
         }
         const hostFunction = invokeBody.invokeHostFunctionOp.hostFunction;
@@ -863,7 +967,12 @@ export class StellarClient {
           fee: "1000000",
           networkPassphrase: config.stellarNetworkPassphrase,
         })
-          .addOperation(Operation.invokeHostFunction({ func: hostFunction, auth: signedAuth }))
+          .addOperation(
+            Operation.invokeHostFunction({
+              func: hostFunction,
+              auth: signedAuth,
+            }),
+          )
           .setTimeout(45)
           .build();
 
@@ -871,10 +980,15 @@ export class StellarClient {
         prepared.sign(feePayer);
         const sendRes = await this.rpc.sendTransaction(prepared);
         if (sendRes.status === "ERROR") {
-          console.error(`[stellar] ${params.method} submission failed:`, sendRes);
+          console.error(
+            `[stellar] ${params.method} submission failed:`,
+            sendRes,
+          );
           return null;
         }
-        const confirmed = await this.rpc.pollTransaction(sendRes.hash, { attempts: 24 });
+        const confirmed = await this.rpc.pollTransaction(sendRes.hash, {
+          attempts: 24,
+        });
         if (confirmed.status !== Api.GetTransactionStatus.SUCCESS) {
           console.error(
             `[stellar] ${params.method} confirmation failed (${confirmed.status}): ${sendRes.hash}`,
@@ -884,7 +998,10 @@ export class StellarClient {
         console.log(`[stellar] ${params.method} confirmed: ${sendRes.hash}`);
         return { hash: sendRes.hash, status: "confirmed" };
       } catch (err) {
-        console.error(`[stellar] ${params.method} failed:`, (err as Error).message);
+        console.error(
+          `[stellar] ${params.method} failed:`,
+          (err as Error).message,
+        );
         return null;
       }
     });
@@ -912,7 +1029,9 @@ function authEntryAddress(entry: xdr.SorobanAuthorizationEntry): string | null {
       return Address.fromScAddress(creds.addressV2.address).toString();
     }
     if (creds.type === "sorobanCredentialsAddressWithDelegates") {
-      return Address.fromScAddress(creds.addressWithDelegates.addressCredentials.address).toString();
+      return Address.fromScAddress(
+        creds.addressWithDelegates.addressCredentials.address,
+      ).toString();
     }
     return null;
   } catch {
@@ -925,7 +1044,10 @@ async function signAuthEntryForAddress(
   signer: AuthSigner,
   expiration: number,
 ): Promise<xdr.SorobanAuthorizationEntry> {
-  if (signer.classicSecret?.startsWith("S") && isClassicAddress(signer.address)) {
+  if (
+    signer.classicSecret?.startsWith("S") &&
+    isClassicAddress(signer.address)
+  ) {
     return authorizeEntry(
       entry,
       Keypair.fromSecret(signer.classicSecret),
@@ -935,9 +1057,13 @@ async function signAuthEntryForAddress(
   }
   if (signer.sessionSecretEnc && isContractAddress(signer.address)) {
     const secret = decryptSecret(signer.sessionSecretEnc);
-    const ed25519 = Ed25519Signer.fromSecret(secret, config.smartAccountEd25519Verifier);
+    const ed25519 = Ed25519Signer.fromSecret(
+      secret,
+      config.smartAccountEd25519Verifier,
+    );
     const scheme =
-      KNOWN_AUTH_DIGEST_SCHEMES[config.smartAccountWasmHash.toLowerCase()] ?? "preimage-v1";
+      KNOWN_AUTH_DIGEST_SCHEMES[config.smartAccountWasmHash.toLowerCase()] ??
+      "preimage-v1";
     return signAuthEntryWithSigners(entry, [ed25519], {
       networkPassphrase: config.stellarNetworkPassphrase,
       authDigestScheme: scheme,

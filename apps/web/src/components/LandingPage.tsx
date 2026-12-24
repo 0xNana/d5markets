@@ -83,7 +83,7 @@ const FAQS = [
   },
   {
     q: "How is every binary contract backed for $1.00 USDC payout?",
-    a: "Guest sessions still settle in demo cash. Passkey smart accounts can deposit Testnet USDC into D5Vault, and vault-funded crypto fills submit mint_pair when both counterparties can authorize. Confirmed hashes link to Stellar Expert.",
+    a: "All CLOB sessions trade in demo cash. Passkey smart accounts can deposit Testnet USDC into D5Vault. Fill mirroring is disabled by default, so demo-cash orders do not spend vault balances.",
   },
   {
     q: "How does Boost reach up to 100× without margin liquidations?",
@@ -1086,7 +1086,7 @@ export function LandingPage() {
                   step: "03",
                   icon: Lock,
                   title: "Settle and credit",
-                  desc: "Guest and demo fills credit $1.00 demo cash per winning contract. Vault-funded crypto fills can mint pairs on-chain. Confirmed settle hashes link to Stellar Expert.",
+                  desc: "CLOB fills and payouts use demo cash. Fill mirroring is disabled by default. Confirmed crypto window settlement hashes link to Stellar Expert.",
                 },
               ].map((item) => {
                 const Icon = item.icon;

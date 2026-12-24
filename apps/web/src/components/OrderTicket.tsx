@@ -63,6 +63,12 @@ export function OrderTicket({
   const [takeText, setTakeText] = useState("");
   const [takePosted, setTakePosted] = useState(false);
 
+  const { data: exchangeStatus } = useQuery({
+    queryKey: ["exchange-status"],
+    queryFn: d5Api.getExchangeStatus,
+    staleTime: 30_000,
+  });
+
   const secsLeft = Math.max(0, Math.floor((market.close_ts_ms - nowMs) / 1000));
   const boostLastMinuteClosed = secsLeft <= 60;
   const stakeNum = Number(amountStr) || 0;
@@ -626,7 +632,9 @@ export function OrderTicket({
                     }`}
                   >
                     {submitting
-                      ? "Placing order…"
+                      ? exchangeStatus?.onchain_fill_mirror_enabled && market.category === "crypto"
+                        ? "Waiting for Stellar…"
+                        : "Placing order…"
                       : stakeNum <= 0
                         ? "Enter an amount"
                         : `Buy ${outcome === "up" ? "Up" : "Down"} · $${stakeNum}`}
@@ -634,7 +642,11 @@ export function OrderTicket({
                 )}
 
                 <div className="text-center text-[10px] text-[var(--ph-dim)]">
-                  Guest fills settle in demo cash. Vault-funded crypto fills also submit mint_pair when both counterparties can authorize.
+                  {exchangeStatus?.onchain_fill_mirror_enabled && market.category === "crypto"
+                    ? market.onchain_open_status === "confirmed"
+                      ? "Passkey smart account + D5Vault balance required; fills wait for Stellar Testnet confirmation."
+                      : "Crypto fills wait for Stellar Testnet to confirm the window is open."
+                    : "Demo-cash CLOB trade. D5Vault funds are not used."}
                 </div>
               </>
             ) : (

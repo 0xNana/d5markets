@@ -21,10 +21,12 @@ export class PersistenceService {
   }
 
   async hydrate(engine: MatchingEngine, webauthn: WebAuthnService): Promise<void> {
+    // Session bearer tokens are ephemeral and hash-only in memory. Revoke legacy
+    // plaintext rows left by older versions before loading the remaining state.
+    await this.prisma.session.deleteMany();
     const [
       users,
       credentials,
-      sessions,
       apiKeys,
       windows,
       orders,
@@ -38,7 +40,6 @@ export class PersistenceService {
     ] = await Promise.all([
       this.prisma.user.findMany(),
       this.prisma.webAuthnCredential.findMany(),
-      this.prisma.session.findMany(),
       this.prisma.apiKey.findMany(),
       this.prisma.marketWindow.findMany(),
       this.prisma.order.findMany(),
@@ -89,7 +90,6 @@ export class PersistenceService {
         faucetDayKey: u.faucetDayKey,
         faucetDayDollars: u.faucetDayDollars,
       })),
-      sessions: sessions.map((s) => ({ token: s.token, userId: s.userId })),
       apiKeys: apiKeys.map((k) => ({
         keyId: k.id,
         keyHash: k.keyHash,
@@ -403,13 +403,9 @@ export class PersistenceService {
           });
         }
 
-        for (const session of snapshot.sessions) {
-          await tx.session.upsert({
-            where: { token: session.token },
-            create: { token: session.token, userId: session.userId },
-            update: { userId: session.userId },
-          });
-        }
+        // Session credentials are intentionally never persisted. This also
+        // cleans up any stale rows written by a previous application version.
+        await tx.session.deleteMany();
 
         for (const key of snapshot.apiKeys) {
           await tx.apiKey.upsert({

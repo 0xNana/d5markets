@@ -12,18 +12,132 @@ if (fs.existsSync(apiEnvPath)) {
 } else if (fs.existsSync(rootEnvPath)) {
   dotenv.config({ path: rootEnvPath });
 }
+const isProduction = process.env.NODE_ENV === "production";
+
+export interface ProductionConfigValues {
+  nodeEnv: string;
+  stellarNetwork: "testnet" | "pubnet";
+  jwtSecret: string;
+  mmBotAuthSecret: string;
+  corsOrigin: string;
+  webauthnRpId: string;
+  webauthnOrigins: string[];
+  databaseUrl: string | null;
+  enableOnchainFillMirror: boolean;
+  trustProxyHops: number;
+  relayerMaxFeeStroops: number;
+}
+
+export function getProductionConfigIssues(
+  values: ProductionConfigValues,
+): string[] {
+  const issues: string[] = [];
+  if (
+    !Number.isSafeInteger(values.trustProxyHops) ||
+    values.trustProxyHops < 0 ||
+    values.trustProxyHops > 10
+  ) {
+    issues.push("TRUST_PROXY_HOPS must be an integer from 0 to 10");
+  }
+  if (
+    !Number.isSafeInteger(values.relayerMaxFeeStroops) ||
+    values.relayerMaxFeeStroops <= 0
+  ) {
+    issues.push("RELAYER_MAX_FEE_STROOPS must be a positive integer");
+  }
+  if (values.nodeEnv !== "production") return issues;
+
+  if (
+    values.jwtSecret.length < 32 ||
+    values.jwtSecret === "d5markets-dev-secret-change-in-prod"
+  ) {
+    issues.push("JWT_SECRET must contain at least 32 characters in production");
+  }
+  if (values.mmBotAuthSecret.length < 32) {
+    issues.push(
+      "MM_BOT_AUTH_SECRET must contain at least 32 characters in production",
+    );
+  }
+  const corsOrigins = values.corsOrigin
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  const hasInvalidOrigin = (origin: string) => {
+    try {
+      const parsed = new URL(origin);
+      return parsed.protocol !== "https:" || parsed.origin !== origin;
+    } catch {
+      return true;
+    }
+  };
+  if (corsOrigins.length === 0 || corsOrigins.some(hasInvalidOrigin)) {
+    issues.push(
+      "CORS_ORIGIN must contain explicit HTTPS origins in production",
+    );
+  }
+  if (
+    values.webauthnOrigins.length === 0 ||
+    values.webauthnOrigins.some(hasInvalidOrigin)
+  ) {
+    issues.push(
+      "WEBAUTHN_ORIGIN must contain explicit HTTPS origins in production",
+    );
+  }
+  const rpId = values.webauthnRpId.trim().toLowerCase();
+  const isValidRpId =
+    /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
+      rpId,
+    ) && rpId !== "localhost";
+  if (!isValidRpId) {
+    issues.push(
+      "WEBAUTHN_RP_ID must be a valid non-local domain in production",
+    );
+  } else if (
+    values.webauthnOrigins.length > 0 &&
+    values.webauthnOrigins.every((origin) => !hasInvalidOrigin(origin)) &&
+    values.webauthnOrigins.some((origin) => {
+      const hostname = new URL(origin).hostname.toLowerCase();
+      return hostname !== rpId && !hostname.endsWith(`.${rpId}`);
+    })
+  ) {
+    issues.push(
+      "WEBAUTHN_ORIGIN hosts must match WEBAUTHN_RP_ID in production",
+    );
+  }
+  if (!values.databaseUrl) {
+    issues.push("DATABASE_URL is required in production");
+  }
+  if (values.enableOnchainFillMirror && values.stellarNetwork !== "testnet") {
+    issues.push("ENABLE_ONCHAIN_FILL_MIRROR is only allowed on Stellar Testnet");
+  }
+  return issues;
+}
 
 export const config = {
+  nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 4000),
-  corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:3000",
+  // Railway and common managed edge proxies add one trusted hop. Set to 0 for
+  // direct exposure or to the exact number of trusted proxies in your path.
+  trustProxyHops: Number(
+    process.env.TRUST_PROXY_HOPS ?? (isProduction ? 1 : 0),
+  ),
+  relayerMaxFeeStroops: Number(
+    process.env.RELAYER_MAX_FEE_STROOPS ?? 10_000_000,
+  ),
+  corsOrigin:
+    process.env.CORS_ORIGIN ??
+    (isProduction ? "https://d5markets.vercel.app" : "http://localhost:3000"),
   databaseUrl: process.env.DATABASE_URL?.trim() || null,
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   jwtSecret: process.env.JWT_SECRET ?? "d5markets-dev-secret-change-in-prod",
 
-  stellarNetwork: (process.env.STELLAR_NETWORK ?? "testnet") as "testnet" | "pubnet",
+  stellarNetwork: (process.env.STELLAR_NETWORK ?? "testnet") as
+    "testnet" | "pubnet",
   stellarNetworkPassphrase:
-    process.env.STELLAR_NETWORK_PASSPHRASE ?? "Test SDF Network ; September 2015",
-  stellarRpcUrl: process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org",
+    process.env.STELLAR_NETWORK_PASSPHRASE ??
+    "Test SDF Network ; September 2015",
+  stellarRpcUrl:
+    process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org",
   stellarHorizonUrl:
     process.env.STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org",
 
@@ -58,11 +172,18 @@ export const config = {
     "",
   x402FacilitatorUrl: process.env.X402_FACILITATOR_URL ?? "local",
   enableOnchainTx: process.env.ENABLE_ONCHAIN_TX !== "false",
+  // Demo-cash orderbook fills must never spend D5Vault funds by default.
+  enableOnchainFillMirror:
+    process.env.ENABLE_ONCHAIN_FILL_MIRROR === undefined
+      ? isProduction && (process.env.STELLAR_NETWORK ?? "testnet") === "testnet"
+      : process.env.ENABLE_ONCHAIN_FILL_MIRROR === "true",
 
   adminSecretKey: process.env.ADMIN_SECRET_KEY ?? "",
   mmBotAuthSecret: process.env.MM_BOT_AUTH_SECRET ?? "d5-mm-bot-dev-secret",
   mmBotSecretKey: process.env.MM_BOT_SECRET_KEY ?? "",
-  x402AgentDemoSeedDollars: Number(process.env.X402_AGENT_DEMO_SEED_DOLLARS ?? 0),
+  x402AgentDemoSeedDollars: Number(
+    process.env.X402_AGENT_DEMO_SEED_DOLLARS ?? 0,
+  ),
 
   smartAccountWasmHash:
     process.env.SMART_ACCOUNT_WASM_HASH ??
@@ -76,7 +197,8 @@ export const config = {
   nativeXlmSacContractId:
     process.env.NATIVE_XLM_SAC_CONTRACT_ID ??
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-  testnetUsdcInventorySecretKey: process.env.TESTNET_USDC_INVENTORY_SECRET_KEY ?? "",
+  testnetUsdcInventorySecretKey:
+    process.env.TESTNET_USDC_INVENTORY_SECRET_KEY ?? "",
   relayerEnabled: process.env.ENABLE_SMART_ACCOUNT_RELAYER !== "false",
 
   webauthnRpName: process.env.WEBAUTHN_RP_NAME ?? "d5markets",
@@ -88,12 +210,32 @@ export const config = {
       : "localhost"),
   webauthnOrigins: (
     process.env.WEBAUTHN_ORIGIN ??
-    (process.env.NODE_ENV === "production" ||
-    (process.env.CORS_ORIGIN ?? "").includes("d5markets.vercel.app")
-      ? "https://d5markets.vercel.app,http://localhost:3000"
+    (isProduction
+      ? (process.env.CORS_ORIGIN ?? "https://d5markets.vercel.app")
       : "http://localhost:3000,http://127.0.0.1:3000")
   )
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
 };
+
+export function assertProductionConfig(): void {
+  const issues = getProductionConfigIssues({
+    nodeEnv: config.nodeEnv,
+    stellarNetwork: config.stellarNetwork,
+    jwtSecret: config.jwtSecret,
+    mmBotAuthSecret: config.mmBotAuthSecret,
+    corsOrigin: config.corsOrigin,
+    webauthnRpId: config.webauthnRpId,
+    webauthnOrigins: config.webauthnOrigins,
+    databaseUrl: config.databaseUrl,
+    enableOnchainFillMirror: config.enableOnchainFillMirror,
+    trustProxyHops: config.trustProxyHops,
+    relayerMaxFeeStroops: config.relayerMaxFeeStroops,
+  });
+  if (issues.length > 0) {
+    throw new Error(
+      `Unsafe production configuration:\n- ${issues.join("\n- ")}`,
+    );
+  }
+}

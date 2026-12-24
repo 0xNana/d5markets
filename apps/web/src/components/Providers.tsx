@@ -14,7 +14,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }),
   );
 
-  const setAuth = useD5Store((s) => s.setAuth);
   const setTheme = useD5Store((s) => s.setTheme);
   const setSeries = useD5Store((s) => s.setSeries);
   const setMarkets = useD5Store((s) => s.setMarkets);
@@ -28,7 +27,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const addNotification = useD5Store((s) => s.addNotification);
   const pushToast = useD5Store((s) => s.pushToast);
 
-  // Restore saved theme and session token
+  // Restore the theme. Bearer tokens stay in memory and are never persisted in browser storage.
   useEffect(() => {
     const savedTheme = localStorage.getItem("d5_theme");
     if (savedTheme === "light" || savedTheme === "dark") {
@@ -36,14 +35,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
     } else if (document.documentElement.classList.contains("light")) {
       setTheme("light");
     }
-    const savedToken = localStorage.getItem("d5_token");
-    if (savedToken) {
-      d5Api
-        .getAccount(savedToken)
-        .then((res) => setAuth(savedToken, res.account, "delegated-session"))
-        .catch(() => setAuth(null, null));
-    }
-  }, [setAuth, setTheme]);
+    localStorage.removeItem("d5_token");
+  }, [setTheme]);
 
   // Initial data load + periodic market refresh
   useEffect(() => {
@@ -161,7 +154,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               if (curToken) {
                 void d5Api
                   .getAccount(curToken)
-                  .then((a) => setAuth(curToken, a.account, curMethod))
+                  .then((a) => useD5Store.getState().setAuth(curToken, a.account, curMethod))
                   .catch(() => {});
               }
             }
@@ -190,7 +183,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [setWsOnline, pushPriceTick, upsertTicker, setOrderbook, pushTrade, pushTake, setMarkets, addNotification, pushToast, setAuth]);
+  }, [setWsOnline, pushPriceTick, upsertTicker, setOrderbook, pushTrade, pushTake, setMarkets, addNotification, pushToast]);
 
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }

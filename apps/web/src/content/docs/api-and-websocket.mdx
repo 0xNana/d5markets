@@ -21,13 +21,15 @@ Authorization: Bearer d5s_...
 
 Create programmatic API keys under [Portfolio & API Keys](/portfolio) or via `POST /trade-api/v1/portfolio/api-keys`. When connected via WebSocket with an API key, `cancel_on_disconnect` automatically cancels open API resting orders if your bot drops connection.
 
+Browser bearer tokens are held in memory and cleared when the page reloads. Sign in again after a reload. The browser does not persist session tokens in local storage.
+
 ---
 
 ## Market Data & Exchange Endpoints
 
 <EndpointBadge method="GET" path="/trade-api/v1/exchange/status" />
 
-Returns exchange trading status, Stellar network, deployed contract IDs, optional `SECONDARY_ORACLE_ID`, and server timestamp. When `SECONDARY_ORACLE_ID` is unset, OracleGuard stays in single-oracle mode.
+Returns exchange trading status, Stellar network, deployed contract IDs, optional `SECONDARY_ORACLE_ID`, whether `onchain_fill_mirror_enabled` is active, and server timestamp. When enabled, supported crypto fills wait for Stellar Testnet confirmation before the API records them. It defaults on in production Testnet and off in local development. When `SECONDARY_ORACLE_ID` is unset, OracleGuard stays in single-oracle mode.
 
 <EndpointBadge method="GET" path="/trade-api/v1/series" />
 
