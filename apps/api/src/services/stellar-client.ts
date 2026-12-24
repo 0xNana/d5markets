@@ -79,6 +79,9 @@ export class StellarClient {
   >();
   private reflectorDecimals: number | null = null;
   private txQueue: Promise<unknown> = Promise.resolve();
+  private lastPythUpdateMs = 0;
+  private lastPythAttemptMs = 0;
+  private pythUpdateInFlight: Promise<boolean> | null = null;
 
   constructor() {
     this.rpc = new RpcServer(config.stellarRpcUrl);
@@ -402,7 +405,7 @@ export class StellarClient {
   /**
    * Reads a crypto window boundary price from OracleGuard.
    * Prefers a cached `get_window_price`, then simulates `compute_window_price`.
-   * Returns null when Reflector history is missing or too sparse.
+   * Returns null when the guarded window price cannot be computed or validated.
    */
   async readOracleGuardWindowPrice(
     symbol: string,
@@ -557,13 +560,25 @@ export class StellarClient {
     boundaryTs: number;
     fallbackPrice: number;
   }): Promise<boolean> {
+    if (config.secondaryOracleId) {
+      const secondaryReady =
+        ["BTC", "ETH", "SOL"].includes(params.symbol)
+          ? await this.refreshPythSecondaryOracle()
+          : params.symbol === "XLM";
+      if (!secondaryReady) {
+        console.error(
+          `[stellar] secondary oracle update unavailable for ${params.symbol}@${params.boundaryTs}; refusing single-oracle boundary price`,
+        );
+        return false;
+      }
+    }
     const available = await this.simulateComputeWindowPrice(
       params.symbol,
       params.boundaryTs,
     );
     if (available) return true;
     console.warn(
-      `[stellar] Reflector samples insufficient for ${params.symbol}@${params.boundaryTs}; recording OracleGuard fallback`,
+      `[stellar] Guarded window price unavailable for ${params.symbol}@${params.boundaryTs}; attempting a secondary-validated OracleGuard fallback`,
     );
     const recorded = await this.recordFallbackPrice({
       symbol: params.symbol,
@@ -571,6 +586,87 @@ export class StellarClient {
       price: params.fallbackPrice,
     });
     return recorded !== null;
+  }
+
+  private async refreshPythSecondaryOracle(): Promise<boolean> {
+    if (Date.now() - this.lastPythUpdateMs < 60_000) return true;
+    if (this.pythUpdateInFlight) return this.pythUpdateInFlight;
+    if (Date.now() - this.lastPythAttemptMs < 10_000) return false;
+    this.lastPythAttemptMs = Date.now();
+
+    const oracleId = config.pythSecondaryOracleId;
+    const apiKey = config.pythApiKey;
+    const signer = this.operatorKeypair;
+    if (!oracleId || !apiKey || !signer) {
+      console.error(
+        "[stellar] Pyth refresh requires D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID, PYTH_API_KEY, and OPERATOR_SECRET_KEY",
+      );
+      return false;
+    }
+
+    this.pythUpdateInFlight = (async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const response = await fetch(
+          "https://pyth-lazer.dourolabs.app/v1/latest_price",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              channel: "fixed_rate@200ms",
+              formats: ["leEcdsa"],
+              priceFeedIds: [1, 2, 6],
+              properties: ["price", "exponent", "feedUpdateTimestamp"],
+              jsonBinaryEncoding: "hex",
+            }),
+            signal: controller.signal,
+          },
+        );
+        if (!response.ok) {
+          console.error(`[stellar] Pyth signed update request failed (HTTP ${response.status})`);
+          return false;
+        }
+        const result = (await response.json()) as {
+          leEcdsa?: { data?: string; encoding?: string };
+        };
+        const payloadHex = result.leEcdsa?.data;
+        if (
+          !payloadHex ||
+          payloadHex.length % 2 !== 0 ||
+          !/^[0-9a-f]+$/i.test(payloadHex)
+        ) {
+          console.error("[stellar] Pyth response did not contain a hex leEcdsa payload");
+          return false;
+        }
+        const confirmed = await this.invokeContract({
+          contractId: oracleId,
+          method: "update_prices",
+          args: [nativeToScVal(Buffer.from(payloadHex, "hex"), { type: "bytes" })],
+          signer,
+        });
+        if (!confirmed) return false;
+        this.lastPythUpdateMs = Date.now();
+        return true;
+      } catch (err) {
+        console.error(
+          "[stellar] Pyth secondary refresh failed:",
+          (err as Error).name === "AbortError" ? "request timed out" : (err as Error).message,
+        );
+        return false;
+      } finally {
+        clearTimeout(timeout);
+      }
+    })();
+
+    try {
+      return await this.pythUpdateInFlight;
+    } finally {
+      this.pythUpdateInFlight = null;
+    }
   }
 
   async invokeMarketSettlement(

@@ -147,18 +147,23 @@ export const config = {
   reflectorOracleId:
     process.env.REFLECTOR_CEX_ORACLE_ID ??
     "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
-  /** Optional secondary SEP-40 oracle. Empty/unset keeps single-oracle Testnet operation. */
+  /** Optional SEP-40 secondary oracle. Empty/unset keeps single-oracle operation. */
   secondaryOracleId: process.env.SECONDARY_ORACLE_ID?.trim() || null,
+  /** Pyth adapter refreshed before boundaries; the SEP-40 router may be the configured secondary. */
+  pythSecondaryOracleId:
+    process.env.D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID?.trim() || null,
+  /** Server-side Pyth Pro credential used to refresh the signed SOL feed. */
+  pythApiKey: process.env.PYTH_API_KEY?.trim() || null,
 
   vaultContractId:
     process.env.D5_VAULT_CONTRACT_ID ??
     "CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6",
   oracleGuardContractId:
     process.env.D5_ORACLE_GUARD_CONTRACT_ID ??
-    "CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ",
+    "CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7",
   marketSettlementContractId:
     process.env.D5_MARKET_SETTLEMENT_CONTRACT_ID ??
-    "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW",
+    "CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6",
 
   adminPublicKey: process.env.ADMIN_PUBLIC_KEY ?? "",
   operatorPublicKey: process.env.OPERATOR_PUBLIC_KEY ?? "",

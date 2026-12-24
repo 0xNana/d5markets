@@ -4,6 +4,8 @@ members = [
   "vault",
   "oracle-guard",
   "market-settlement",
+  "pyth-secondary-oracle",
+  "secondary-oracle-router",
 ]
 
 [workspace.dependencies]

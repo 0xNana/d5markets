@@ -5,6 +5,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTRACTS_DIR="$ROOT_DIR/contracts"
 WASM_DIR="$CONTRACTS_DIR/target/wasm32v1-none/release"
 
+# Preserve a caller-provided secondary oracle while loading dotenv defaults.
+SECONDARY_ORACLE_ID_OVERRIDE_SET="${SECONDARY_ORACLE_ID+x}"
+SECONDARY_ORACLE_ID_OVERRIDE="${SECONDARY_ORACLE_ID-}"
+
 # Load .env if present; otherwise fall back to .env.example defaults
 if [ -f "$ROOT_DIR/.env" ]; then
   set -a
@@ -17,16 +21,28 @@ elif [ -f "$ROOT_DIR/.env.example" ]; then
   source "$ROOT_DIR/.env.example"
   set +a
 fi
+if [ "$SECONDARY_ORACLE_ID_OVERRIDE_SET" = "x" ]; then
+  SECONDARY_ORACLE_ID="$SECONDARY_ORACLE_ID_OVERRIDE"
+fi
+unset SECONDARY_ORACLE_ID_OVERRIDE_SET SECONDARY_ORACLE_ID_OVERRIDE
 
 NETWORK="${STELLAR_NETWORK:-testnet}"
 DEPLOYER_IDENTITY="${DEPLOYER_IDENTITY:-d5-deployer}"
 OPERATOR_IDENTITY="${OPERATOR_IDENTITY:-d5-operator}"
 FEE_COLLECTOR_IDENTITY="${FEE_COLLECTOR_IDENTITY:-d5-fee-collector}"
 
+if [ "${FORCE_REDEPLOY_ORACLE_GUARD:-0}" = "1" ] \
+  && [ "${FORCE_REDEPLOY_MARKET_SETTLEMENT:-0}" != "1" ] \
+  && [ "${FORCE_REDEPLOY:-0}" != "1" ]; then
+  echo "Error: OracleGuard is stored in MarketSettlement. Set FORCE_REDEPLOY_MARKET_SETTLEMENT=1 too." >&2
+  exit 1
+fi
+
 USDC_SAC_CONTRACT_ID="${USDC_SAC_CONTRACT_ID:-CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA}"
 PRIMARY_ORACLE_ID="${REFLECTOR_CEX_ORACLE_ID:-CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63}"
 ORACLE_MAX_STALENESS_SECS="${ORACLE_MAX_STALENESS_SECS:-300}"
 ORACLE_MAX_DEVIATION_BPS="${ORACLE_MAX_DEVIATION_BPS:-200}"
+PYTH_LAZER_VERIFIER_ID="${PYTH_LAZER_VERIFIER_ID:-CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52}"
 
 if ! command -v stellar >/dev/null 2>&1; then
   echo "Error: stellar CLI is not installed. Run: cargo install --locked stellar-cli" >&2
@@ -81,6 +97,7 @@ echo "Operator:      $OPERATOR_PUBLIC_KEY"
 echo "Fee Collector: $FEE_COLLECTOR_PUBLIC_KEY"
 echo "USDC SAC:      $USDC_SAC_CONTRACT_ID"
 echo "PrimaryOracle: $PRIMARY_ORACLE_ID"
+echo "SecondaryOracle: ${SECONDARY_ORACLE_ID:-disabled}"
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   echo ""
@@ -106,8 +123,12 @@ else
 fi
 echo "   D5_VAULT_CONTRACT_ID=$VAULT_ID"
 
-if [ -n "${D5_ORACLE_GUARD_CONTRACT_ID:-}" ] && [ "${FORCE_REDEPLOY:-0}" != "1" ]; then
+ORACLE_GUARD_REUSED=0
+if [ -n "${D5_ORACLE_GUARD_CONTRACT_ID:-}" ] \
+  && [ "${FORCE_REDEPLOY:-0}" != "1" ] \
+  && [ "${FORCE_REDEPLOY_ORACLE_GUARD:-0}" != "1" ]; then
   ORACLE_GUARD_ID="$D5_ORACLE_GUARD_CONTRACT_ID"
+  ORACLE_GUARD_REUSED=1
   echo "-> Reusing OracleGuard: $ORACLE_GUARD_ID"
 else
   echo "-> Deploying OracleGuard..."
@@ -121,7 +142,46 @@ else
 fi
 echo "   D5_ORACLE_GUARD_CONTRACT_ID=$ORACLE_GUARD_ID"
 
-if [ -n "${D5_MARKET_SETTLEMENT_CONTRACT_ID:-}" ] && [ "${FORCE_REDEPLOY:-0}" != "1" ]; then
+if [ -n "${D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID:-}" ] \
+  && [ "${FORCE_REDEPLOY_PYTH_SECONDARY_ORACLE:-0}" != "1" ]; then
+  PYTH_SECONDARY_ID="$D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID"
+  echo "-> Reusing D5 Pyth secondary oracle: $PYTH_SECONDARY_ID"
+else
+  echo "-> Deploying D5 Pyth secondary oracle (Pyth verifier: $PYTH_LAZER_VERIFIER_ID)..."
+  PYTH_SECONDARY_ID="$(
+    stellar contract deploy \
+      --wasm "$WASM_DIR/d5_pyth_secondary_oracle.wasm" \
+      --source-account "$DEPLOYER_IDENTITY" \
+      --network "$NETWORK" \
+      --alias d5_pyth_secondary_oracle \
+      -- \
+      --verifier "$PYTH_LAZER_VERIFIER_ID"
+  )"
+fi
+echo "   D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID=$PYTH_SECONDARY_ID"
+
+if [ -n "${D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID:-}" ] \
+  && [ "${FORCE_REDEPLOY_SECONDARY_ORACLE_ROUTER:-0}" != "1" ]; then
+  SECONDARY_ROUTER_ID="$D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID"
+  echo "-> Reusing D5 secondary oracle router: $SECONDARY_ROUTER_ID"
+else
+  echo "-> Deploying D5 secondary oracle router..."
+  SECONDARY_ROUTER_ID="$(
+    stellar contract deploy \
+      --wasm "$WASM_DIR/d5_secondary_oracle_router.wasm" \
+      --source-account "$DEPLOYER_IDENTITY" \
+      --network "$NETWORK" \
+      --alias d5_secondary_oracle_router \
+      -- \
+      --pyth "$PYTH_SECONDARY_ID" \
+      --reflector "$PRIMARY_ORACLE_ID"
+  )"
+fi
+echo "   D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID=$SECONDARY_ROUTER_ID"
+
+if [ -n "${D5_MARKET_SETTLEMENT_CONTRACT_ID:-}" ] \
+  && [ "${FORCE_REDEPLOY:-0}" != "1" ] \
+  && [ "${FORCE_REDEPLOY_MARKET_SETTLEMENT:-0}" != "1" ]; then
   MARKET_ID="$D5_MARKET_SETTLEMENT_CONTRACT_ID"
   echo "-> Reusing MarketSettlement: $MARKET_ID"
 else
@@ -151,7 +211,23 @@ retry_invoke stellar contract invoke \
   --fee_collector "$FEE_COLLECTOR_PUBLIC_KEY"
 
 echo "-> Initializing OracleGuard..."
-if [ -n "${SECONDARY_ORACLE_ID:-}" ]; then
+if [ "$ORACLE_GUARD_REUSED" = "1" ] && [ -n "${SECONDARY_ORACLE_ID:-}" ]; then
+  echo "   Updating secondary oracle on the existing OracleGuard..."
+  retry_invoke stellar contract invoke \
+    --id "$ORACLE_GUARD_ID" \
+    --source-account "$DEPLOYER_IDENTITY" \
+    --network "$NETWORK" \
+    -- \
+    update_guard_params \
+    --secondary_oracle "$SECONDARY_ORACLE_ID" \
+    --max_staleness_secs "$ORACLE_MAX_STALENESS_SECS" \
+    --max_deviation_bps "$ORACLE_MAX_DEVIATION_BPS" \
+    --window_secs 60 \
+    --min_samples 3 \
+    --lookback_records 24
+elif [ "$ORACLE_GUARD_REUSED" = "1" ]; then
+  echo "   Existing OracleGuard kept unchanged (SECONDARY_ORACLE_ID is unset)."
+elif [ -n "${SECONDARY_ORACLE_ID:-}" ]; then
   retry_invoke stellar contract invoke \
     --id "$ORACLE_GUARD_ID" \
     --source-account "$DEPLOYER_IDENTITY" \
@@ -251,9 +327,12 @@ cat << EOF > "$DEPLOYED_FILE"
 # Auto-generated by scripts/deploy-testnet.sh on $(date -u +"%Y-%m-%dT%H:%M:%SZ")
 D5_VAULT_CONTRACT_ID=$VAULT_ID
 D5_ORACLE_GUARD_CONTRACT_ID=$ORACLE_GUARD_ID
+D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID=$PYTH_SECONDARY_ID
+D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID=$SECONDARY_ROUTER_ID
 D5_MARKET_SETTLEMENT_CONTRACT_ID=$MARKET_ID
 NEXT_PUBLIC_D5_VAULT_CONTRACT_ID=$VAULT_ID
 NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID=$ORACLE_GUARD_ID
+NEXT_PUBLIC_D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID=$PYTH_SECONDARY_ID
 NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID=$MARKET_ID
 ADMIN_PUBLIC_KEY=$ADMIN_PUBLIC_KEY
 OPERATOR_PUBLIC_KEY=$OPERATOR_PUBLIC_KEY
@@ -284,6 +363,8 @@ upsert_env_var() {
 for env_file in "$ROOT_DIR/.env" "$ROOT_DIR/apps/api/.env"; do
   upsert_env_var "$env_file" "D5_VAULT_CONTRACT_ID" "$VAULT_ID"
   upsert_env_var "$env_file" "D5_ORACLE_GUARD_CONTRACT_ID" "$ORACLE_GUARD_ID"
+  upsert_env_var "$env_file" "D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID" "$PYTH_SECONDARY_ID"
+  upsert_env_var "$env_file" "D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID" "$SECONDARY_ROUTER_ID"
   upsert_env_var "$env_file" "D5_MARKET_SETTLEMENT_CONTRACT_ID" "$MARKET_ID"
   upsert_env_var "$env_file" "ADMIN_PUBLIC_KEY" "$ADMIN_PUBLIC_KEY"
   upsert_env_var "$env_file" "OPERATOR_PUBLIC_KEY" "$OPERATOR_PUBLIC_KEY"
@@ -297,6 +378,7 @@ done
 for web_env in "$ROOT_DIR/.env" "$ROOT_DIR/apps/web/.env.local"; do
   upsert_env_var "$web_env" "NEXT_PUBLIC_D5_VAULT_CONTRACT_ID" "$VAULT_ID"
   upsert_env_var "$web_env" "NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID" "$ORACLE_GUARD_ID"
+  upsert_env_var "$web_env" "NEXT_PUBLIC_D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID" "$PYTH_SECONDARY_ID"
   upsert_env_var "$web_env" "NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID" "$MARKET_ID"
 done
 
@@ -306,4 +388,6 @@ echo "Saved contract IDs to: $DEPLOYED_FILE"
 echo "Synced into: .env, apps/api/.env, and apps/web/.env.local"
 echo "  D5_VAULT_CONTRACT_ID=$VAULT_ID"
 echo "  D5_ORACLE_GUARD_CONTRACT_ID=$ORACLE_GUARD_ID"
+echo "  D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID=$PYTH_SECONDARY_ID"
+echo "  D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID=$SECONDARY_ROUTER_ID"
 echo "  D5_MARKET_SETTLEMENT_CONTRACT_ID=$MARKET_ID"

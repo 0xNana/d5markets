@@ -364,17 +364,19 @@ impl OracleGuard {
             }
         };
 
-        // Optional cross-oracle sanity check using secondary oracle's latest price if fresh around boundary
+        // A configured secondary must be available and fresh at the window boundary.
         if let Some(sec_addr) = cfg.secondary_oracle {
             let secondary = Sep40OracleClient::new(&env, &sec_addr);
             let s_dec = secondary.decimals();
-            if let Some(s_data) = secondary.lastprice(&feed.oracle_asset) {
-                let age = boundary_ts.abs_diff(s_data.timestamp);
-                if age <= cfg.max_staleness_secs {
-                    let s_scaled = scale_price(&env, s_data.price, s_dec, feed.target_decimals);
-                    check_deviation(&env, agg_price, s_scaled, cfg.max_deviation_bps);
-                }
+            let s_data = secondary
+                .lastprice(&feed.oracle_asset)
+                .unwrap_or_else(|| panic_with_error!(&env, OracleError::PriceUnavailable));
+            let age = boundary_ts.abs_diff(s_data.timestamp);
+            if age > cfg.max_staleness_secs {
+                panic_with_error!(&env, OracleError::StalePrice);
             }
+            let s_scaled = scale_price(&env, s_data.price, s_dec, feed.target_decimals);
+            check_deviation(&env, agg_price, s_scaled, cfg.max_deviation_bps);
         }
 
         let result = GuardedPrice {
@@ -409,6 +411,23 @@ impl OracleGuard {
         let feed = Self::read_feed(&env, &symbol);
         if price <= 0 {
             panic_with_error!(&env, OracleError::InvalidConfig);
+        }
+        let cfg = Self::read_config(&env);
+        if let Some(sec_addr) = cfg.secondary_oracle {
+            let secondary = Sep40OracleClient::new(&env, &sec_addr);
+            let s_data = secondary
+                .lastprice(&feed.oracle_asset)
+                .unwrap_or_else(|| panic_with_error!(&env, OracleError::PriceUnavailable));
+            if boundary_ts.abs_diff(s_data.timestamp) > cfg.max_staleness_secs {
+                panic_with_error!(&env, OracleError::StalePrice);
+            }
+            let s_scaled = scale_price(
+                &env,
+                s_data.price,
+                secondary.decimals(),
+                feed.target_decimals,
+            );
+            check_deviation(&env, price, s_scaled, cfg.max_deviation_bps);
         }
         let cache_key = DataKey::WindowPrice(symbol.clone(), boundary_ts);
         let result = GuardedPrice {

@@ -88,12 +88,15 @@ d5markets/
 | Contract | Testnet ID | Role |
 | :--- | :--- | :--- |
 | **D5Vault** | [`CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6`](https://stellar.expert/explorer/testnet/contract/CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6) | Holds Circle Testnet USDC, tracks available balances, locks window pools, routes fees and maker rebates |
-| **OracleGuard** | [`CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ`](https://stellar.expert/explorer/testnet/contract/CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ) | Reads Reflector SEP-40, computes 60s TWAP/median, enforces staleness. Optional `SECONDARY_ORACLE_ID` enables a cross-oracle deviation check |
-| **MarketSettlement** | [`CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW`](https://stellar.expert/explorer/testnet/contract/CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW) | Crypto series `BTC5M`, `BTC15M`, `ETH5M`, `SOL5M`, `XLM5M`; `open_window` / `settle_window`; `mint_pair`; Boost; batch payouts |
+| **OracleGuard** | [`CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7`](https://stellar.expert/explorer/testnet/contract/CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7) | Reads Reflector SEP-40, computes 60s TWAP/median, enforces staleness. If configured, a secondary feed must be available and fresh before a window price is accepted |
+| **MarketSettlement** | [`CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6`](https://stellar.expert/explorer/testnet/contract/CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6) | Crypto series `BTC5M`, `BTC15M`, `ETH5M`, `SOL5M`, `XLM5M`; `open_window` / `settle_window`; `mint_pair`; Boost; batch payouts |
+| **D5 Pyth Secondary Oracle** | [`CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A`](https://stellar.expert/explorer/testnet/contract/CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A) | Verifies signed Pyth Lazer BTC, ETH, and SOL payloads onchain and exposes 8-decimal SEP-40 prices |
+| **Legacy RedStone multi-feed adapter** | [`CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) | Deployed, but not used by the active oracle router |
+| **D5 Secondary Oracle Router** | [`CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47`](https://stellar.expert/explorer/testnet/contract/CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47) | Routes BTC, ETH, and SOL to the Pyth adapter; routes XLM to Reflector |
 | **Circle Testnet USDC SAC** | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) | Settlement asset for vault deposits and x402 payments |
 | **Reflector CEX Oracle** | [`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) | SEP-40 crypto oracle used by OracleGuard |
 
-Production `/trade-api/v1/exchange/status` currently reports these same IDs. `SECONDARY_ORACLE_ID` is unset, so OracleGuard runs in single-oracle mode.
+OracleGuard is configured with the routed secondary oracle. Pyth's signed updates cover BTC, ETH, and SOL and are cross-checked against Reflector with a 300-second staleness limit and a 200-basis-point deviation limit. XLM is available on-chain from Reflector through both the primary and router paths, so it remains single-source and is not an independent cross-check. The API uses `PYTH_API_KEY`; no RedStone gateway credential is required.
 
 Smart-account factory defaults used by the web app and API:
 
@@ -246,7 +249,9 @@ Copy from `.env.example`. Never commit real secrets.
 | `STELLAR_RPC_URL` / `STELLAR_HORIZON_URL` | Testnet RPC and Horizon |
 | `USDC_SAC_CONTRACT_ID` | Circle Testnet USDC SAC |
 | `REFLECTOR_CEX_ORACLE_ID` | Reflector SEP-40 crypto oracle |
-| `SECONDARY_ORACLE_ID` | Optional second oracle; empty keeps single-oracle mode |
+| `SECONDARY_ORACLE_ID` | SEP-40 router; BTC/ETH/SOL are cross-checked, while XLM remains Reflector-only |
+| `D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID` | Signed Pyth BTC/ETH/SOL adapter refreshed by the API |
+| `D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID` | SEP-40 router for Pyth BTC/ETH/SOL and Reflector XLM |
 | `D5_VAULT_CONTRACT_ID` | Deployed `D5Vault` |
 | `D5_ORACLE_GUARD_CONTRACT_ID` | Deployed `OracleGuard` |
 | `D5_MARKET_SETTLEMENT_CONTRACT_ID` | Deployed `MarketSettlement` |

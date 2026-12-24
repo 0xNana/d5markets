@@ -18,19 +18,23 @@ order: 1
 <ContractCard
   name="OracleGuard"
   role="Reflector SEP-40 TWAP/Median & Deviation Guard"
-  address="CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ"
+  address="CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7"
 />
 
 <ContractCard
   name="MarketSettlement"
   role="Windows, Binary Pairs, Boost & Batch Payouts"
-  address="CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW"
+  address="CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6"
 />
 
 **External Stellar Testnet Dependencies:**
 - **USDC Stellar Asset Contract (SAC)**: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
 - **Reflector CEX/DEX Oracle (SEP-40)**: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` (`14` decimal precision)
-- **Optional secondary oracle**: set `SECONDARY_ORACLE_ID` before `scripts/deploy-testnet.sh` to initialize OracleGuard with a cross-oracle deviation guard. Leave it empty for the default single-oracle Testnet deployment.
+- **Pyth Lazer verifier**: `CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52` (official Stellar Testnet deployment)
+- **D5 Pyth secondary adapter**: `CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A` (verifies signed BTC, ETH, and SOL updates)
+- **D5 Secondary Oracle Router**: `CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47` (SEP-40; Pyth BTC/ETH/SOL and Reflector XLM)
+
+The API refreshes Pyth feeds `1`, `2`, and `6` (BTC, ETH, and SOL) into `D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID`. The router exposes uniform 8-decimal SEP-40 prices. XLM remains available from Reflector on-chain through the router, but it is not an independent secondary source. OracleGuard cross-checks BTC, ETH, and SOL against Reflector and applies the configured 300-second staleness and 200-basis-point deviation limits. Keep `PYTH_API_KEY` server-side. The live API status endpoint reports `secondary_checked_symbols` and `single_source_symbols` so this difference stays explicit.
 
 ---
 
@@ -46,12 +50,12 @@ Manages Circle USDC SAC escrow, per-window pool segregation (`pool_id`), availab
 
 ## 2. OracleGuard (`contracts/oracle-guard`)
 
-Protects settlement against flash wicks, stale feeds, and single-oracle divergence.
+Protects settlement against flash wicks, stale feeds, and cross-oracle deviation.
 
 - `configure_feed(symbol, asset, cadence_mode, fallback_enabled)` — Maps asset symbols to SEP-40 `Asset::Other(Symbol)` feeds and selects `TWAP` vs `Median` mode.
 - `initialize(..., secondary_oracle)` / `update_guard_params(max_staleness_secs, max_deviation_bps, secondary_oracle)` — Sets staleness (`300s` default) and cross-oracle divergence caps (`200 bps` default). `secondary_oracle` is optional; omit it when `SECONDARY_ORACLE_ID` is unset.
 - `get_guarded_spot(symbol)` — Reads live SEP-40 `lastprice` with staleness & deviation validation.
-- `compute_window_price(symbol, boundary_ts)` — Computes 60-second historical TWAP or median via SEP-40 `prices(asset, records)` and snapshots the boundary price on-chain.
+- `compute_window_price(symbol, boundary_ts)` — Computes 60-second historical TWAP or median via SEP-40 `prices(asset, records)` and snapshots the boundary price on-chain. A configured secondary that is unavailable, stale, or outside the deviation cap rejects the price.
 
 ## 3. MarketSettlement (`contracts/market-settlement`)
 

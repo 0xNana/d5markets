@@ -123,8 +123,12 @@ export function createApiRouter(
         primary_oracle: config.reflectorOracleId,
         secondary_oracle: config.secondaryOracleId,
         deviation_guard_enabled: Boolean(config.secondaryOracleId),
+        secondary_checked_symbols: config.secondaryOracleId
+          ? ["BTC", "ETH", "SOL"]
+          : [],
+        single_source_symbols: config.secondaryOracleId ? ["XLM"] : [],
         note: config.secondaryOracleId
-          ? "SECONDARY_ORACLE_ID is set. Cross-oracle deviation checks apply only if OracleGuard was initialized with this secondary."
+          ? "Pyth is cross-checked against Reflector for BTC, ETH, and SOL. XLM remains Reflector-only because the current Pyth access does not include XLM."
           : "SECONDARY_ORACLE_ID is unset. OracleGuard runs in single-oracle mode.",
       },
       ts_ms: Date.now(),
