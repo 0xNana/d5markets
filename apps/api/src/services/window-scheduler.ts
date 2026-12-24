@@ -47,8 +47,16 @@ export class WindowScheduler {
   ) {}
 
   async start(): Promise<void> {
-    // Prime spot prices for all active symbols before opening initial windows
-    const symbols = Array.from(new Set(Array.from(this.engine.series.values()).map((s) => s.symbol)));
+    // Stop trading legacy demo windows, but keep their quote history until they settle.
+    for (const window of this.engine.windows.values()) {
+      const series = this.engine.series.get(window.series_ticker);
+      if (series?.status === "paused" && window.status === "open") {
+        this.engine.recordWindowOnchain(window.ticker, { status: "settling" });
+      }
+    }
+
+    // Prime active symbols and any paused legacy windows that still need closeout.
+    const symbols = this.priceSymbols();
     await Promise.all(symbols.map((sym) => this.stellar.fetchSpotPrice(sym)));
 
     for (const series of this.engine.series.values()) {
@@ -85,12 +93,18 @@ export class WindowScheduler {
     if (this.runningTick) return;
     this.runningTick = true;
     try {
-      const symbols = Array.from(new Set(Array.from(this.engine.series.values()).map((s) => s.symbol)));
+      const symbols = this.priceSymbols();
+      const activeSymbols = new Set(
+        Array.from(this.engine.series.values())
+          .filter((series) => series.status === "active")
+          .map((series) => series.symbol),
+      );
       const results = await Promise.all(symbols.map((sym) => this.stellar.fetchSpotPrice(sym)));
 
       for (const res of results) {
+        if (!res || !activeSymbols.has(res.symbol)) continue;
         const twap = this.stellar.getTwap60s(res.symbol);
-        const dec = res.symbol === "XLM" ? 4 : ["AAPL", "NVDA"].includes(res.symbol) ? 4 : 2;
+        const dec = res.symbol === "XLM" ? 4 : 2;
         const priceStr = res.price.toFixed(dec);
         const twapStr = twap.toFixed(dec);
 
@@ -112,6 +126,23 @@ export class WindowScheduler {
     } finally {
       this.runningTick = false;
     }
+  }
+
+  private priceSymbols(): string[] {
+    const symbols = new Set<string>();
+    for (const series of this.engine.series.values()) {
+      if (series.status === "active") symbols.add(series.symbol);
+    }
+    for (const window of this.engine.windows.values()) {
+      const series = this.engine.series.get(window.series_ticker);
+      if (
+        series?.status === "paused" &&
+        (window.status === "open" || window.status === "settling")
+      ) {
+        symbols.add(window.symbol);
+      }
+    }
+    return Array.from(symbols);
   }
 
   private async reconcileWindows(): Promise<void> {

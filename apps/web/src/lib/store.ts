@@ -123,7 +123,7 @@ export const useD5Store = create<D5Store>((set) => ({
   notifications: [],
   toasts: [],
 
-  watchlist: ["BTC", "XLM", "SOL", "NVDA"],
+  watchlist: ["BTC", "XLM", "SOL"],
   bundleEnabled: false,
   bundleAmountPerMarket: 5,
   bundlePicks: [],

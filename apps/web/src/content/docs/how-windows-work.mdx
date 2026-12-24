@@ -15,8 +15,6 @@ Every asset series on **d5markets** runs continuously on a fixed UTC clock grid 
 | **ETH** | Crypto | `5 min` | Yes | `$10.00` |
 | **SOL** | Crypto | `5 min` | Yes | `$1.00` |
 | **XLM** | Crypto | `5 min` | Yes | `$0.01` |
-| **AAPL / NVDA** | Stocks | `15 min` | Yes | `$1.00` |
-| **OPENAI** | Pre-IPO | `15 min` | No | — |
 
 Boost payouts add `rate_per_step` for each full step the settlement price moves past the entry strike, then cap at `100×` the stake. These step sizes are the same constants the matching engine uses.
 
@@ -24,9 +22,9 @@ Boost payouts add `rate_per_step` for each full step the settlement price moves 
 
 When a window opens at timestamp `T`:
 
-1. The API reads its rolling 60-second price history. Crypto spot is anchored to Coinbase and Reflector SEP-40 reads, then streamed at 1 Hz. Stocks and pre-IPO names currently use synthetic feeds around reference prices.
+1. The API reads its rolling 60-second price history. Crypto spot is anchored to Coinbase and Reflector SEP-40 reads, then streamed at 1 Hz.
 2. If the previous round just settled, the new window's **Price to beat** inherits from the prior round's settlement price.
-3. Crypto and equity demo windows use a **60-second TWAP**. The pre-IPO `OPENAI` feed uses a **60-second median**.
+3. Crypto windows use a **60-second TWAP**.
 4. For BTC/ETH/SOL/XLM, the scheduler submits `MarketSettlement.open_window` / `settle_window`. When the on-chain open confirms, the app adopts the contract strike and waits for the contract's final price and outcome before resolving that market. The window shows `settling` while confirmation is pending, and new orders are blocked. If Reflector history is too sparse, the operator records an admin fallback price first.
 
 ## The `Up` Tie Rule

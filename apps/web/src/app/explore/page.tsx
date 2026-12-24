@@ -23,7 +23,7 @@ export default function ExplorePage() {
   const updateBundlePickAmount = useD5Store((s) => s.updateBundlePickAmount);
   const clearBundle = useD5Store((s) => s.clearBundle);
 
-  const [category, setCategory] = useState<"all" | "crypto" | "stocks" | "pre-ipo">("all");
+  const [category, setCategory] = useState<"all" | "crypto">("all");
   const [cadence, setCadence] = useState<0 | 300 | 900 | 3600>(0);
   const [takeBody, setTakeBody] = useState("");
   const [placing, setPlacing] = useState(false);
@@ -78,7 +78,7 @@ export default function ExplorePage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight">Browse Markets</h1>
           <p className="text-xs text-[var(--ph-dim)]">
-            {openMarkets.length} live windows across Crypto, Stocks, and Pre-IPO on Stellar
+            {openMarkets.length} live crypto windows on Stellar
           </p>
         </div>
 
@@ -88,8 +88,6 @@ export default function ExplorePage() {
               [
                 ["all", "All"],
                 ["crypto", "Crypto"],
-                ["stocks", "Stocks"],
-                ["pre-ipo", "Pre-IPO"],
               ] as const
             ).map(([val, label]) => (
               <button

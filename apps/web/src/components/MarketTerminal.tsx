@@ -38,13 +38,6 @@ function priceSourceMeta(source: PriceSource | undefined): {
       className: "border-[var(--ph-accent)]/35 bg-[var(--ph-accent)]/12 text-[var(--ph-accent)]",
     };
   }
-  if (source === "synthetic") {
-    return {
-      label: "Synthetic demo",
-      title: "This asset has no external oracle feed. The mark is a local demo walk.",
-      className: "border-[var(--ph-warn)]/35 bg-[var(--ph-warn)]/12 text-[var(--ph-warn)]",
-    };
-  }
   return {
     label: "Feed pending",
     title: "Waiting for the first live price tick.",
@@ -122,9 +115,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     return () => clearInterval(t);
   }, []);
 
-  const currentSeries =
-    seriesList.find((s) => s.series_ticker === seriesTicker) ??
-    seriesList[0];
+  const matchedSeries = seriesList.find((s) => s.series_ticker === seriesTicker);
+  const currentSeries = matchedSeries ?? seriesList[0];
+  const isRetiredSeries = seriesList.length > 0 && !matchedSeries;
 
   const liveWindow = markets.find(
     (m) => m.series_ticker === seriesTicker && m.status === "open",
@@ -168,6 +161,23 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
       seedPriceHistory(activeWindow.symbol, detailData.price_history);
     }
   }, [detailData, activeWindow, seedPriceHistory]);
+
+  if (isRetiredSeries) {
+    return (
+      <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-12 text-center">
+        <h1 className="text-lg font-bold">This market is no longer available</h1>
+        <p className="mt-2 text-sm text-[var(--ph-muted)]">
+          D5Markets currently lists crypto windows with supported price feeds.
+        </p>
+        <Link
+          href="/explore"
+          className="inline-flex mt-5 px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-sm font-semibold"
+        >
+          Browse live markets
+        </Link>
+      </div>
+    );
+  }
 
   if (!currentSeries || !activeWindow) {
     return (
@@ -748,19 +758,14 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                   </div>
                   <p>
                     ▼ Down wins only if {currentSeries.symbol} closes strictly below Target Price.
-                    The live terminal uses a 60-second{" "}
-                    {currentSeries.category === "pre-ipo" ? "median" : "TWAP"} of the streamed feed
+                    The live terminal uses a 60-second TWAP of the streamed feed
                     {tick?.source === "reflector"
                       ? " sourced from Reflector SEP-40"
                       : tick?.source === "spot-feed"
                         ? " sourced from Coinbase spot"
-                        : tick?.source === "synthetic"
-                          ? " from the synthetic demo feed"
-                          : ""}
+                        : ""}
                     .
-                    {currentSeries.category === "crypto"
-                      ? " Crypto strikes and closes read OracleGuard when Reflector history is sufficient, otherwise a local TWAP fallback. Windows are also submitted to MarketSettlement on Stellar Testnet when confirmation succeeds."
-                      : " Stock and pre-IPO windows settle off-chain."}
+                    Crypto strikes and closes use OracleGuard, and confirmed windows settle on Stellar Testnet.
                   </p>
                   {(strikeMeta || settleMeta) && (
                     <p className="flex flex-wrap items-center gap-1.5">

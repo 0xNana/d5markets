@@ -262,7 +262,7 @@ export function SearchMarketsModal() {
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search stocks, pre-IPO and crypto…"
+            placeholder="Search crypto markets…"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--ph-dim)]"
           />
           <button

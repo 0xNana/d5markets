@@ -33,11 +33,11 @@ Returns exchange trading status, Stellar network, deployed contract IDs, optiona
 
 <EndpointBadge method="GET" path="/trade-api/v1/series" />
 
-Lists all active trading series (`btc-5m`, `btc-15m`, `eth-5m`, `sol-5m`, `xlm-5m`, `aapl-15m`, `nvda-15m`, `openai-15m`).
+Lists active crypto trading series (`btc-5m`, `btc-15m`, `eth-5m`, `sol-5m`, `xlm-5m`).
 
 <EndpointBadge method="GET" path="/trade-api/v1/markets?status=open&category=crypto" />
 
-Lists open or settled market windows with live `price_to_beat`, `current_price`, best Up/Down bids and asks, and total contract volume.
+Lists active crypto windows and settled history with live `price_to_beat`, `current_price`, best Up/Down bids and asks, and total contract volume.
 
 <EndpointBadge method="GET" path="/trade-api/v1/markets/:ticker/orderbook" />
 
@@ -65,7 +65,7 @@ Executes a multi-market Bundle sweep across up to `20` picks in one call with an
 
 <EndpointBadge method="POST" path="/trade-api/v1/portfolio/boosts" />
 
-Places a capped-downside Boost order (`stake` `$1-$100`, up to `100×`). Step sizes come from the series (`BTC $100`, `ETH $10`, `SOL $1`, `XLM $0.01`, `AAPL/NVDA $1`). `POST /trade-api/v1/portfolio/boosts/:boostId/sell` locks in gains prior to the final `60s`.
+Places a capped-downside Boost order (`stake` `$1-$100`, up to `100×`). Step sizes come from the series (`BTC $100`, `ETH $10`, `SOL $1`, `XLM $0.01`). `POST /trade-api/v1/portfolio/boosts/:boostId/sell` locks in gains prior to the final `60s`.
 
 <EndpointBadge method="POST" path="/trade-api/v1/portfolio/rewards/claim" />
 
@@ -106,7 +106,7 @@ Subscribe to real-time channels immediately after opening the socket:
 
 | Channel | Payload Type | Description |
 | :--- | :--- | :--- |
-| `prices` | `price` | 1 Hz live spot price, 60s TWAP, and source (`reflector`, `spot-feed`, `synthetic`) |
+| `prices` | `price` | 1 Hz live spot price, 60s TWAP, and source (`reflector`, `spot-feed`) |
 | `ticker` | `ticker` | Live BBO quotes (`up_bid`, `up_ask`, sizes) |
 | `orderbook_delta` | `orderbook_snapshot` | Updated resting depth ladders on order changes |
 | `trade` | `trade` | Matched contract fills across active windows |

@@ -14,8 +14,6 @@ describe("Boost constants and quote math", () => {
     assert.equal(BOOST_STEP_DOLLARS["eth-5m"], 10);
     assert.equal(BOOST_STEP_DOLLARS["sol-5m"], 1);
     assert.equal(BOOST_STEP_DOLLARS["xlm-5m"], 0.01);
-    assert.equal(BOOST_STEP_DOLLARS["aapl-15m"], 1);
-    assert.equal(BOOST_STEP_DOLLARS["nvda-15m"], 1);
   });
 
   it("caps Boost max payout at 100x stake", () => {

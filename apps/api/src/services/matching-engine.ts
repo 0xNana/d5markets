@@ -301,6 +301,11 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     boost_step_dollars: BOOST_STEP_DOLLARS["xlm-5m"],
     status: "active",
   },
+];
+
+// Keep only as long as persisted demo windows need orderly closeout. These are
+// hidden from public catalogs, cannot accept orders, and never open new windows.
+const RETIRED_SERIES: SeriesConfig[] = [
   {
     series_ticker: "aapl-15m",
     symbol: "AAPL",
@@ -309,8 +314,8 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 4,
     boost_enabled: true,
-    boost_step_dollars: BOOST_STEP_DOLLARS["aapl-15m"],
-    status: "active",
+    boost_step_dollars: 1,
+    status: "paused",
   },
   {
     series_ticker: "nvda-15m",
@@ -320,8 +325,8 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 4,
     boost_enabled: true,
-    boost_step_dollars: BOOST_STEP_DOLLARS["nvda-15m"],
-    status: "active",
+    boost_step_dollars: 1,
+    status: "paused",
   },
   {
     series_ticker: "openai-15m",
@@ -331,8 +336,8 @@ export const DEFAULT_SERIES: SeriesConfig[] = [
     cadence_secs: 900,
     price_decimals: 2,
     boost_enabled: false,
-    boost_step_dollars: BOOST_STEP_DOLLARS["openai-15m"],
-    status: "active",
+    boost_step_dollars: 0,
+    status: "paused",
   },
 ];
 
@@ -380,7 +385,7 @@ export class MatchingEngine {
   private readonly pendingFillOrders = new Set<string>();
 
   constructor(private readonly wsHub: WsHub) {
-    for (const s of DEFAULT_SERIES) {
+    for (const s of [...DEFAULT_SERIES, ...RETIRED_SERIES]) {
       this.series.set(s.series_ticker, s);
     }
 
@@ -401,6 +406,14 @@ export class MatchingEngine {
       elo: 1680,
       accountKind: "bot",
     });
+  }
+
+  private requireActiveSeries(window: MarketWindow): SeriesConfig {
+    const series = this.series.get(window.series_ticker);
+    if (!series || series.status !== "active") {
+      throw new ApiError(409, "SERIES_PAUSED", "This market series is no longer trading.");
+    }
+    return series;
   }
 
   ensureUser(params: {
@@ -691,6 +704,7 @@ export class MatchingEngine {
     if (!window) {
       throw new ApiError(404, "MARKET_NOT_FOUND", `Unknown market ${input.market_ticker}`);
     }
+    this.requireActiveSeries(window);
     if (window.status !== "open" || Date.now() >= window.close_ts_ms) {
       throw new ApiError(400, "MARKET_NOT_OPEN", "This window isn't trading right now.");
     }
@@ -896,6 +910,7 @@ export class MatchingEngine {
     if (!window) {
       throw new ApiError(404, "MARKET_NOT_FOUND", `Unknown market ${input.market_ticker}`);
     }
+    this.requireActiveSeries(window);
     if (window.status !== "open" || Date.now() >= window.close_ts_ms) {
       throw new ApiError(400, "MARKET_NOT_OPEN", "This window isn't trading right now.");
     }
@@ -1043,7 +1058,7 @@ export class MatchingEngine {
   } {
     const window = this.windows.get(marketTicker);
     if (!window) throw new ApiError(404, "MARKET_NOT_FOUND", "Market not found");
-    const series = this.series.get(window.series_ticker)!;
+    const series = this.requireActiveSeries(window);
     if (!series.boost_enabled) {
       throw new ApiError(403, "BOOST_UNAVAILABLE", "Boost is not offered on this market");
     }
@@ -1096,12 +1111,12 @@ export class MatchingEngine {
     if (!window || window.status !== "open") {
       throw new ApiError(400, "MARKET_NOT_OPEN", "This window isn't trading right now.");
     }
+    const series = this.requireActiveSeries(window);
     const secondsLeft = Math.floor((window.close_ts_ms - Date.now()) / 1000);
     if (secondsLeft <= 60) {
       throw new ApiError(400, "MARKET_NOT_OPEN", "Boost is closed in the last minute.");
     }
 
-    const series = this.series.get(window.series_ticker)!;
     if (!series.boost_enabled) {
       throw new ApiError(403, "BOOST_UNAVAILABLE", "Boost unavailable on this market.");
     }

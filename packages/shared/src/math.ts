@@ -9,9 +9,6 @@ export const BOOST_STEP_DOLLARS = {
   "eth-5m": 10,
   "sol-5m": 1,
   "xlm-5m": 0.01,
-  "aapl-15m": 1,
-  "nvda-15m": 1,
-  "openai-15m": 10,
 } as const;
 
 export const BOOST_MAX_MULTIPLIER = 100;

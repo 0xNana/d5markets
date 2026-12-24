@@ -160,14 +160,17 @@ export function createX402Router(engine: MatchingEngine, stellar: StellarClient)
   router.use(paymentMiddleware(routes, resourceServer, undefined, undefined, true));
 
   router.get("/alpha-signal", async (_req, res) => {
-    const openMarkets = engine.getMarkets({ status: "open" });
+    const openMarkets = engine
+      .getMarkets({ status: "open" })
+      .filter((market) => engine.series.get(market.series_ticker)?.status === "active");
     const symbols = Array.from(new Set(openMarkets.map((m) => m.symbol)));
     await Promise.all(symbols.map((sym) => stellar.fetchSpotPrice(sym)));
 
-    const signals = openMarkets.map((m) => {
+    const signals = openMarkets.flatMap((m) => {
+      const priceSource = stellar.getPriceSource(m.symbol);
+      if (!priceSource) return [];
       const target = Number(m.price_to_beat ?? 0);
       const twap = stellar.getTwap60s(m.symbol);
-      const priceSource = stellar.getPriceSource(m.symbol);
       const deltaPct = target > 0 ? ((twap - target) / target) * 100 : 0;
       const impliedUpProb = Number(m.up_ask ?? m.up_bid ?? "0.50");
       // Simple fair probability heuristic from distance to target and seconds remaining

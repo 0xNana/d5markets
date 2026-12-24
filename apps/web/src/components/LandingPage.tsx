@@ -47,22 +47,19 @@ const CONTRACTS = [
   },
 ];
 
-const TAPE_SYMBOLS = ["BTC", "ETH", "SOL", "XLM", "AAPL", "NVDA", "OPENAI"];
+const TAPE_SYMBOLS = ["BTC", "ETH", "SOL", "XLM"];
 
 const BASE_SPOT: Record<string, number> = {
   BTC: 96420.5,
   ETH: 3420.75,
   SOL: 214.3,
   XLM: 0.4285,
-  AAPL: 248.62,
-  NVDA: 138.45,
-  OPENAI: 1687.4,
 };
 
 const PREVIEW_SERIES_DEFS: Array<{
   series_ticker: string;
   symbol: string;
-  category: "crypto" | "stocks" | "pre-ipo";
+  category: "crypto";
   cadence_secs: CadenceSeconds;
   decimals: number;
 }> = [
@@ -70,16 +67,13 @@ const PREVIEW_SERIES_DEFS: Array<{
   { series_ticker: "eth-5m", symbol: "ETH", category: "crypto", cadence_secs: 300, decimals: 2 },
   { series_ticker: "sol-5m", symbol: "SOL", category: "crypto", cadence_secs: 300, decimals: 2 },
   { series_ticker: "xlm-5m", symbol: "XLM", category: "crypto", cadence_secs: 300, decimals: 4 },
-  { series_ticker: "aapl-15m", symbol: "AAPL", category: "stocks", cadence_secs: 900, decimals: 2 },
-  { series_ticker: "nvda-15m", symbol: "NVDA", category: "stocks", cadence_secs: 900, decimals: 2 },
   { series_ticker: "btc-15m", symbol: "BTC", category: "crypto", cadence_secs: 900, decimals: 2 },
-  { series_ticker: "openai-15m", symbol: "OPENAI", category: "pre-ipo", cadence_secs: 900, decimals: 2 },
 ];
 
 const FAQS = [
   {
     q: "How does d5markets prevent last-second wick manipulation?",
-    a: "Crypto window strikes and closes read OracleGuard's Reflector SEP-40 boundary price when compute_window_price can return a value. If Reflector history is too sparse, the API falls back to a local 60-second TWAP and labels that window local-twap-fallback. Live crypto marks come from Reflector lastprice when available, otherwise Coinbase spot. Stocks and pre-IPO windows use a synthetic demo feed and settle off-chain.",
+    a: "Crypto window boundaries are checked by OracleGuard. Pyth provides the BTC, ETH, and SOL secondary prices, while XLM remains available through Reflector. Live crypto marks use Reflector when available, with Coinbase spot as a visible fallback.",
   },
   {
     q: "How is every binary contract backed for $1.00 USDC payout?",
@@ -87,7 +81,7 @@ const FAQS = [
   },
   {
     q: "How does Boost reach up to 100× without margin liquidations?",
-    a: "Boost lets you stake $1–$100 for linear upside per series price step above your entry strike (BTC $100, ETH $10, SOL $1, XLM $0.01, AAPL/NVDA $1). Max loss is strictly capped at your initial stake and max payoff is capped at 100×. You can cash out early before the final 60 seconds.",
+    a: "Boost lets you stake $1–$100 for linear upside per series price step above your entry strike (BTC $100, ETH $10, SOL $1, XLM $0.01). Max loss is strictly capped at your initial stake and max payoff is capped at 100×. You can cash out early before the final 60 seconds.",
   },
   {
     q: "How do autonomous AI agents pay and trade with @x402/stellar?",
@@ -157,14 +151,14 @@ function MiniCurve({
     const base = targetPrice > 0 ? targetPrice : 100;
     const end = currentPrice > 0 ? currentPrice : base;
     const delta = end - base;
-    const synthetic: number[] = [];
+    const previewPoints: number[] = [];
     for (let i = 0; i < 20; i++) {
       const t = i / 19;
       const wave = Math.sin(i * 0.72) * (Math.abs(delta) * 0.18 + base * 0.00035);
-      synthetic.push(base + delta * t + wave * (1 - t * 0.4));
+      previewPoints.push(base + delta * t + wave * (1 - t * 0.4));
     }
-    synthetic[synthetic.length - 1] = end;
-    return synthetic;
+    previewPoints[previewPoints.length - 1] = end;
+    return previewPoints;
   }, [points, targetPrice, currentPrice]);
 
   const allVals = targetPrice > 0 ? [...series, targetPrice] : series;
@@ -252,9 +246,7 @@ export function LandingPage() {
     exchangeActive: boolean | null;
   } | null>(null);
   const [selectedHeroSeries, setSelectedHeroSeries] = useState<string>("btc-5m");
-  const [marketFilter, setMarketFilter] = useState<
-    "all" | "crypto" | "stocks" | "pre-ipo"
-  >("all");
+  const [marketFilter, setMarketFilter] = useState<"all" | "crypto">("all");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const [fallbackSpot, setFallbackSpot] = useState<Record<string, number>>(() => ({
@@ -613,7 +605,7 @@ export function LandingPage() {
               </h1>
 
               <p className="text-[15px] sm:text-base text-[var(--ph-secondary)] max-w-xl leading-relaxed">
-                Trade live BTC 5m/15m, ETH, SOL, and XLM 5m windows, plus AAPL, NVDA, and OPENAI 15m.
+                Trade live BTC 5m/15m and ETH, SOL, and XLM 5m windows on Stellar.
                 Guest sessions use <strong className="text-[var(--ph-text)] font-semibold">demo cash</strong>.
                 Passkey smart accounts can deposit{" "}
                 <strong className="text-[var(--ph-text)] font-semibold">Testnet USDC into D5Vault</strong>.
@@ -945,11 +937,11 @@ export function LandingPage() {
                   Live 5m and 15m markets
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
-                  BTC, ETH, SOL, XLM, AAPL, NVDA, and OPENAI windows with live marks and implied prices
+                  BTC, ETH, SOL, and XLM windows with live marks and implied prices
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {(["all", "crypto", "stocks", "pre-ipo"] as const).map((cat) => (
+                {(["all", "crypto"] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -960,7 +952,7 @@ export function LandingPage() {
                         : "bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[var(--ph-muted)] hover:text-[var(--ph-text)]"
                     }`}
                   >
-                    {cat === "pre-ipo" ? "Pre-IPO" : cat}
+                    {cat}
                   </button>
                 ))}
                 <Link
@@ -1295,7 +1287,6 @@ export function LandingPage() {
                 <li><Link href="/trade/eth-5m" className="hover:text-[var(--ph-text)] transition">ETH · 5-Minute</Link></li>
                 <li><Link href="/trade/sol-5m" className="hover:text-[var(--ph-text)] transition">SOL · 5-Minute</Link></li>
                 <li><Link href="/trade/xlm-5m" className="hover:text-[var(--ph-text)] transition">XLM · 5-Minute</Link></li>
-                <li><Link href="/explore" className="hover:text-[var(--ph-text)] transition">Stocks &amp; Pre-IPO</Link></li>
               </ul>
             </div>
 

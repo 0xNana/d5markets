@@ -41,6 +41,7 @@ export interface WindowPriceResult {
 }
 
 const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
+const RETIRED_DEMO_SYMBOLS = new Set(["AAPL", "NVDA", "OPENAI"]);
 const SIMULATION_FALLBACK_ACCOUNT =
   "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 
@@ -51,9 +52,7 @@ const DEFAULT_BASE_PRICES: Record<string, number> = {
   XLM: 0.4285,
   AAPL: 248.62,
   NVDA: 138.45,
-  TSLA: 382.15,
   OPENAI: 1687.4,
-  ANTHROPIC: 615.2,
 };
 
 export interface ConfirmedTx {
@@ -132,16 +131,16 @@ export class StellarClient {
    * Live mark price with an honest source label:
    * - crypto + Reflector SEP-40 lastprice (no synthetic jitter) → "reflector"
    * - crypto + Coinbase spot when Reflector is unavailable → "spot-feed"
-   * - stocks / pre-IPO (and crypto with no live feed) → "synthetic"
+   * - paused legacy demo markets only → "synthetic" while their existing windows wind down
    */
-  async fetchSpotPrice(symbol: string): Promise<ReflectorPriceResult> {
+  async fetchSpotPrice(symbol: string): Promise<ReflectorPriceResult | null> {
     const upper = symbol.toUpperCase();
     const now = Date.now();
     const isCrypto = CRYPTO_SYMBOLS.has(upper);
     const decimals =
       upper === "XLM"
         ? 4
-        : ["BTC", "ETH", "OPENAI", "ANTHROPIC"].includes(upper)
+        : ["BTC", "ETH", "OPENAI"].includes(upper)
           ? 2
           : 4;
 
@@ -189,13 +188,15 @@ export class StellarClient {
       }
     }
 
+    if (!RETIRED_DEMO_SYMBOLS.has(upper)) return null;
+
     const prev =
       this.lastKnownPrices.get(upper) ?? DEFAULT_BASE_PRICES[upper] ?? 100;
     const targetAnchor = DEFAULT_BASE_PRICES[upper] ?? prev;
     const volFactor =
       upper === "XLM"
         ? 0.0012
-        : ["OPENAI", "ANTHROPIC"].includes(upper)
+        : upper === "OPENAI"
           ? 0.0005
           : 0.00075;
     const reversion = (targetAnchor - prev) * 0.12;
@@ -219,9 +220,9 @@ export class StellarClient {
     };
   }
 
-  getPriceSource(symbol: string): PriceSource {
+  getPriceSource(symbol: string): PriceSource | null {
     const upper = symbol.toUpperCase();
-    return this.lastPriceSources.get(upper) ?? "synthetic";
+    return this.lastPriceSources.get(upper) ?? null;
   }
 
   getTwap60s(symbol: string): number {
@@ -232,7 +233,7 @@ export class StellarClient {
     if (recent.length === 0) {
       return this.lastKnownPrices.get(upper) ?? 100;
     }
-    if (["OPENAI", "ANTHROPIC"].includes(upper)) {
+    if (upper === "OPENAI") {
       const sorted = [...recent].map((r) => r.price).sort((a, b) => a - b);
       const mid = Math.floor(sorted.length / 2);
       return sorted[mid] ?? recent[0]!.price;

@@ -110,7 +110,7 @@ Smart-account factory defaults used by the web app and API:
 
 ## Live markets
 
-Series come from `DEFAULT_SERIES` in `apps/api/src/services/matching-engine.ts` and from production `GET /trade-api/v1/series`.
+Active series come from `DEFAULT_SERIES` in `apps/api/src/services/matching-engine.ts` and production `GET /trade-api/v1/series`.
 
 | Series | Asset | Cadence | Price feed | Boost | Boost step |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -119,9 +119,8 @@ Series come from `DEFAULT_SERIES` in `apps/api/src/services/matching-engine.ts` 
 | `eth-5m` | ETH | 5 min | Reflector last price, else Coinbase spot | Yes | `$10` |
 | `sol-5m` | SOL | 5 min | Reflector last price, else Coinbase spot | Yes | `$1` |
 | `xlm-5m` | XLM | 5 min | Reflector last price, else Coinbase spot | Yes | `$0.01` |
-| `aapl-15m` | AAPL | 15 min | Synthetic demo feed | Yes | `$1` |
-| `nvda-15m` | NVDA | 15 min | Synthetic demo feed | Yes | `$1` |
-| `openai-15m` | OPENAI | 15 min | Synthetic demo feed (60s median) | No | — |
+
+Equity and pre-IPO demo series are retired. Their existing open windows are blocked from trading and settle at their scheduled close; no new windows are opened. Settled history remains available.
 
 Each binary contract trades from `1¢` to `99¢`. A winning contract pays `$1.00` on the matching-engine cash ledger. An unchanged close (`final >= target`) resolves **Up**.
 
@@ -151,7 +150,7 @@ Judges should treat these as separate rails.
 - Guest sessions (`Instant Demo Session`) stay demo-only. Guest addresses are synthetic `GD5DEMO...` labels, not funded Stellar accounts.
 - The demo faucet credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
 - `ENABLE_ONCHAIN_FILL_MIRROR` is off by default in local development and on by default for production deployments using Stellar Testnet. Set it explicitly to `false` to turn it off. When enabled, supported crypto fills wait for Testnet contract confirmation before the API updates local order and position state; unsupported fills fail closed.
-- AAPL, NVDA, and OPENAI windows settle off-chain from the synthetic feed. Their on-chain open/settle status is `skipped`.
+- Retired equity and pre-IPO demo windows are hidden from the active catalog and blocked from trading while any already-open windows finish their scheduled closeout. Settled history remains available.
 - x402 agent orders bind to the **verified Stellar payer**, then execute on the off-chain book. New payer accounts start with `$0` demo cash unless that address is funded or `X402_AGENT_DEMO_SEED_DOLLARS` is set for local demos.
 - `/feed` seeds labeled **Demo** takes and fills (`MayaDemo`, `KenjiDemo`, `RioDemo`). Those rows are simulated, not organic users. Copy-trade still places a real `$5` matching-engine order for the signed-in trader.
 - The 7-day leaderboard ranks demo-cash ROI from settled windows.
@@ -321,7 +320,7 @@ This submission is a **Testnet** product. The grant path is to take the rails th
 2. **Mainnet contracts.** Redeploy `D5Vault`, `OracleGuard`, and `MarketSettlement` against Circle USDC and Reflector on Pubnet. Repeat the current Testnet wiring: window lifecycle, vault deposits, `mint_pair`, and payout batches.
 3. **Oracle coverage.** Turn on a secondary SEP-40 oracle in production so the deviation guard is live, not optional. Keep the labeled local-TWAP fallback for sparse history.
 4. **Agent settlement.** Keep x402 USDC payments, and settle agent orders against the same vault ledger used by human smart accounts.
-5. **Listed-asset honesty.** Keep synthetic stock and pre-IPO feeds labeled until a licensed or oracle-backed equity source is wired. Do not present those windows as Reflector markets.
+5. **Listed-asset honesty.** Keep equity and pre-IPO markets unavailable until a licensed or oracle-backed price source is wired.
 6. **Ecosystem grant use.** Fund a Mainnet launch, independent contract review, oracle redundancy, and a public agent SDK around the current `/trade-api/v1/x402` routes.
 
 ---

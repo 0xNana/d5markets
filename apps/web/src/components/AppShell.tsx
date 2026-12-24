@@ -35,11 +35,6 @@ const ASSET_BADGE_COLORS: Record<string, string> = {
   ETH: "bg-[#627eea]/15 text-[#7c94ff] border-[#627eea]/30",
   SOL: "bg-[#14f195]/15 text-[#14f195] border-[#14f195]/30",
   XLM: "bg-[#5b9dff]/15 text-[#5b9dff] border-[#5b9dff]/30",
-  AAPL: "bg-slate-400/15 text-[var(--ph-text)] border-slate-400/25",
-  NVDA: "bg-[#76b900]/15 text-[#84cc16] border-[#76b900]/30",
-  TSLA: "bg-[#e31937]/15 text-[#f43f5e] border-[#e31937]/30",
-  OPENAI: "bg-emerald-500/15 text-[var(--ph-profit)] border-emerald-500/30",
-  ANTHROPIC: "bg-amber-500/15 text-[var(--ph-boost-gold)] border-amber-500/30",
 };
 
 function formatCompactPrice(val: number, symbol: string): string {
@@ -172,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(328);
   const [boardMode, setBoardMode] = useState<"pnl" | "elo">("pnl");
-  const [tradeChip, setTradeChip] = useState<"all" | "crypto" | "stocks" | "pre-ipo">("all");
+  const [tradeChip, setTradeChip] = useState<"all" | "crypto">("all");
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
 
@@ -205,7 +200,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     new Map(series.map((s) => [s.symbol, s])).values(),
   ).filter((s) => tradeChip === "all" || s.category === tradeChip);
 
-  const tapeSymbols = ["BTC", "ETH", "SOL", "XLM", "AAPL", "NVDA", "OPENAI"];
+  const tapeSymbols = ["BTC", "ETH", "SOL", "XLM"];
 
   const renderAssetSparkCard = (
     symbol: string,
@@ -347,7 +342,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {sideTab === "trade" && (
           <>
             <div className="flex items-center gap-1 pb-0.5 overflow-x-auto">
-              {(["all", "crypto", "stocks", "pre-ipo"] as const).map((c) => (
+              {(["all", "crypto"] as const).map((c) => (
                 <button
                   key={c}
                   type="button"
@@ -358,7 +353,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
                   }`}
                 >
-                  {c === "all" ? "All" : c === "pre-ipo" ? "Pre-IPO" : c}
+                  {c === "all" ? "All" : c}
                 </button>
               ))}
             </div>

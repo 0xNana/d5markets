@@ -136,12 +136,14 @@ export function createApiRouter(
   });
 
   router.get("/series", (_req, res) => {
-    res.json({ series: Array.from(engine.series.values()) });
+    res.json({
+      series: Array.from(engine.series.values()).filter((series) => series.status === "active"),
+    });
   });
 
   router.get("/series/:ticker", (req, res) => {
     const s = engine.series.get(String(req.params.ticker));
-    if (!s) {
+    if (!s || s.status !== "active") {
       res.status(404).json({ code: "SERIES_NOT_FOUND", message: "Series not found" });
       return;
     }
@@ -153,7 +155,12 @@ export function createApiRouter(
     const seriesTicker =
       typeof req.query.series_ticker === "string" ? req.query.series_ticker : undefined;
     const category = typeof req.query.category === "string" ? req.query.category : undefined;
-    const markets = engine.getMarkets({ status, series_ticker: seriesTicker, category });
+    const markets = engine
+      .getMarkets({ status, series_ticker: seriesTicker, category })
+      .filter((market) =>
+        engine.series.get(market.series_ticker)?.status === "active" ||
+        market.status === "settled",
+      );
     res.json({ markets });
   });
 
