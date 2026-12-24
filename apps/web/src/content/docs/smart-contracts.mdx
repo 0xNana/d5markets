@@ -55,7 +55,7 @@ Protects settlement against flash wicks, stale feeds, and cross-oracle deviation
 - `configure_feed(symbol, asset, cadence_mode, fallback_enabled)` — Maps asset symbols to SEP-40 `Asset::Other(Symbol)` feeds and selects `TWAP` vs `Median` mode.
 - `initialize(..., secondary_oracle)` / `update_guard_params(max_staleness_secs, max_deviation_bps, secondary_oracle)` — Sets staleness (`300s` default) and cross-oracle divergence caps (`200 bps` default). `secondary_oracle` is optional; omit it when `SECONDARY_ORACLE_ID` is unset.
 - `get_guarded_spot(symbol)` — Reads live SEP-40 `lastprice` with staleness & deviation validation.
-- `compute_window_price(symbol, boundary_ts)` — Computes 60-second historical TWAP or median via SEP-40 `prices(asset, records)` and snapshots the boundary price on-chain. A configured secondary that is unavailable, stale, or outside the deviation cap rejects the price.
+- `compute_window_price(symbol, boundary_ts)` — Averages or takes the median of the configured number of SEP-40 samples in the boundary window, then snapshots the result on-chain. Reflector Pulse updates every five minutes on Testnet, so D5’s 60-second boundary window currently requires one aligned sample. A configured secondary that is unavailable, stale, or outside the deviation cap rejects the price.
 
 ## 3. MarketSettlement (`contracts/market-settlement`)
 

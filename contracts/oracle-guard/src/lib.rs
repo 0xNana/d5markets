@@ -199,8 +199,8 @@ impl OracleGuard {
             max_staleness_secs,
             max_deviation_bps,
             window_secs: 60,
-            min_samples: 3,
-            lookback_records: 24,
+            min_samples: 1,
+            lookback_records: 20,
         };
         env.storage().instance().set(&DataKey::Config, &cfg);
         bump_instance(&env);
@@ -309,7 +309,7 @@ impl OracleGuard {
         }
     }
 
-    /// Computes and caches the 60-second window boundary price (TWAP or Median) from Reflector SEP-40 history.
+    /// Computes and caches the configured boundary-window average or median from SEP-40 history.
     /// If already cached (including an admin fallback price), returns the cached record deterministically.
     pub fn compute_window_price(env: Env, symbol: Symbol, boundary_ts: u64) -> GuardedPrice {
         pausable::when_not_paused(&env);

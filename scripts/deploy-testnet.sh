@@ -223,8 +223,8 @@ if [ "$ORACLE_GUARD_REUSED" = "1" ] && [ -n "${SECONDARY_ORACLE_ID:-}" ]; then
     --max_staleness_secs "$ORACLE_MAX_STALENESS_SECS" \
     --max_deviation_bps "$ORACLE_MAX_DEVIATION_BPS" \
     --window_secs 60 \
-    --min_samples 3 \
-    --lookback_records 24
+    --min_samples 1 \
+    --lookback_records 20
 elif [ "$ORACLE_GUARD_REUSED" = "1" ]; then
   echo "   Existing OracleGuard kept unchanged (SECONDARY_ORACLE_ID is unset)."
 elif [ -n "${SECONDARY_ORACLE_ID:-}" ]; then

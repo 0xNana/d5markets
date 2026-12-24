@@ -24,7 +24,7 @@ When a window opens at timestamp `T`:
 
 1. The API reads its rolling 60-second price history. Crypto spot is anchored to Coinbase and Reflector SEP-40 reads, then streamed at 1 Hz.
 2. If the previous round just settled, the new window's **Price to beat** inherits from the prior round's settlement price.
-3. Crypto windows use a **60-second TWAP**.
+3. The API uses a **60-second TWAP** for its local market calculation. On-chain OracleGuard snapshots the SEP-40 observation in its boundary window; Reflector Pulse publishes every five minutes on Testnet, so the current on-chain setting accepts one timestamp-aligned sample and cross-checks BTC, ETH, and SOL against Pyth.
 4. For BTC/ETH/SOL/XLM, the scheduler submits `MarketSettlement.open_window` / `settle_window`. When the on-chain open confirms, the app adopts the contract strike and waits for the contract's final price and outcome before resolving that market. The window shows `settling` while confirmation is pending, and new orders are blocked. If Reflector history is too sparse, the operator records an admin fallback price first.
 
 ## The `Up` Tie Rule

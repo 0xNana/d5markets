@@ -526,7 +526,17 @@ export class StellarClient {
       .setTimeout(15)
       .build();
     const sim = await this.rpc.simulateTransaction(tx);
-    if (!Api.isSimulationSuccess(sim) || !sim.result?.retval) {
+    if (!Api.isSimulationSuccess(sim)) {
+      console.warn(
+        `[stellar] OracleGuard ${method} simulation failed for ${symbol}@${boundaryTs}:`,
+        sim.error,
+      );
+      return null;
+    }
+    if (!sim.result?.retval) {
+      console.warn(
+        `[stellar] OracleGuard ${method} simulation returned no value for ${symbol}@${boundaryTs}`,
+      );
       return null;
     }
     return scValToNative(sim.result.retval);

@@ -33,7 +33,7 @@ const CONTRACTS = [
   },
   {
     name: "OracleGuard",
-    role: "Reflector SEP-40 60s TWAP / Median",
+    role: "SEP-40 boundary price and deviation guard",
     id:
       process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID ||
       "CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7",
@@ -1066,7 +1066,7 @@ export function LandingPage() {
                   step: "01",
                   icon: ShieldCheck,
                   title: "Lock the strike",
-                  desc: "On every 5m or 15m boundary, the API locks a 60-second TWAP. Crypto windows also submit to MarketSettlement when on-chain confirmation succeeds. OracleGuard is used when Reflector history is sufficient.",
+                  desc: "On every 5m or 15m boundary, the API records its 60-second TWAP. Crypto windows also submit to MarketSettlement when on-chain confirmation succeeds; OracleGuard snapshots the aligned SEP-40 boundary sample and cross-checks BTC, ETH, and SOL against Pyth.",
                 },
                 {
                   step: "02",
