@@ -129,6 +129,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
   const liveWindow = markets.find(
     (m) => m.series_ticker === seriesTicker && m.status === "open",
   );
+  const settlingWindow = markets.find(
+    (m) => m.series_ticker === seriesTicker && m.status === "settling",
+  );
   const latestSettled = markets.find(
     (m) => m.series_ticker === seriesTicker && m.status === "settled",
   );
@@ -137,7 +140,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     latestSettled!.ticker !== dismissedEndedTicker &&
     nowMs - latestSettled!.close_ts_ms < 20_000;
   const activeWindow =
-    (showEndedHold ? latestSettled : null) ?? liveWindow ?? latestSettled;
+    (showEndedHold ? latestSettled : null) ?? liveWindow ?? settlingWindow ?? latestSettled;
 
   const { data: detailData } = useQuery({
     queryKey: ["market-detail", activeWindow?.ticker],
@@ -303,6 +306,11 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-down)] animate-pulse" />
                       LIVE
                     </span>
+                  ) : activeWindow.status === "settling" ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--ph-dim)]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-dim)] animate-pulse" />
+                      SETTLING ON STELLAR
+                    </span>
                   ) : (
                     <span className="text-[10px] font-semibold text-[var(--ph-profit)]">
                       SETTLED · {activeWindow.winner?.toUpperCase()} WON
@@ -437,7 +445,11 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     d5markets
                   </span>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)]">
-                    {activeWindow.status === "settled" ? "Result" : "Time left"}
+                    {activeWindow.status === "settled"
+                      ? "Result"
+                      : activeWindow.status === "settling"
+                        ? "Settlement"
+                        : "Time left"}
                   </div>
                 </div>
                 {activeWindow.status === "settled" ? (
@@ -449,6 +461,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     }`}
                   >
                     {activeWindow.winner === "up" ? "▲ Up Won" : "▼ Down Won"}
+                  </div>
+                ) : activeWindow.status === "settling" ? (
+                  <div className="text-sm font-semibold mt-1 text-[var(--ph-dim)]">
+                    Waiting for the confirmed on-chain result
                   </div>
                 ) : (
                   <div className="mt-0.5">

@@ -133,7 +133,8 @@ Judges should treat these as separate rails.
 ### Live on Stellar Testnet
 
 - Crypto `MarketSettlement.open_window` and `settle_window` when the operator key is configured and confirmation succeeds. Confirmed hashes appear in the terminal rules panel and on [Stellar Expert](https://stellar.expert/explorer/testnet).
-- Crypto strike and close prices prefer `OracleGuard.compute_window_price` / `get_window_price`. If Reflector history is too sparse, the API labels the window `local-twap-fallback`.
+- For a crypto window with a confirmed on-chain open, the API adopts the contract's strike and waits for its confirmed settlement before resolving the market view. The contract's final price and outcome drive the displayed result and demo-ledger payout. During a chain delay the window stays in `settling`, with new trades blocked.
+- Crypto strike and close prices prefer `OracleGuard.compute_window_price` / `get_window_price`. If Reflector history is too sparse, the contract records a fallback price and the API labels the window `local-twap-fallback`.
 - Passkey registration verifies WebAuthn on the server, then the browser deploys or reconnects a `C...` secp256r1 smart account through `smart-account-kit` when the factory, vault, and relayer are configured.
 - After bind, the API prepares an **Ed25519 session key**. The smart account adds that signer so later vault-funded fills can be authorized without another passkey prompt.
 - Passkey users can fund the smart account with Testnet USDC and sign `D5Vault.deposit`. The UI links the confirmed transaction on Stellar Expert.
@@ -143,7 +144,7 @@ Judges should treat these as separate rails.
 
 ### Off-chain today
 
-- The CLOB, order matching, Boost math, Elo, faucet credits, and binary `$1.00` payouts run in `apps/api`. Buying power is `cash - held` on that ledger.
+- The CLOB, order matching, Boost math, Elo, faucet credits, buying power, and demo-cash binary payouts run in `apps/api`. Buying power is `cash - held` on that ledger. A confirmed on-chain window now supplies the strike and result, while the API still maintains the trading ledger.
 - Guest sessions (`Instant Demo Session`) stay demo-only. Guest addresses are synthetic `GD5DEMO...` labels, not funded Stellar accounts.
 - The demo faucet credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
 - AAPL, NVDA, and OPENAI windows settle off-chain from the synthetic feed. Their on-chain open/settle status is `skipped`.

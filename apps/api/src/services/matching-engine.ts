@@ -1067,6 +1067,7 @@ export class MatchingEngine {
     ticker: string,
     finalPriceStr: string,
     settlementSource: MarketWindow["settlement_source"] = "local-twap-fallback",
+    authoritativeWinner?: Outcome,
   ): MarketWindow {
     const window = this.windows.get(ticker);
     if (!window) throw new ApiError(404, "MARKET_NOT_FOUND", "Window not found");
@@ -1074,7 +1075,7 @@ export class MatchingEngine {
 
     const target = Number(window.price_to_beat ?? finalPriceStr);
     const finalNum = Number(finalPriceStr);
-    const winner: Outcome = finalNum >= target ? "up" : "down";
+    const winner: Outcome = authoritativeWinner ?? (finalNum >= target ? "up" : "down");
     const unchanged = finalPriceStr === window.price_to_beat;
 
     window.final_price = finalPriceStr;
@@ -1577,6 +1578,8 @@ export class MatchingEngine {
       onchain_settle_tx?: string | null;
       onchain_open_status?: MarketWindow["onchain_open_status"];
       onchain_settle_status?: MarketWindow["onchain_settle_status"];
+      price_to_beat?: string;
+      status?: MarketWindow["status"];
     },
   ): MarketWindow | undefined {
     const window = this.windows.get(ticker);
@@ -1585,6 +1588,35 @@ export class MatchingEngine {
     if (patch.onchain_settle_tx !== undefined) window.onchain_settle_tx = patch.onchain_settle_tx;
     if (patch.onchain_open_status) window.onchain_open_status = patch.onchain_open_status;
     if (patch.onchain_settle_status) window.onchain_settle_status = patch.onchain_settle_status;
+    if (patch.status) {
+      window.status = patch.status;
+      this.wsHub.broadcastMarketEvent(
+        "window_lifecycle",
+        "window_lifecycle",
+        ticker,
+        window.series_ticker,
+        {
+          event: patch.status,
+          market_ticker: ticker,
+          series_ticker: window.series_ticker,
+        },
+      );
+    }
+    if (patch.price_to_beat !== undefined) {
+      window.price_to_beat = patch.price_to_beat;
+      this.wsHub.broadcastMarketEvent(
+        "window_lifecycle",
+        "window_lifecycle",
+        ticker,
+        window.series_ticker,
+        {
+          event: "onchain_open_confirmed",
+          market_ticker: ticker,
+          series_ticker: window.series_ticker,
+          price_to_beat: patch.price_to_beat,
+        },
+      );
+    }
     this.notifyPersist();
     return window;
   }

@@ -7,7 +7,9 @@ import {
   MARKET_SETTLEMENT_WINDOW_NOT_FOUND,
   MARKET_SETTLEMENT_WINDOW_NOT_OPEN,
   ORACLE_GUARD_INSUFFICIENT_WINDOW_SAMPLES,
+  decodeOnchainMarketWindow,
   decodeOnchainWindowStatus,
+  formatOraclePrice,
   resolvePrevOnchainWindowId,
   shouldRetryOnchainOpen,
   shouldRetryOnchainSettle,
@@ -135,6 +137,68 @@ describe("contract error #7", () => {
         cadenceSecs: 300,
         windows: [btc15, btc5],
       }),
+      null,
+    );
+  });
+});
+
+describe("on-chain window result decoding", () => {
+  it("decodes the contract strike, final price, and winning side", () => {
+    const window = decodeOnchainMarketWindow({
+      status: ["Settled"],
+      price_to_beat: 964_205_000n,
+      final_price: 964_207_500n,
+      outcome: ["Up"],
+    });
+
+    assert.deepEqual(window, {
+      status: "Settled",
+      priceToBeat: 964_205_000n,
+      finalPrice: 964_207_500n,
+      outcome: "Up",
+    });
+    assert.equal(formatOraclePrice(window.priceToBeat!, 4), "96420.5000");
+    assert.equal(formatOraclePrice(window.finalPrice!, 4), "96420.7500");
+  });
+
+  it("accepts an open window with a missing final price", () => {
+    assert.deepEqual(
+      decodeOnchainMarketWindow({
+        status: "Open",
+        price_to_beat: 4_285n,
+        final_price: null,
+        outcome: "Pending",
+      }),
+      {
+        status: "Open",
+        priceToBeat: 4_285n,
+        finalPrice: null,
+        outcome: "Pending",
+      },
+    );
+  });
+
+  it("decodes native enum objects returned by Soroban clients", () => {
+    assert.deepEqual(
+      decodeOnchainMarketWindow({
+        status: { Settled: null },
+        price_to_beat: "1000000",
+        final_price: "999999",
+        outcome: { Down: null },
+      }),
+      {
+        status: "Settled",
+        priceToBeat: 1_000_000n,
+        finalPrice: 999_999n,
+        outcome: "Down",
+      },
+    );
+  });
+
+  it("preserves negative prices and rejects malformed raw values", () => {
+    assert.equal(formatOraclePrice(-12_345n, 4), "-1.2345");
+    assert.equal(
+      decodeOnchainMarketWindow({ status: "Settled", price_to_beat: "bad", final_price: null }),
       null,
     );
   });

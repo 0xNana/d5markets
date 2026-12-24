@@ -465,7 +465,7 @@ export function createApiRouter(
         last_vault_tx: user.lastVaultTx,
         currency: "USDC",
         network: config.stellarNetwork,
-        demo_cash: user.accountKind !== "smart-account",
+        demo_cash: true,
       },
     });
   });

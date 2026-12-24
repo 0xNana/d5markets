@@ -26,8 +26,8 @@ When a window opens at timestamp `T`:
 
 1. The API reads its rolling 60-second price history. Crypto spot is anchored to Coinbase and Reflector SEP-40 reads, then streamed at 1 Hz. Stocks and pre-IPO names currently use synthetic feeds around reference prices.
 2. If the previous round just settled, the new window's **Price to beat** inherits from the prior round's settlement price.
-3. Crypto and equity windows settle from a **60-second TWAP**. The pre-IPO `OPENAI` feed uses a **60-second median**.
-4. For BTC/ETH/SOL/XLM, the scheduler also submits `MarketSettlement.open_window` / `settle_window`. If Reflector history is too sparse for `OracleGuard.compute_window_price`, the operator records an admin fallback price first.
+3. Crypto and equity demo windows use a **60-second TWAP**. The pre-IPO `OPENAI` feed uses a **60-second median**.
+4. For BTC/ETH/SOL/XLM, the scheduler submits `MarketSettlement.open_window` / `settle_window`. When the on-chain open confirms, the app adopts the contract strike and waits for the contract's final price and outcome before resolving that market. The window shows `settling` while confirmation is pending, and new orders are blocked. If Reflector history is too sparse, the operator records an admin fallback price first.
 
 ## The `Up` Tie Rule
 
@@ -39,11 +39,12 @@ pub fn resolves_up(price_to_beat: i128, final_price: i128) -> bool {
 }
 ```
 
-- If `final_price >= price_to_beat` (including an exact unchanged close), **▲ Up wins** and pays `$1.00` demo cash per `Up` contract.
+- If `final_price >= price_to_beat` (including an exact unchanged close), **▲ Up wins** and pays `$1.00` per `Up` contract. The app credits its demo-cash ledger. Eligible on-chain positions are also paid from the vault after contract settlement.
 - **▼ Down wins** only when `final_price < price_to_beat`.
 
 <Callout type="info" title="OracleGuard on Testnet">
   <code>OracleGuard</code> is deployed with staleness and deviation parameters. Live UI settlement
-  currently uses the API TWAP. Confirmed on-chain open/settle hashes are attached to crypto windows
-  when those transactions succeed.
+  uses the confirmed contract result for crypto windows whose on-chain open succeeded. Windows that
+  never opened onchain remain demo-only and resolve from the API feed. Confirmed transaction hashes
+  are attached to crypto windows when those transactions succeed.
 </Callout>

@@ -18,7 +18,10 @@ import {
 } from "smart-account-kit";
 import { config } from "../config.js";
 import { decryptSecret, isClassicAddress, isContractAddress } from "./session-crypto.js";
-import { decodeOnchainWindowStatus } from "./onchain-windows.js";
+import {
+  decodeOnchainMarketWindow,
+  type OnchainMarketWindow,
+} from "./onchain-windows.js";
 
 export interface ReflectorPriceResult {
   symbol: string;
@@ -343,7 +346,7 @@ export class StellarClient {
   async readOracleGuardWindowPrice(
     symbol: string,
     boundaryTs: number,
-  ): Promise<{ price: number; isFallback: boolean } | null> {
+  ): Promise<{ price: number; decimals: number; isFallback: boolean } | null> {
     if (!config.oracleGuardContractId.startsWith("C") || !CRYPTO_SYMBOLS.has(symbol.toUpperCase())) {
       return null;
     }
@@ -373,7 +376,7 @@ export class StellarClient {
     if (oracle) {
       return {
         price: Number(oracle.price.toFixed(decimals)),
-        source: "oracle-guard",
+        source: oracle.isFallback ? "local-twap-fallback" : "oracle-guard",
         isFallback: oracle.isFallback,
       };
     }
@@ -402,7 +405,7 @@ export class StellarClient {
 
   private decodeGuardedPrice(
     decoded: unknown,
-  ): { price: number; isFallback: boolean } | null {
+  ): { price: number; decimals: number; isFallback: boolean } | null {
     if (!decoded || typeof decoded !== "object") return null;
     const rec = decoded as {
       price?: bigint | number | string;
@@ -417,7 +420,7 @@ export class StellarClient {
     }
     const price = raw / 10 ** decimals;
     if (!Number.isFinite(price) || price <= 0) return null;
-    return { price, isFallback: Boolean(rec.is_fallback) };
+    return { price, decimals, isFallback: Boolean(rec.is_fallback) };
   }
 
   private async simulateOracleGuardCall(
@@ -536,14 +539,13 @@ export class StellarClient {
 
   async readMarketWindow(
     windowId: string,
-  ): Promise<{ status: "Open" | "Settled" | "Refunded" } | null> {
+  ): Promise<OnchainMarketWindow | null> {
     if (!config.marketSettlementContractId.startsWith("C")) return null;
     try {
       const decoded = await this.simulateRead(config.marketSettlementContractId, "get_window", [
         nativeToScVal(windowId, { type: "symbol" }),
       ]);
-      const status = decodeOnchainWindowStatus(decoded);
-      return status ? { status } : null;
+      return decodeOnchainMarketWindow(decoded);
     } catch (err) {
       console.warn(
         `[stellar] MarketSettlement window ${windowId} unavailable:`,

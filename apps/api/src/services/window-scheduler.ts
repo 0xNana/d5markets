@@ -4,6 +4,8 @@ import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
 import type { OnchainSettlementService } from "./onchain-settlement.js";
 import {
+  ORACLE_GUARD_PRICE_DECIMALS,
+  formatOraclePrice,
   isCryptoSymbol,
   resolvePrevOnchainWindowId,
   shouldRetryOnchainOpen,
@@ -132,7 +134,7 @@ export class WindowScheduler {
 
     // 1. Settle any open windows that have reached close_ts_ms
     for (const win of Array.from(this.engine.windows.values())) {
-      if (win.status === "open" && nowMs >= win.close_ts_ms) {
+      if ((win.status === "open" || win.status === "settling") && nowMs >= win.close_ts_ms) {
         const series = this.engine.series.get(win.series_ticker);
         const dec = series?.price_decimals ?? 4;
         const closeTsSec = Math.floor(win.close_ts_ms / 1000);
@@ -143,19 +145,69 @@ export class WindowScheduler {
               source: "local-twap-fallback" as const,
               isFallback: true,
             };
-        const finalPriceStr = resolved.price.toFixed(dec);
-
-        this.engine.settleWindow(win.ticker, finalPriceStr, resolved.source);
-        this.lastFinalBySeries.set(win.series_ticker, {
-          price: finalPriceStr,
-          source: resolved.source,
-        });
-
         if (isCryptoSymbol(win.symbol)) {
-          await this.settleWindowOnchain(win, finalPriceStr);
-          const settled = this.engine.windows.get(win.ticker);
-          if (settled) await this.onchain?.settlePayouts(settled);
+          if (win.onchain_open_status === "confirmed") {
+            if (win.status !== "settling") {
+              this.engine.recordWindowOnchain(win.ticker, { status: "settling" });
+            }
+            if (!this.canAttemptOnchain(`settle:${win.ticker}`)) continue;
+            const chainWindow = await this.settleWindowOnchain(
+              win,
+              resolved.price.toFixed(dec),
+            );
+            if (
+              !chainWindow ||
+              chainWindow.finalPrice === null ||
+              (chainWindow.outcome !== "Up" && chainWindow.outcome !== "Down")
+            ) {
+              // Keep the crypto window unresolved until the confirmed contract result is readable.
+              // Trading is already blocked by close_ts_ms, and the next tick retries settlement.
+              continue;
+            }
+
+            const guardedClose = await this.stellar.readOracleGuardWindowPrice(
+              win.symbol,
+              closeTsSec,
+            );
+            const finalPriceStr = formatOraclePrice(
+              chainWindow.finalPrice,
+              guardedClose?.decimals ?? ORACLE_GUARD_PRICE_DECIMALS,
+            );
+            const settlementSource = guardedClose?.isFallback
+              ? "local-twap-fallback"
+              : guardedClose
+                ? "oracle-guard"
+                : "local-twap-fallback";
+            this.engine.settleWindow(
+              win.ticker,
+              finalPriceStr,
+              settlementSource,
+              chainWindow.outcome === "Up" ? "up" : "down",
+            );
+            this.lastFinalBySeries.set(win.series_ticker, {
+              price: finalPriceStr,
+              source: settlementSource,
+            });
+
+            const settled = this.engine.windows.get(win.ticker);
+            if (settled) await this.onchain?.settlePayouts(settled);
+            continue;
+          }
+
+          // Windows without a confirmed Soroban open remain demo-only.
+          const finalPriceStr = resolved.price.toFixed(dec);
+          this.engine.settleWindow(win.ticker, finalPriceStr, resolved.source);
+          this.lastFinalBySeries.set(win.series_ticker, {
+            price: finalPriceStr,
+            source: resolved.source,
+          });
         } else {
+          const finalPriceStr = Number(this.stellar.getTwap60s(win.symbol)).toFixed(dec);
+          this.engine.settleWindow(win.ticker, finalPriceStr, "local-twap-fallback");
+          this.lastFinalBySeries.set(win.series_ticker, {
+            price: finalPriceStr,
+            source: "local-twap-fallback",
+          });
           this.engine.recordWindowOnchain(win.ticker, {
             onchain_settle_status: "skipped",
           });
@@ -303,7 +355,7 @@ export class WindowScheduler {
     if (alreadyOpen) {
       // A previous process or overlapping deploy may have opened this window.
       // Retrying open_window then panics with #6 WindowAlreadyExists.
-      this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "confirmed" });
+      this.recordConfirmedOnchainOpen(win, alreadyOpen);
       return;
     }
 
@@ -329,21 +381,35 @@ export class WindowScheduler {
     if (!confirmed) {
       const latest = await this.stellar.readMarketWindow(contractWinId);
       if (latest) {
-        this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "confirmed" });
+        this.recordConfirmedOnchainOpen(win, latest);
         return;
       }
       console.error(`[scheduler] on-chain open_window failed for ${contractWinId}`);
       this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
       return;
     }
+    const latest = await this.stellar.readMarketWindow(contractWinId);
+    this.recordConfirmedOnchainOpen(win, latest, confirmed.hash);
+  }
+
+  private recordConfirmedOnchainOpen(
+    win: MarketWindow,
+    snapshot: Awaited<ReturnType<StellarClient["readMarketWindow"]>>,
+    txHash?: string,
+  ): void {
     this.engine.recordWindowOnchain(win.ticker, {
-      onchain_open_tx: confirmed.hash,
+      ...(txHash ? { onchain_open_tx: txHash } : {}),
       onchain_open_status: "confirmed",
+      ...(snapshot
+        ? { price_to_beat: formatOraclePrice(snapshot.priceToBeat, ORACLE_GUARD_PRICE_DECIMALS) }
+        : {}),
     });
   }
 
-  private async settleWindowOnchain(win: MarketWindow, finalPriceStr: string): Promise<void> {
-    this.lastOnchainAttemptMs.set(`settle:${win.ticker}`, Date.now());
+  private async settleWindowOnchain(
+    win: MarketWindow,
+    finalPriceStr: string,
+  ): Promise<Awaited<ReturnType<StellarClient["readMarketWindow"]>>> {
     const closeTsSec = Math.floor(win.close_ts_ms / 1000);
     const contractWinId = toContractWindowId(win.series_ticker, win.open_ts_ms);
     if (win.onchain_open_status !== "confirmed") {
@@ -353,22 +419,23 @@ export class WindowScheduler {
         `[scheduler] skip on-chain settle for ${contractWinId}: window was never confirmed on-chain`,
       );
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
-      return;
+      return null;
     }
 
     const existing = await this.stellar.readMarketWindow(contractWinId);
+    if (existing) this.recordConfirmedOnchainOpen(win, existing);
     if (existing?.status === "Settled") {
       // Local settle status can lag behind chain after a restart. Retrying
       // settle_window on an already settled window panics with #8 WindowNotOpen.
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "confirmed" });
-      return;
+      return existing;
     }
     if (!existing) {
       console.error(
         `[scheduler] skip on-chain settle for ${contractWinId}: window missing on-chain`,
       );
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
-      return;
+      return null;
     }
 
     const oracleReady = await this.stellar.ensureOracleBoundaryPrice({
@@ -379,7 +446,7 @@ export class WindowScheduler {
     if (!oracleReady) {
       console.error(`[scheduler] OracleGuard boundary unavailable for ${contractWinId} settle`);
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
-      return;
+      return null;
     }
 
     const confirmed = await this.stellar.settleWindowOnchain(contractWinId);
@@ -387,16 +454,18 @@ export class WindowScheduler {
       const latest = await this.stellar.readMarketWindow(contractWinId);
       if (latest?.status === "Settled") {
         this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "confirmed" });
-        return;
+        return latest;
       }
       console.error(`[scheduler] on-chain settle_window failed for ${contractWinId}`);
       this.engine.recordWindowOnchain(win.ticker, { onchain_settle_status: "failed" });
-      return;
+      return null;
     }
     this.engine.recordWindowOnchain(win.ticker, {
       onchain_settle_tx: confirmed.hash,
       onchain_settle_status: "confirmed",
     });
+    const latest = await this.stellar.readMarketWindow(contractWinId);
+    return latest?.status === "Settled" ? latest : null;
   }
 
   /**
