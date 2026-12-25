@@ -59,7 +59,8 @@ export interface PasskeyWalletResult {
 
 const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
 const PASSKEY_SERVICE_TIMEOUT_MS = 20_000;
-const PASSKEY_CEREMONY_TIMEOUT_MS = 90_000;
+const PASSKEY_CEREMONY_FALLBACK_TIMEOUT_MS = 90_000;
+const PASSKEY_CEREMONY_GRACE_MS = 30_000;
 let activePasskeyAttempt: AbortController | null = null;
 
 function beginPasskeyAttempt(): AbortController {
@@ -88,8 +89,12 @@ function throwIfPasskeyAttemptAborted(signal: AbortSignal): void {
 async function startPasskeyCeremony<T>(
   start: () => Promise<T>,
   signal: AbortSignal,
+  browserTimeoutMs?: number,
 ): Promise<T> {
   throwIfPasskeyAttemptAborted(signal);
+  const ceremonyTimeoutMs =
+    Math.max(PASSKEY_CEREMONY_FALLBACK_TIMEOUT_MS, browserTimeoutMs ?? 0) +
+    PASSKEY_CEREMONY_GRACE_MS;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const cancelOnAbort = () => WebAuthnAbortService.cancelCeremony();
   signal.addEventListener("abort", cancelOnAbort, { once: true });
@@ -101,7 +106,7 @@ async function startPasskeyCeremony<T>(
         timeoutId = setTimeout(() => {
           reject(new Error("Passkey request timed out. Retry from the browser profile where your D5 passkey is saved."));
           WebAuthnAbortService.cancelCeremony();
-        }, PASSKEY_CEREMONY_TIMEOUT_MS);
+        }, ceremonyTimeoutMs);
       }),
     ]);
   } finally {
@@ -260,6 +265,7 @@ async function loginWithPasskey(
   const assertion: AuthenticationResponseJSON = await startPasskeyCeremony(
     () => startAuthentication({ optionsJSON: optionsRes.options }),
     signal,
+    optionsRes.options.timeout,
   );
 
   onProgress?.("verifying");
@@ -329,6 +335,7 @@ async function registerPasskey(
   const attestation: RegistrationResponseJSON = await startPasskeyCeremony(
     () => startRegistration({ optionsJSON: optionsRes.options }),
     signal,
+    optionsRes.options.timeout,
   );
 
   onProgress?.("verifying");
@@ -448,6 +455,7 @@ export async function recoverSmartAccountWithPasskey(
     const assertion = await startPasskeyCeremony(
       () => startAuthentication({ optionsJSON: optionsRes.options }),
       controller.signal,
+      optionsRes.options.timeout,
     );
 
     onProgress?.("verifying");
