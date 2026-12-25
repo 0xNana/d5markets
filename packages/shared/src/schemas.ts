@@ -121,6 +121,21 @@ export const PasskeyLoginVerifySchema = z.object({
   credential: z.record(z.string(), z.unknown()),
 });
 
+export const PasskeyRecoveryOptionsSchema = z.object({
+  contract_id: z
+    .string()
+    .regex(/^C[A-Z0-9]{55}$/, "contract_id must be a Stellar contract address"),
+  credential_id: z.string().min(8).max(512).optional(),
+});
+
+export const PasskeyRecoveryVerifySchema = z.object({
+  challenge_id: z.string().min(8).max(128),
+  contract_id: z
+    .string()
+    .regex(/^C[A-Z0-9]{55}$/, "contract_id must be a Stellar contract address"),
+  credential: z.record(z.string(), z.unknown()),
+});
+
 export const BotAuthSchema = z.object({
   username: PasskeyUsernameSchema.optional(),
 });

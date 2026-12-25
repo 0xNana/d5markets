@@ -12,6 +12,7 @@ import {
   deploySmartAccountFromCredential,
   enableSmartAccountSessionKey,
   getLocalWalletBirthProvenance,
+  getSmartAccountKit,
   isSmartAccountConfigured,
 } from "./smart-account";
 import { extractP256PublicKeyFromAttestation } from "./webauthn-pubkey";
@@ -311,6 +312,86 @@ export async function signInWithPasskey(
     if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
     throw err;
   }
+}
+
+/**
+ * Reconnects an existing D5 smart account by proving possession of a passkey
+ * whose public key is already recorded in the account's onchain default rule.
+ */
+export async function recoverSmartAccountWithPasskey(
+  contractId: string,
+  onProgress?: (step: PasskeyProgressStep) => void,
+): Promise<PasskeyWalletResult> {
+  assertWebAuthnSupported();
+  const normalizedContractId = contractId.trim().toUpperCase();
+  if (!/^C[A-Z0-9]{55}$/.test(normalizedContractId)) {
+    throw new Error("Enter the full C... Stellar smart-account address.");
+  }
+
+  onProgress?.("passkey");
+  const optionsRes = await postJson<{
+    challenge_id: string;
+    options: PublicKeyCredentialRequestOptionsJSON;
+  }>("/trade-api/v1/auth/passkey/recovery/options", {
+    contract_id: normalizedContractId,
+  });
+  const assertion = await startAuthentication({ optionsJSON: optionsRes.options });
+
+  onProgress?.("verifying");
+  const verified = await postJson<{
+    token: string;
+    user: PasskeyWalletResult["user"];
+    credential_id: string;
+    public_key: string;
+  }>("/trade-api/v1/auth/passkey/recovery/verify", {
+    challenge_id: optionsRes.challenge_id,
+    contract_id: normalizedContractId,
+    credential: assertion,
+  });
+  if (!/^[a-fA-F0-9]{130}$/.test(verified.public_key)) {
+    throw new Error("The recovered onchain passkey key is malformed.");
+  }
+
+  persistCredential({
+    credentialId: verified.credential_id,
+    username: verified.user.username,
+    publicKeyHex: verified.public_key.toLowerCase(),
+    contractId: normalizedContractId,
+  });
+
+  let user = verified.user;
+  if (isSmartAccountConfigured()) {
+    try {
+      const publicKey = hexToBytes(verified.public_key);
+      await getSmartAccountKit().credentials.save({
+        credentialId: verified.credential_id,
+        publicKey,
+        nickname: verified.user.username,
+        contractId: normalizedContractId,
+        isPrimary: true,
+      });
+      const boundUser = await bindAndEnableSession({
+        token: verified.token,
+        credentialId: verified.credential_id,
+        username: verified.user.username,
+        publicKey,
+        existingContractId: normalizedContractId,
+        onProgress,
+      });
+      if (boundUser) user = boundUser;
+    } catch (err) {
+      console.warn("[passkey] recovered smart account reconnect incomplete:", (err as Error).message);
+    }
+  }
+
+  return {
+    stellarAddress: user.stellar_address,
+    credentialId: verified.credential_id,
+    username: user.username,
+    method: "webauthn-passkey",
+    token: verified.token,
+    user,
+  };
 }
 
 /**

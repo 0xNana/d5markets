@@ -17,6 +17,8 @@ import { d5Api } from "@/lib/api";
 import {
   createPasskeyWallet,
   formatShortAddress,
+  getSavedPasskeyWallet,
+  recoverSmartAccountWithPasskey,
   signInWithPasskey,
   type PasskeyProgressStep,
 } from "@/lib/passkey";
@@ -38,8 +40,12 @@ export function PasskeyLoginModal() {
   const setAuth = useD5Store((s) => s.setAuth);
 
   const [username, setUsername] = useState("");
+  const [recoveryAddress, setRecoveryAddress] = useState(
+    () => getSavedPasskeyWallet()?.contractId ?? "",
+  );
+  const [showRecovery, setShowRecovery] = useState(false);
   const [loading, setLoading] = useState<"passkey" | "guest" | null>(null);
-  const [passkeyAction, setPasskeyAction] = useState<"sign-in" | "create" | null>(null);
+  const [passkeyAction, setPasskeyAction] = useState<"sign-in" | "create" | "recover" | null>(null);
   const [progress, setProgress] = useState<PasskeyProgressStep | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +93,24 @@ export function PasskeyLoginModal() {
       setError((err as Error).message);
     } finally {
       setLoading(null);
+    }
+  };
+
+  const handleRecovery = async () => {
+    setLoading("passkey");
+    setPasskeyAction("recover");
+    setError(null);
+    setProgress("passkey");
+    try {
+      const wallet = await recoverSmartAccountWithPasskey(recoveryAddress, setProgress);
+      setAuth(wallet.token, wallet.user, wallet.method);
+      setOpen(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(null);
+      setPasskeyAction(null);
+      setProgress(null);
     }
   };
 
@@ -173,6 +197,46 @@ export function PasskeyLoginModal() {
         <div className="mt-1.5 mb-3 text-center text-[10px] uppercase tracking-[0.12em] text-[var(--ph-dim)]">
           Returning user
         </div>
+
+        {showRecovery ? (
+          <div className="mb-4 rounded-xl border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] p-3">
+            <label htmlFor="d5-recovery-address" className="mb-1.5 block text-xs text-[var(--ph-muted)]">
+              Existing smart-account address
+            </label>
+            <input
+              id="d5-recovery-address"
+              value={recoveryAddress}
+              onChange={(event) => setRecoveryAddress(event.target.value)}
+              placeholder="C..."
+              maxLength={56}
+              autoComplete="off"
+              spellCheck={false}
+              className="mb-2 w-full rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-input)] px-3 py-2.5 text-xs font-mono outline-none focus:border-[var(--ph-accent)]"
+            />
+            <button
+              type="button"
+              disabled={Boolean(loading)}
+              onClick={handleRecovery}
+              className="w-full rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-semibold py-2.5 text-sm hover:opacity-90 disabled:opacity-50 transition"
+            >
+              {loading === "passkey" && passkeyAction === "recover"
+                ? "Recovering smart account…"
+                : "Recover with Passkey"}
+            </button>
+            <p className="mt-2 text-[11px] leading-relaxed text-[var(--ph-dim)]">
+              Recovery checks your passkey against the signer already stored on this Stellar Testnet account.
+            </p>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={Boolean(loading)}
+            onClick={() => setShowRecovery(true)}
+            className="mb-4 w-full rounded-lg border border-[var(--ph-border-panel)] text-[var(--ph-muted)] py-2 text-xs hover:bg-[var(--ph-hover)] disabled:opacity-50 transition"
+          >
+            Recover an existing smart account
+          </button>
+        )}
 
         <button
           type="button"

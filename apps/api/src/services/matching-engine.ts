@@ -1969,6 +1969,13 @@ export class MatchingEngine {
     if (!/^C[A-Z0-9]{55}$/.test(contractId)) {
       throw new ApiError(400, "INVALID_SMART_ACCOUNT", "Smart account address must be a C... contract id");
     }
+    if (user.stellarAddress === contractId && user.accountKind === "smart-account") {
+      if (credentialId && user.credentialId !== credentialId) {
+        user.credentialId = credentialId;
+        this.notifyPersist();
+      }
+      return user;
+    }
     const taken = this.usersByAddress.get(contractId);
     if (taken && taken !== userId) {
       throw new ApiError(409, "SMART_ACCOUNT_TAKEN", "That smart account is already bound to another user");

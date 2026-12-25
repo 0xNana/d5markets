@@ -13,6 +13,8 @@ import {
   MarketQuickBuySchema,
   PasskeyLoginOptionsSchema,
   PasskeyLoginVerifySchema,
+  PasskeyRecoveryOptionsSchema,
+  PasskeyRecoveryVerifySchema,
   PasskeyRegisterOptionsSchema,
   PasskeyRegisterVerifySchema,
   BindSmartAccountSchema,
@@ -341,6 +343,91 @@ export function createApiRouter(
         return;
       }
       res.status(400).json({ code: "PASSKEY_OPTIONS_FAILED", message: (err as Error).message });
+    }
+  });
+
+  router.post("/auth/passkey/recovery/options", passkeyOptionsLimiter, async (req, res) => {
+    const parsed = PasskeyRecoveryOptionsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    if (!(await stellar.contractExists(parsed.data.contract_id))) {
+      res.status(404).json({
+        code: "SMART_ACCOUNT_NOT_FOUND",
+        message: "That smart account is not deployed on Stellar Testnet.",
+      });
+      return;
+    }
+    try {
+      const result = await webauthn.createSmartAccountRecoveryOptions({
+        contractId: parsed.data.contract_id,
+        credentialId: parsed.data.credential_id,
+      });
+      res.json(result);
+    } catch {
+      res.status(400).json({
+        code: "PASSKEY_RECOVERY_OPTIONS_FAILED",
+        message: "Could not start smart-account passkey recovery.",
+      });
+    }
+  });
+
+  router.post("/auth/passkey/recovery/verify", passkeyVerifyLimiter, async (req, res) => {
+    const parsed = PasskeyRecoveryVerifySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    try {
+      const publicKeys = await stellar.getSmartAccountPasskeyPublicKeys(
+        parsed.data.contract_id,
+      );
+      if (publicKeys.length === 0) {
+        res.status(403).json({
+          code: "PASSKEY_RECOVERY_NOT_AVAILABLE",
+          message: "This smart account has no recoverable D5 passkey signer.",
+        });
+        return;
+      }
+      const verified = await webauthn.verifySmartAccountRecovery({
+        challengeId: parsed.data.challenge_id,
+        contractId: parsed.data.contract_id,
+        response: parsed.data.credential as unknown as AuthenticationResponseJSON,
+        publicKeys,
+      });
+      const existingUserId = engine.usersByAddress.get(parsed.data.contract_id);
+      const storedCredential = webauthn.getCredential(verified.credentialId);
+      if (storedCredential && storedCredential.userId !== existingUserId) {
+        res.status(409).json({
+          code: "PASSKEY_ALREADY_LINKED",
+          message: "This passkey is already linked to another D5 account.",
+        });
+        return;
+      }
+      const user = engine.ensureUser({
+        stellarAddress: parsed.data.contract_id,
+        accountKind: "smart-account",
+      });
+      engine.bindSmartAccount(user.userId, parsed.data.contract_id, verified.credentialId);
+      webauthn.saveCredential(user.userId, {
+        id: verified.credentialId,
+        publicKey: Uint8Array.from(verified.publicKey),
+        counter: verified.counter,
+      });
+      await syncSmartAccountVaultBalance(user);
+      const token = engine.issueSessionToken(user.userId);
+      res.json({
+        token,
+        user: formatUserSummary(user, engine),
+        credential_id: verified.credentialId,
+        public_key: Buffer.from(verified.publicKey).toString("hex"),
+      });
+    } catch {
+      res.status(401).json({
+        code: "PASSKEY_RECOVERY_FAILED",
+        message: "This passkey could not be verified for the smart account.",
+      });
     }
   });
 

@@ -15,8 +15,10 @@ const CHALLENGE_TTL_MS = 5 * 60_000;
 
 interface ChallengeRecord {
   challenge: string;
-  kind: "registration" | "authentication";
+  kind: "registration" | "authentication" | "smart-account-recovery";
   username?: string;
+  contractId?: string;
+  credentialId?: string;
   expiresAtMs: number;
 }
 
@@ -197,6 +199,80 @@ export class WebAuthnService {
       kind: "authentication",
     });
     return { challenge_id: challengeId, options };
+  }
+
+  async createSmartAccountRecoveryOptions(params: {
+    contractId: string;
+    credentialId?: string;
+  }): Promise<{
+    challenge_id: string;
+    options: Awaited<ReturnType<typeof generateAuthenticationOptions>>;
+  }> {
+    this.gcChallenges();
+    const credentialId = params.credentialId
+      ? normalizeCredentialId(params.credentialId)
+      : undefined;
+    const options = await generateAuthenticationOptions({
+      rpID: config.webauthnRpId,
+      userVerification: "preferred",
+      allowCredentials: credentialId ? [{ id: credentialId }] : undefined,
+    });
+    const challengeId = this.storeChallenge({
+      challenge: options.challenge,
+      kind: "smart-account-recovery",
+      contractId: params.contractId,
+      ...(credentialId ? { credentialId } : {}),
+    });
+    return { challenge_id: challengeId, options };
+  }
+
+  async verifySmartAccountRecovery(params: {
+    challengeId: string;
+    contractId: string;
+    response: AuthenticationResponseJSON;
+    publicKeys: Uint8Array[];
+  }): Promise<{ credentialId: string; publicKey: Uint8Array; counter: number }> {
+    const challenge = this.consumeChallenge(
+      params.challengeId,
+      "smart-account-recovery",
+    );
+    const credentialId = normalizeCredentialId(params.response.id);
+    const rawId = normalizeCredentialId(params.response.rawId);
+    if (
+      challenge.contractId !== params.contractId ||
+      credentialId !== rawId ||
+      (challenge.credentialId && challenge.credentialId !== credentialId)
+    ) {
+      throw new Error("Passkey recovery challenge does not match this smart account.");
+    }
+
+    for (const publicKey of params.publicKeys) {
+      if (publicKey.length !== 65 || publicKey[0] !== 0x04) continue;
+      try {
+        const verification = await verifyAuthenticationResponse({
+          response: params.response,
+          expectedChallenge: challenge.challenge,
+          expectedOrigin: config.webauthnOrigins,
+          expectedRPID: config.webauthnRpId,
+          credential: {
+            id: credentialId,
+            publicKey: new Uint8Array(publicKey),
+            counter: 0,
+          },
+          requireUserVerification: false,
+        });
+        if (verification.verified) {
+          return {
+            credentialId,
+            publicKey: new Uint8Array(publicKey),
+            counter: verification.authenticationInfo.newCounter,
+          };
+        }
+      } catch {
+        // Try another onchain passkey signer without exposing key-specific failures.
+      }
+    }
+    throw new Error("This passkey could not be verified for the smart account.");
   }
 
   async verifyAuthentication(params: {

@@ -1007,6 +1007,27 @@ export class StellarClient {
       : null;
   }
 
+  async getSmartAccountPasskeyPublicKeys(account: string): Promise<Uint8Array[]> {
+    if (!isContractAddress(account)) return [];
+    const rule = await this.readSmartAccountContextRule(account, 0);
+    if (!rule || !isDefaultContextRule(rule) || !Array.isArray(rule.signers)) {
+      return [];
+    }
+
+    const publicKeys: Uint8Array[] = [];
+    for (const signer of rule.signers) {
+      const parts = signerParts(signer);
+      if (
+        parts?.verifier === config.smartAccountWebauthnVerifier &&
+        parts.keyData.length === 65 &&
+        parts.keyData[0] === 0x04
+      ) {
+        publicKeys.push(new Uint8Array(parts.keyData));
+      }
+    }
+    return publicKeys;
+  }
+
   async hasSmartAccountContextSigners(params: {
     account: string;
     requirements: Array<{
