@@ -107,14 +107,14 @@ export const d5Api = {
       price_history: Array<{ price: number; t_ms: number }>;
     }>(`/trade-api/v1/markets/${encodeURIComponent(ticker)}`),
 
-  getOrderbook: (ticker: string) =>
+  getOrderbook: (ticker: string, mode?: "live" | "paper") =>
     apiFetch<{ orderbook: OrderbookSnapshot }>(
-      `/trade-api/v1/markets/${encodeURIComponent(ticker)}/orderbook`,
+      `/trade-api/v1/markets/${encodeURIComponent(ticker)}/orderbook${mode ? `?mode=${mode}` : ""}`,
     ),
 
-  getMarketTrades: (ticker: string) =>
+  getMarketTrades: (ticker: string, mode?: "live" | "paper") =>
     apiFetch<{ trades: PublicTradeRecord[] }>(
-      `/trade-api/v1/markets/${encodeURIComponent(ticker)}/trades`,
+      `/trade-api/v1/markets/${encodeURIComponent(ticker)}/trades${mode ? `?mode=${mode}` : ""}`,
     ),
 
   authPasskey: () => {

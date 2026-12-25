@@ -56,11 +56,15 @@ export interface MarketWindow {
 
 export type OrderbookLevel = [price: string, size: string];
 
+export type OrderbookMode = "live" | "paper";
+
 export interface OrderbookSnapshot {
   market_ticker: string;
   up: OrderbookLevel[];
   down: OrderbookLevel[];
   checksum: number;
+  /** Present when live and demo liquidity use separate books. */
+  execution_mode?: OrderbookMode;
 }
 
 export interface OrderRecord {

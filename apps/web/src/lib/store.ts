@@ -200,7 +200,16 @@ export const useD5Store = create<D5Store>((set) => ({
     }),
 
   setOrderbook: (ticker, book) =>
-    set((s) => ({ orderbooks: { ...s.orderbooks, [ticker]: book } })),
+    set((s) => ({
+      orderbooks: {
+        ...s.orderbooks,
+        ...(book.execution_mode === "paper"
+          ? { [`${ticker}:paper`]: book }
+          : book.execution_mode === "live"
+            ? { [ticker]: book }
+            : { [ticker]: book, [`${ticker}:paper`]: book }),
+      },
+    })),
 
   setFeed: (feedTrades, feedTakes) => set({ feedTrades, feedTakes }),
 

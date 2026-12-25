@@ -9,6 +9,7 @@ import {
   type OrderAction,
   type OrderRecord,
   type OrderbookLevel,
+  type OrderbookMode,
   type OrderbookSnapshot,
   type Outcome,
   type PositionRecord,
@@ -752,38 +753,29 @@ export class MatchingEngine {
     if (window.status !== "open" || Date.now() >= window.close_ts_ms) {
       throw new ApiError(400, "MARKET_NOT_OPEN", "This window isn't trading right now.");
     }
+    const vaultBacked = this.isVaultBackedCryptoOrder(user, window);
+    const paperCryptoAccount = this.isPaperCryptoAccount(user);
     if (
       config.enableOnchainFillMirror &&
       window.category === "crypto" &&
-      !this.fillHook
+      !vaultBacked &&
+      !paperCryptoAccount
     ) {
+      throw new ApiError(
+        403,
+        "ONCHAIN_ACCOUNT_REQUIRED",
+        "Crypto orders require a confirmed D5Vault smart account. Guest sessions use the separate demo book.",
+      );
+    }
+    if (vaultBacked && !this.fillHook) {
       throw new ApiError(
         503,
         "ONCHAIN_SETTLEMENT_UNAVAILABLE",
         "Chain-confirmed settlement is enabled but its settlement service is unavailable.",
       );
     }
-    if (
-      config.enableOnchainFillMirror &&
-      window.category === "crypto" &&
-      !hasOnchainTradingSigner(user)
-    ) {
-      throw new ApiError(
-        403,
-        "ONCHAIN_ACCOUNT_REQUIRED",
-        "Crypto orders in chain-confirmed mode require an active smart-account session key or the configured market-maker signer.",
-      );
-    }
-    if (
-      config.enableOnchainFillMirror &&
-      window.category === "crypto" &&
-      window.onchain_open_status !== "confirmed"
-    ) {
-      throw new ApiError(
-        409,
-        "ONCHAIN_WINDOW_NOT_READY",
-        "This crypto window cannot execute a fill until Stellar confirms it is open.",
-      );
+    if (vaultBacked && window.onchain_open_status !== "confirmed") {
+      throw new ApiError(409, "ONCHAIN_WINDOW_NOT_READY", "This crypto window is not confirmed on Stellar.");
     }
 
     const priceCents = priceStrToCents(input.price);
@@ -794,7 +786,6 @@ export class MatchingEngine {
     let maxHoldStroops = 0n;
     let maxVaultHoldStroops = 0n;
     let holdContractsCenti = 0;
-    const vaultBacked = this.isVaultBackedCryptoOrder(user, window);
     if (this.isLivePasskeyAccount(user) && !vaultBacked) {
       throw new ApiError(
         409,
@@ -1003,7 +994,20 @@ export class MatchingEngine {
       throw new ApiError(400, "MARKET_NOT_OPEN", "This window isn't trading right now.");
     }
 
-    const askStr = input.outcome === "up" ? window.up_ask : window.down_ask;
+    const vaultBacked = this.isVaultBackedCryptoOrder(user, window);
+    const separateBooks = config.enableOnchainFillMirror && window.category === "crypto";
+    const book = this.getOrderbook(
+      input.market_ticker,
+      separateBooks ? (vaultBacked ? "live" : "paper") : undefined,
+    );
+    const bidLevel = input.outcome === "up" ? book.down[0] : book.up[0];
+    const askStr = separateBooks
+      ? bidLevel
+        ? centsToPriceStr(100 - priceStrToCents(bidLevel[0]))
+        : null
+      : input.outcome === "up"
+        ? window.up_ask
+        : window.down_ask;
     if (!askStr) {
       throw new ApiError(400, "NO_LIQUIDITY", `No one is selling ${input.outcome} right now.`);
     }
@@ -1022,7 +1026,6 @@ export class MatchingEngine {
 
     // Credit covers immediate buys first
     const maxSpendStroops = dollarsToStroops(input.amount_dollars);
-    const vaultBacked = this.isVaultBackedCryptoOrder(user, window);
     const creditBefore = user.tradeCreditStroops;
     const creditReserve = vaultBacked
       ? 0n
@@ -1589,18 +1592,22 @@ export class MatchingEngine {
     };
   }
 
-  getOrderbook(ticker: string): OrderbookSnapshot {
+  getOrderbook(ticker: string, mode?: OrderbookMode): OrderbookSnapshot {
     const upBids = new Map<number, number>();
     const downBids = new Map<number, number>();
     const marketWindow = this.windows.get(ticker);
-    const chainSettledCrypto =
+    const separateBooks =
       config.enableOnchainFillMirror && marketWindow?.category === "crypto";
+    const resolvedMode = separateBooks ? (mode ?? "live") : undefined;
 
     for (const o of this.orders.values()) {
       if (o.marketTicker !== ticker || o.status !== "resting" || o.remainingCenti <= 0) continue;
-      if (chainSettledCrypto) {
+      if (separateBooks) {
         const user = this.users.get(o.userId);
-        if (!user || !hasOnchainTradingSigner(user)) {
+        if (!user) continue;
+        if (resolvedMode === "live") {
+          if (!o.vaultBacked || !hasOnchainTradingSigner(user)) continue;
+        } else if (o.vaultBacked || !this.isPaperCryptoAccount(user)) {
           continue;
         }
       }
@@ -1623,7 +1630,13 @@ export class MatchingEngine {
     const up = toSortedLevels(upBids);
     const down = toSortedLevels(downBids);
     const checksum = crc32Simple(JSON.stringify({ up, down }));
-    return { market_ticker: ticker, up, down, checksum };
+    return {
+      market_ticker: ticker,
+      up,
+      down,
+      checksum,
+      ...(resolvedMode ? { execution_mode: resolvedMode } : {}),
+    };
   }
 
   getMarkets(filter?: { status?: string; series_ticker?: string; category?: string }): MarketWindow[] {
@@ -1673,8 +1686,16 @@ export class MatchingEngine {
     return this.fills.filter((f) => userOrderIds.has(f.order_id)).slice(0, limit);
   }
 
-  getTradesForMarket(ticker: string, limit = 50): PublicTradeRecord[] {
-    return this.trades.filter((t) => t.market_ticker === ticker).slice(0, limit);
+  getTradesForMarket(ticker: string, limit = 50, mode?: OrderbookMode): PublicTradeRecord[] {
+    const window = this.windows.get(ticker);
+    const separateBooks = config.enableOnchainFillMirror && window?.category === "crypto";
+    return this.trades
+      .filter((trade) => {
+        if (trade.market_ticker !== ticker) return false;
+        if (!separateBooks) return true;
+        return mode === "paper" ? trade.is_demo : !trade.is_demo;
+      })
+      .slice(0, limit);
   }
 
   getRecentFeed(limit = 60): { trades: PublicTradeRecord[]; takes: SocialTakeRecord[] } {
@@ -2164,9 +2185,16 @@ export class MatchingEngine {
 
   private findMatchingCandidates(taker: InternalOrder): InternalOrder[] {
     const matching: InternalOrder[] = [];
+    const window = this.windows.get(taker.marketTicker);
+    const separateBooks = config.enableOnchainFillMirror && window?.category === "crypto";
     for (const o of this.orders.values()) {
       if (o.marketTicker !== taker.marketTicker || o.status !== "resting" || o.remainingCenti <= 0) {
         continue;
+      }
+      if (separateBooks) {
+        if (o.vaultBacked !== taker.vaultBacked) continue;
+        const makerUser = this.users.get(o.userId);
+        if (!makerUser || (!taker.vaultBacked && !this.isPaperCryptoAccount(makerUser))) continue;
       }
       if (this.ordersCross(taker, o)) {
         matching.push(o);
@@ -2236,7 +2264,10 @@ export class MatchingEngine {
     const takerFillId = `fl_${this.fillSeq}`;
     const makerFillId = `fl_${this.fillSeq + 1}`;
     const onchainReceipt =
-      this.fillHook && window.category === "crypto"
+      this.fillHook &&
+      window.category === "crypto" &&
+      taker.vaultBacked &&
+      maker.vaultBacked
         ? await this.fillHook({
             window,
             taker,
@@ -2249,7 +2280,7 @@ export class MatchingEngine {
             makerFillId,
           })
         : null;
-    if (this.fillHook && window.category === "crypto" && !onchainReceipt) {
+    if (taker.vaultBacked && maker.vaultBacked && !onchainReceipt) {
       return false;
     }
     this.fillSeq += 2;
@@ -2337,8 +2368,12 @@ export class MatchingEngine {
     maker.updatedTsMs = Date.now();
 
     const tsMs = Date.now();
-    const volPrev = Number(window.volume_contracts);
-    window.volume_contracts = (volPrev + fillCenti / 100).toFixed(2);
+    const chainSeparatedPaperFill =
+      config.enableOnchainFillMirror && window.category === "crypto" && !onchainReceipt;
+    if (!chainSeparatedPaperFill) {
+      const volPrev = Number(window.volume_contracts);
+      window.volume_contracts = (volPrev + fillCenti / 100).toFixed(2);
+    }
 
     const takerPostCenti = taker.outcome === "up" ? takerPos.upCenti : takerPos.downCenti;
     const makerPostCenti = maker.outcome === "up" ? makerPos.upCenti : makerPos.downCenti;
@@ -2390,7 +2425,7 @@ export class MatchingEngine {
       count: centiToContractsStr(fillCenti),
       taker_side: taker.outcome,
       ts_ms: tsMs,
-      is_demo: false,
+      is_demo: chainSeparatedPaperFill,
     };
     this.trades.unshift(pubTrade);
     if (this.trades.length > 1000) this.trades.length = 1000;
@@ -2441,9 +2476,13 @@ export class MatchingEngine {
     return (
       config.enableOnchainFillMirror &&
       window.category === "crypto" &&
-      window.onchain_open_status === "confirmed" &&
+      hasOnchainTradingSigner(user) &&
       (user.accountKind === "smart-account" || user.accountKind === "bot")
     );
+  }
+
+  private isPaperCryptoAccount(user: UserAccount): boolean {
+    return user.accountKind === "guest" || (user.accountKind === "bot" && !hasOnchainTradingSigner(user));
   }
 
   private isLivePasskeyAccount(user: UserAccount): boolean {
@@ -2561,6 +2600,15 @@ export class MatchingEngine {
       win.series_ticker,
       snap,
     );
+    if (config.enableOnchainFillMirror && win.category === "crypto") {
+      this.wsHub.broadcastMarketEvent(
+        "orderbook_delta",
+        "orderbook_snapshot",
+        win.ticker,
+        win.series_ticker,
+        this.getOrderbook(win.ticker, "paper"),
+      );
+    }
   }
 
   private computeBoostLiveValueStroops(

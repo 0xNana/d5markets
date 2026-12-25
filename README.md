@@ -146,7 +146,7 @@ Judges should treat these as separate rails.
 
 ### Off-chain today
 
-- The CLOB and matching decisions run in `apps/api`. Guest sessions use demo-ledger buying power, Boost, faucet credits, and demo payouts. Passkey accounts use D5Vault USDC only for supported Stellar-confirmed crypto fills and payouts; those fills require Stellar confirmation before the API records them.
+- The CLOB and matching decisions run in `apps/api`. In chain-confirmed crypto markets, guest sessions use an isolated paper book with demo-ledger buying power, Boost, faucet credits, and demo payouts. Paper orders cannot match Vault-backed live orders, and paper fills do not change public live BBO or on-chain volume. Passkey accounts use D5Vault USDC only for supported Stellar-confirmed crypto fills and payouts; those fills require Stellar confirmation before the API records them.
 - Guest sessions (`Instant Demo Session`) stay demo-only. Guest addresses are synthetic `GD5DEMO...` labels, not funded Stellar accounts.
 - The demo faucet is guest-only and credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
 - `ENABLE_ONCHAIN_FILL_MIRROR` is off by default in local development and on by default for production deployments using Stellar Testnet. Set it explicitly to `false` to turn it off. When enabled, supported crypto fills wait for Testnet contract confirmation before the API updates local order and position state; unsupported fills fail closed.

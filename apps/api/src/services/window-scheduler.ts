@@ -272,6 +272,15 @@ export class WindowScheduler {
 
       if (!this.engine.windows.has(expectedTicker)) {
         await this.openGridWindow(s, expectedTicker, openTsMs, closeTsMs);
+      } else if (
+        config.enableOnchainFillMirror &&
+        s.category === "crypto" &&
+        this.engine.windows.get(expectedTicker)?.status === "open"
+      ) {
+        const paperBook = this.engine.getOrderbook(expectedTicker, "paper");
+        if (paperBook.up.length === 0 && paperBook.down.length === 0) {
+          await this.seedInitialLiquidity(this.engine.windows.get(expectedTicker)!);
+        }
       }
     }
 
@@ -549,15 +558,10 @@ export class WindowScheduler {
 
   /**
    * Ensures every newly opened window starts with a clean two-sided 48c/52c quote ladder
-   * from the system market maker so the UI & judges always see live executable depth.
+   * from the demo market maker. In chain-confirmed crypto markets this quote stays in the
+   * paper book and cannot be matched with Vault-backed live orders.
    */
   private async seedInitialLiquidity(win: MarketWindow): Promise<void> {
-    if (config.enableOnchainFillMirror && win.category === "crypto") {
-      console.log(
-        `[scheduler] skipped demo-cash market-maker quotes for on-chain crypto window ${win.ticker}`,
-      );
-      return;
-    }
     const mmUserId = "usr_mm_bot";
     const ts = Date.now();
     const ladder: Array<{ outcome: "up" | "down"; price: string; count: string }> = [

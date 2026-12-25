@@ -92,6 +92,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
   const livePrices = useD5Store((s) => s.livePrices);
   const orderbooks = useD5Store((s) => s.orderbooks);
   const feedTakes = useD5Store((s) => s.feedTakes);
+  const user = useD5Store((s) => s.user);
   const seedPriceHistory = useD5Store((s) => s.seedPriceHistory);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -134,6 +135,8 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     nowMs - latestSettled!.close_ts_ms < 20_000;
   const activeWindow =
     (showEndedHold ? latestSettled : null) ?? liveWindow ?? settlingWindow ?? latestSettled;
+  const executionMode =
+    user?.account_kind === "guest" && activeWindow?.category === "crypto" ? "paper" : "live";
 
   const { data: detailData } = useQuery({
     queryKey: ["market-detail", activeWindow?.ticker],
@@ -143,15 +146,15 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
   });
 
   const { data: bookData } = useQuery({
-    queryKey: ["orderbook", activeWindow?.ticker],
-    queryFn: () => d5Api.getOrderbook(activeWindow!.ticker),
+    queryKey: ["orderbook", activeWindow?.ticker, executionMode],
+    queryFn: () => d5Api.getOrderbook(activeWindow!.ticker, executionMode),
     enabled: Boolean(activeWindow?.ticker),
     refetchInterval: 3_000,
   });
 
   const { data: tradesData } = useQuery({
-    queryKey: ["market-trades", activeWindow?.ticker],
-    queryFn: () => d5Api.getMarketTrades(activeWindow!.ticker),
+    queryKey: ["market-trades", activeWindow?.ticker, executionMode],
+    queryFn: () => d5Api.getMarketTrades(activeWindow!.ticker, executionMode),
     enabled: Boolean(activeWindow?.ticker),
     refetchInterval: 4_000,
   });
@@ -245,11 +248,27 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
         ? "text-[var(--ph-warn)]"
         : "text-[var(--ph-text)]";
 
-  const upAskCents = activeWindow.up_ask ? Math.round(Number(activeWindow.up_ask) * 100) : 52;
-  const downAskCents = activeWindow.down_ask ? Math.round(Number(activeWindow.down_ask) * 100) : 52;
+  const bookKey = executionMode === "paper" ? `${activeWindow.ticker}:paper` : activeWindow.ticker;
+  const book = orderbooks[bookKey] ?? bookData?.orderbook;
+  const upBidLevel = book?.up[0];
+  const downBidLevel = book?.down[0];
+  const tradeWindow = executionMode === "paper"
+    ? {
+        ...activeWindow,
+        up_bid: upBidLevel?.[0] ?? null,
+        up_bid_size: upBidLevel?.[1] ?? null,
+        down_bid: downBidLevel?.[0] ?? null,
+        down_bid_size: downBidLevel?.[1] ?? null,
+        up_ask: downBidLevel ? (1 - Number(downBidLevel[0])).toFixed(2) : null,
+        up_ask_size: downBidLevel?.[1] ?? null,
+        down_ask: upBidLevel ? (1 - Number(upBidLevel[0])).toFixed(2) : null,
+        down_ask_size: upBidLevel?.[1] ?? null,
+      }
+    : activeWindow;
+  const upAskCents = tradeWindow.up_ask ? Math.round(Number(tradeWindow.up_ask) * 100) : 52;
+  const downAskCents = tradeWindow.down_ask ? Math.round(Number(tradeWindow.down_ask) * 100) : 52;
   const upPct = Math.round((upAskCents / Math.max(1, upAskCents + downAskCents)) * 100);
 
-  const book = orderbooks[activeWindow.ticker] ?? bookData?.orderbook;
   const upLevels = (book?.up ?? []).slice(0, 6);
   const downLevels = (book?.down ?? []).slice(0, 6);
   const maxBookSize = Math.max(
@@ -258,10 +277,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     ...downLevels.map(([, sz]) => Number(sz)),
   );
   const spreadCents =
-    activeWindow.up_ask && activeWindow.up_bid
+    tradeWindow.up_ask && tradeWindow.up_bid
       ? Math.max(
           0,
-          Math.round((Number(activeWindow.up_ask) - Number(activeWindow.up_bid)) * 100),
+          Math.round((Number(tradeWindow.up_ask) - Number(tradeWindow.up_bid)) * 100),
         )
       : null;
 
@@ -609,7 +628,12 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold hover:bg-[var(--ph-hover)] transition"
             >
               <div className="flex items-center gap-3">
-                <span>Order book</span>
+                <span>{executionMode === "paper" ? "Demo order book" : "Order book"}</span>
+                {executionMode === "paper" && (
+                  <span className="text-[10px] font-normal text-[var(--ph-warn)]">
+                    Practice only · isolated from Vault trades
+                  </span>
+                )}
                 {spreadCents !== null && (
                   <span className="text-[11px] font-normal text-[var(--ph-dim)] tabular-nums">
                     Spread {spreadCents}¢ · Click level to limit
@@ -891,7 +915,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
         <div className="lg:col-span-4 space-y-4">
           <OrderTicket
             key={ticketKey}
-            market={activeWindow}
+            market={tradeWindow}
             series={currentSeries}
             nowMs={nowMs}
             initialOutcome={preferredOutcome.outcome}
@@ -975,7 +999,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             </div>
             <OrderTicket
               key={`${activeWindow.ticker}-sheet-${mobileSheetOutcome}`}
-              market={activeWindow}
+              market={tradeWindow}
               series={currentSeries}
               nowMs={nowMs}
               initialOutcome={mobileSheetOutcome}

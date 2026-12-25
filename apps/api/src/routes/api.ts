@@ -219,13 +219,23 @@ export function createApiRouter(
       res.status(404).json({ code: "MARKET_NOT_FOUND", message: "Market not found" });
       return;
     }
-    res.json({ orderbook: engine.getOrderbook(ticker) });
+    const rawMode = req.query.mode;
+    if (rawMode !== undefined && rawMode !== "live" && rawMode !== "paper") {
+      res.status(400).json({ code: "INVALID_EXECUTION_MODE", message: "mode must be live or paper" });
+      return;
+    }
+    res.json({ orderbook: engine.getOrderbook(ticker, rawMode as "live" | "paper" | undefined) });
   });
 
   router.get("/markets/:ticker/trades", (req, res) => {
     const ticker = String(req.params.ticker);
     const limit = Math.min(200, Number(req.query.limit ?? 50) || 50);
-    res.json({ trades: engine.getTradesForMarket(ticker, limit) });
+    const rawMode = req.query.mode;
+    if (rawMode !== undefined && rawMode !== "live" && rawMode !== "paper") {
+      res.status(400).json({ code: "INVALID_EXECUTION_MODE", message: "mode must be live or paper" });
+      return;
+    }
+    res.json({ trades: engine.getTradesForMarket(ticker, limit, rawMode as "live" | "paper" | undefined) });
   });
 
   router.get("/boosts/trades", (req, res) => {

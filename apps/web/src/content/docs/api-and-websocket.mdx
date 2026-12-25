@@ -41,7 +41,11 @@ Lists active crypto windows and settled history with live `price_to_beat`, `curr
 
 <EndpointBadge method="GET" path="/trade-api/v1/markets/:ticker/orderbook" />
 
-Returns aggregated Up and Down resting price ladders (`[price, contracts]`).
+Returns aggregated Up and Down resting price ladders (`[price, contracts]`). In chain-confirmed crypto markets, the default is the Vault-backed live book. Pass `?mode=paper` for the separate guest demo book; snapshots include `execution_mode`. Paper orders only match paper orders, and the paper book never supplies public market BBO or on-chain volume.
+
+<EndpointBadge method="GET" path="/trade-api/v1/markets/:ticker/trades?mode=paper" />
+
+Pass `mode=live` or `mode=paper` to view only fills from that book in chain-confirmed crypto markets. Paper activity is marked `is_demo: true`.
 
 ---
 
@@ -108,7 +112,7 @@ Subscribe to real-time channels immediately after opening the socket:
 | :--- | :--- | :--- |
 | `prices` | `price` | 1 Hz live spot price, 60s TWAP, and source (`reflector`, `spot-feed`) |
 | `ticker` | `ticker` | Live BBO quotes (`up_bid`, `up_ask`, sizes) |
-| `orderbook_delta` | `orderbook_snapshot` | Updated resting depth ladders on order changes |
-| `trade` | `trade` | Matched contract fills across active windows |
+| `orderbook_delta` | `orderbook_snapshot` | Updated resting depth ladders on order changes; `execution_mode` distinguishes live and paper books |
+| `trade` | `trade` | Matched contract fills across active windows; paper prints are marked `is_demo: true` |
 | `window_lifecycle` | `window_lifecycle` | Grid open and live TWAP settlement notifications |
 | `feed` | `take` | Live user trade Takes posted to the social feed |
