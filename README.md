@@ -310,6 +310,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 - Required: `API_URL`, `WS_URL`, `MM_BOT_AUTH_SECRET`
 - Set `ENABLE_DEMO_TAKER=false` when chain-confirmed settlement is enabled; demo accounts cannot sign onchain fills.
 - `MM_LEVEL_SIZE` defaults to `1`, creating three small quote levels per side. The current five-window set needs about `$27` in D5Vault at that size; increase it only after adding matching collateral.
+- The [Circle Testnet Faucet](https://faucet.circle.com/) currently sends up to `$20` USDC per address and network every two hours. The full five-window ladder therefore needs a second faucet request after the cooldown; a `$20` first request can still fund a reduced quote size.
 - The `D5_MarketMaker` classic account needs Circle Testnet USDC in its wallet and deposited into D5Vault before its quotes can rest. Its public Stellar address appears at `/trade-api/v1/social/users/D5_MarketMaker`; `vault_available` must be above zero. Run the first command to inspect balances and print the public address; run the second after funding to submit a Testnet deposit:
 
   ```sh
