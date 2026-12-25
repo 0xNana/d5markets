@@ -42,6 +42,8 @@ The API refreshes Pyth feeds `1`, `2`, and `6` (BTC, ETH, and SOL) into `D5_PYTH
 
 Manages Circle USDC SAC escrow, per-window pool segregation (`pool_id`), available user balances, maker rebates, and protocol fees.
 
+Before a smart account deposits, the web app checks that its passkey signer has scoped authorization rules for both `D5Vault` and the USDC SAC. If those rules are missing, the vault panel offers **Set up authorization**. Approving that setup changes the smart account's rules; it does not transfer tokens. `D5Vault.deposit` is signed and submitted separately.
+
 - `initialize(admin, usdc_token, fee_collector)` — Sets SAC token, admin, and fee collector.
 - `deposit(user, amount)` / `withdraw(user, to, amount)` — Pulls/pushes USDC SAC funds with overflow-checked `i128` stroop math and pause guards.
 - `lock_to_pool(settler, user, pool_id, amount)` — Moves collateral from a trader's available balance into the market window pool (`pool_balance(pool_id)`).

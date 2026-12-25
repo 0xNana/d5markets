@@ -26,6 +26,8 @@ Your session remains active in the open page. Reloading clears the in-memory bea
 
 For a guest session, click **Demo cash** to claim matching-engine credits. For a passkey account, choose **D5Vault USDC**, request Circle USDC for **Stellar Testnet** from the [Circle Faucet](https://faucet.circle.com/), send it to your smart-account address, then approve `D5Vault.deposit` with your passkey. The confirmed deposit appears on Stellar Expert. These are testnet tokens with no real-world value.
 
+If the deposit control says **Setup needed**, select **Set up authorization** and approve the passkey prompts. This adds the scoped smart-account rules required for the vault and USDC calls; it does not move your wallet USDC. Deposit remains a separate signed action.
+
 ## 3. Pick a Rolling Window & Trade
 
 1. Select an asset from the **floating left sidebar shell** (`BTC`, `ETH`, `SOL`, or `XLM`).

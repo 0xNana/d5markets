@@ -149,6 +149,7 @@ Judges should treat these as separate rails.
 - Passkey registration verifies WebAuthn on the server, then the browser deploys or reconnects a `C...` secp256r1 smart account through `smart-account-kit` when the factory, vault, and relayer are configured.
 - After bind, the API can prepare an **Ed25519 session key**. The smart account adds that signer so eligible contract calls can be authorized without another passkey prompt.
 - Passkey users can fund the smart account with Testnet USDC and sign `D5Vault.deposit`. The UI links the confirmed transaction on Stellar Expert.
+- Older smart accounts may need scoped D5Vault and USDC authorization rules first. In the vault panel, follow **Set up authorization** and approve its passkey prompts; this setup does not move USDC. The deposit is a separate signed transaction.
 - `mint_pair` and `transfer_position` settle supported crypto fills. When `ENABLE_ONCHAIN_FILL_MIRROR=true`, the API waits for Testnet confirmation before it records a local fill; a failed or unsupported settlement is rejected. The orderbook and matching decision still run in the API.
 - After a confirmed crypto `settle_window`, the API attempts `settle_payout_batch` for known on-chain trader addresses.
 - x402 `GET /trade-api/v1/x402/alpha-signal` (`$0.01`) and `POST /trade-api/v1/x402/agent-order` (`$0.02`) charge real Testnet USDC.
