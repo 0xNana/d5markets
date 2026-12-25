@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import {
   Check,
   Copy,
@@ -352,39 +353,25 @@ export function DepositModal() {
   const hasSmartAccount = Boolean(
     user && (user.account_kind === "smart-account" || user.stellar_address.startsWith("C")),
   );
-  const [tab, setTab] = useState<"faucet" | "crypto">(isLivePasskeyAccount ? "crypto" : "faucet");
+  const [tab, setTab] = useState<"faucet" | "crypto" | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [depositAmount, setDepositAmount] = useState("10");
   const [depositStep, setDepositStep] = useState<DepositStep>("idle");
-  const [vaultInfo, setVaultInfo] = useState<{
-    vault_available: string | null;
-    wallet_usdc: string | null;
-    last_vault_tx: string | null;
-  } | null>(null);
   const [lastTx, setLastTx] = useState<string | null>(null);
+  const activeTab = tab ?? (isLivePasskeyAccount ? "crypto" : "faucet");
 
-  useEffect(() => {
-    if (!open || !token || !hasSmartAccount) return;
-    setVaultInfo(null);
-    void d5Api
-      .getVault(token)
-      .then((info) => {
-        setVaultInfo({
-          vault_available: info.vault_available,
-          wallet_usdc: info.wallet_usdc,
-          last_vault_tx: info.last_vault_tx,
-        });
-        return d5Api.getAccount(token);
-      })
-      .then((account) => setAuth(token, account.account, passkeyMethod))
-      .catch(() => undefined);
-  }, [open, token, hasSmartAccount, setAuth, passkeyMethod]);
-
-  useEffect(() => {
-    if (open) setTab(isLivePasskeyAccount ? "crypto" : "faucet");
-  }, [open, isLivePasskeyAccount]);
+  const {
+    data: vaultInfo,
+    refetch: refetchVault,
+    isError: vaultInfoError,
+  } = useQuery({
+    queryKey: ["vault", user?.user_id],
+    queryFn: () => d5Api.getVault(token!),
+    enabled: open && Boolean(token) && hasSmartAccount,
+    staleTime: 0,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -424,11 +411,6 @@ export function DepositModal() {
     try {
       setDepositStep("checking");
       const wallet = await d5Api.getVault(token);
-      setVaultInfo({
-        vault_available: wallet.vault_available,
-        wallet_usdc: wallet.wallet_usdc,
-        last_vault_tx: wallet.last_vault_tx,
-      });
       if (wallet.wallet_usdc === null) {
         throw new Error("Could not read the smart-account USDC balance. Try again shortly.");
       }
@@ -445,14 +427,7 @@ export function DepositModal() {
       setLastTx(hash);
       setDepositStep("confirmed");
       setNotice("Deposited Testnet USDC into D5Vault.");
-      const info = await d5Api.getVault(token).catch(() => null);
-      if (info) {
-        setVaultInfo({
-          vault_available: info.vault_available,
-          wallet_usdc: info.wallet_usdc,
-          last_vault_tx: info.last_vault_tx,
-        });
-      }
+      await refetchVault().catch(() => undefined);
     } catch (err) {
       setDepositStep("idle");
       setNotice((err as Error).message);
@@ -512,7 +487,7 @@ export function DepositModal() {
               type="button"
               onClick={() => setTab("faucet")}
               className={`py-1.5 text-xs font-medium rounded-md transition ${
-                tab === "faucet"
+                activeTab === "faucet"
                   ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
                   : "text-[var(--ph-dim)]"
               }`}
@@ -524,7 +499,7 @@ export function DepositModal() {
             type="button"
             onClick={() => setTab("crypto")}
             className={`py-1.5 text-xs font-medium rounded-md transition ${
-              tab === "crypto"
+              activeTab === "crypto"
                 ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
                 : "text-[var(--ph-dim)]"
             }`}
@@ -533,7 +508,7 @@ export function DepositModal() {
           </button>
         </div>
 
-        {tab === "faucet" ? (
+        {activeTab === "faucet" ? (
           <div>
             <p className="text-xs text-[var(--ph-muted)] mb-3 leading-relaxed">
               Credits <strong>demo cash</strong> on the off-chain matching engine. This does not mint or deposit Testnet USDC into <code className="font-mono">D5Vault</code>.
@@ -583,13 +558,19 @@ export function DepositModal() {
                     <div className="font-semibold tabular-nums">
                       ${vaultInfo
                         ? vaultInfo.vault_available ?? "Unavailable"
-                        : user.vault_available ?? "0.00"}
+                        : vaultInfoError
+                          ? "Unavailable"
+                          : user.vault_available ?? "0.00"}
                     </div>
                   </div>
                   <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
                     <div className="text-[11px] text-[var(--ph-dim)]">Wallet USDC</div>
                     <div className="font-semibold tabular-nums">
-                      ${vaultInfo ? vaultInfo.wallet_usdc ?? "Unavailable" : "—"}
+                      ${vaultInfo
+                        ? vaultInfo.wallet_usdc ?? "Unavailable"
+                        : vaultInfoError
+                          ? "Unavailable"
+                          : "Loading…"}
                     </div>
                   </div>
                 </div>
