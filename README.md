@@ -250,6 +250,7 @@ Copy from `.env.example`. Never commit real secrets.
 | `REFLECTOR_CEX_ORACLE_ID` | Reflector SEP-40 crypto oracle |
 | `SECONDARY_ORACLE_ID` | SEP-40 router; BTC/ETH/SOL are cross-checked, while XLM remains Reflector-only |
 | `D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID` | Signed Pyth BTC/ETH/SOL adapter refreshed by the API |
+| `PYTH_API_KEY` | API key for signed Pyth Lazer updates; used with `OPERATOR_SECRET_KEY` to refresh the BTC/ETH/SOL secondary oracle |
 | `D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID` | SEP-40 router for Pyth BTC/ETH/SOL and Reflector XLM |
 | `D5_VAULT_CONTRACT_ID` | Deployed `D5Vault` |
 | `D5_ORACLE_GUARD_CONTRACT_ID` | Deployed `OracleGuard` |
