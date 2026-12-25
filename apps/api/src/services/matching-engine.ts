@@ -1857,13 +1857,40 @@ export class MatchingEngine {
   ): MarketWindow | undefined {
     const window = this.windows.get(ticker);
     if (!window) return undefined;
-    if (patch.onchain_open_tx !== undefined) window.onchain_open_tx = patch.onchain_open_tx;
-    if (patch.onchain_settle_tx !== undefined) window.onchain_settle_tx = patch.onchain_settle_tx;
-    if (patch.onchain_open_status) window.onchain_open_status = patch.onchain_open_status;
-    if (patch.onchain_settle_status) window.onchain_settle_status = patch.onchain_settle_status;
-    if (patch.strike_source !== undefined) window.strike_source = patch.strike_source;
-    if (patch.status) {
+    const priceToBeatChanged =
+      patch.price_to_beat !== undefined && patch.price_to_beat !== window.price_to_beat;
+    const strikeSourceChanged =
+      patch.strike_source !== undefined && patch.strike_source !== window.strike_source;
+    let changed = false;
+    if (patch.onchain_open_tx !== undefined && patch.onchain_open_tx !== window.onchain_open_tx) {
+      window.onchain_open_tx = patch.onchain_open_tx;
+      changed = true;
+    }
+    if (
+      patch.onchain_settle_tx !== undefined &&
+      patch.onchain_settle_tx !== window.onchain_settle_tx
+    ) {
+      window.onchain_settle_tx = patch.onchain_settle_tx;
+      changed = true;
+    }
+    if (patch.onchain_open_status && patch.onchain_open_status !== window.onchain_open_status) {
+      window.onchain_open_status = patch.onchain_open_status;
+      changed = true;
+    }
+    if (
+      patch.onchain_settle_status &&
+      patch.onchain_settle_status !== window.onchain_settle_status
+    ) {
+      window.onchain_settle_status = patch.onchain_settle_status;
+      changed = true;
+    }
+    if (patch.strike_source !== undefined && patch.strike_source !== window.strike_source) {
+      window.strike_source = patch.strike_source;
+      changed = true;
+    }
+    if (patch.status && patch.status !== window.status) {
       window.status = patch.status;
+      changed = true;
       this.wsHub.broadcastMarketEvent(
         "window_lifecycle",
         "window_lifecycle",
@@ -1876,8 +1903,11 @@ export class MatchingEngine {
         },
       );
     }
-    if (patch.price_to_beat !== undefined || patch.strike_source !== undefined) {
-      if (patch.price_to_beat !== undefined) window.price_to_beat = patch.price_to_beat;
+    if (priceToBeatChanged && patch.price_to_beat !== undefined) {
+      window.price_to_beat = patch.price_to_beat;
+      changed = true;
+    }
+    if (priceToBeatChanged || strikeSourceChanged) {
       this.wsHub.broadcastMarketEvent(
         "window_lifecycle",
         "window_lifecycle",
@@ -1887,16 +1917,16 @@ export class MatchingEngine {
           event: "onchain_open_confirmed",
           market_ticker: ticker,
           series_ticker: window.series_ticker,
-          ...(patch.price_to_beat !== undefined
+          ...(priceToBeatChanged
             ? { price_to_beat: patch.price_to_beat }
             : {}),
-          ...(patch.strike_source !== undefined
+          ...(strikeSourceChanged
             ? { strike_source: patch.strike_source }
             : {}),
         },
       );
     }
-    this.notifyPersist();
+    if (changed) this.notifyPersist();
     return window;
   }
 

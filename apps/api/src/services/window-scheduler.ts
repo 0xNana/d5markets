@@ -15,6 +15,10 @@ import {
   toContractWindowId,
 } from "./onchain-windows.js";
 
+const RECENT_SETTLEMENT_RETRY_MS = 10_000;
+const STALE_SETTLEMENT_RETRY_MS = 5 * 60_000;
+const RECENT_BOUNDARY_GRACE_MS = 60_000;
+
 function formatWindowTicker(seriesTicker: string, openTsMs: number, closeTsMs: number): string {
   const fmt = (ms: number): string => {
     const d = new Date(ms);
@@ -167,6 +171,20 @@ export class WindowScheduler {
     // 1. Settle any open windows that have reached close_ts_ms
     for (const win of Array.from(this.engine.windows.values())) {
       if ((win.status === "open" || win.status === "settling") && nowMs >= win.close_ts_ms) {
+        const needsOnchainSettlement =
+          isCryptoSymbol(win.symbol) && win.onchain_open_status === "confirmed";
+        if (
+          needsOnchainSettlement &&
+          !this.canAttemptOnchain(
+            `settle:${win.ticker}`,
+            nowMs - win.close_ts_ms > RECENT_BOUNDARY_GRACE_MS
+              ? STALE_SETTLEMENT_RETRY_MS
+              : RECENT_SETTLEMENT_RETRY_MS,
+          )
+        ) {
+          continue;
+        }
+
         const series = this.engine.series.get(win.series_ticker);
         const dec = series?.price_decimals ?? 4;
         const closeTsSec = Math.floor(win.close_ts_ms / 1000);
@@ -182,7 +200,6 @@ export class WindowScheduler {
             if (win.status !== "settling") {
               this.engine.recordWindowOnchain(win.ticker, { status: "settling" });
             }
-            if (!this.canAttemptOnchain(`settle:${win.ticker}`)) continue;
             const chainWindow = await this.settleWindowOnchain(
               win,
               resolved.price.toFixed(dec),
