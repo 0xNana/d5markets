@@ -1,4 +1,8 @@
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import {
+  startAuthentication,
+  startRegistration,
+  WebAuthnAbortService,
+} from "@simplewebauthn/browser";
 import type {
   AuthenticationResponseJSON,
   PublicKeyCredentialCreationOptionsJSON,
@@ -18,6 +22,7 @@ import {
 import { extractP256PublicKeyFromAttestation } from "./webauthn-pubkey";
 
 export type PasskeyProgressStep =
+  | "requesting"
   | "passkey"
   | "verifying"
   | "deploying"
@@ -53,6 +58,30 @@ export interface PasskeyWalletResult {
 }
 
 const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
+let activePasskeyAttempt: AbortController | null = null;
+
+function beginPasskeyAttempt(): AbortController {
+  cancelPasskeyAttempt();
+  const controller = new AbortController();
+  activePasskeyAttempt = controller;
+  return controller;
+}
+
+function finishPasskeyAttempt(controller: AbortController): void {
+  if (activePasskeyAttempt === controller) activePasskeyAttempt = null;
+}
+
+export function cancelPasskeyAttempt(): void {
+  activePasskeyAttempt?.abort();
+  activePasskeyAttempt = null;
+  WebAuthnAbortService.cancelCeremony();
+}
+
+function throwIfPasskeyAttemptAborted(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw new DOMException("Passkey request canceled.", "AbortError");
+  }
+}
 
 interface SavedPasskey {
   credentialId: string;
@@ -79,11 +108,12 @@ export function formatShortAddress(addr: string): string {
   }
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function postJson<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   const data = (await res.json().catch(() => ({}))) as { message?: string } & T;
   if (!res.ok) {
@@ -164,13 +194,21 @@ async function bindAndEnableSession(params: {
 async function loginWithPasskey(
   credentialId?: string,
   onProgress?: (step: PasskeyProgressStep) => void,
+  signal?: AbortSignal,
 ): Promise<PasskeyWalletResult> {
-  onProgress?.("passkey");
+  if (!signal) throw new Error("Passkey request is missing its cancellation signal.");
+  onProgress?.("requesting");
   const optionsRes = await postJson<{
     challenge_id: string;
     options: PublicKeyCredentialRequestOptionsJSON;
-  }>("/trade-api/v1/auth/passkey/login/options", credentialId ? { credential_id: credentialId } : {});
+  }>(
+    "/trade-api/v1/auth/passkey/login/options",
+    credentialId ? { credential_id: credentialId } : {},
+    signal,
+  );
 
+  throwIfPasskeyAttemptAborted(signal);
+  onProgress?.("passkey");
   const assertion: AuthenticationResponseJSON = await startAuthentication({
     optionsJSON: optionsRes.options,
   });
@@ -183,7 +221,8 @@ async function loginWithPasskey(
   }>("/trade-api/v1/auth/passkey/login/verify", {
     challenge_id: optionsRes.challenge_id,
     credential: assertion,
-  });
+  }, signal);
+  throwIfPasskeyAttemptAborted(signal);
 
   persistCredential({
     credentialId: verified.credential_id,
@@ -227,13 +266,17 @@ async function loginWithPasskey(
 async function registerPasskey(
   username?: string,
   onProgress?: (step: PasskeyProgressStep) => void,
+  signal?: AbortSignal,
 ): Promise<PasskeyWalletResult> {
-  onProgress?.("passkey");
+  if (!signal) throw new Error("Passkey request is missing its cancellation signal.");
+  onProgress?.("requesting");
   const optionsRes = await postJson<{
     challenge_id: string;
     options: PublicKeyCredentialCreationOptionsJSON;
-  }>("/trade-api/v1/auth/passkey/register/options", username ? { username } : {});
+  }>("/trade-api/v1/auth/passkey/register/options", username ? { username } : {}, signal);
 
+  throwIfPasskeyAttemptAborted(signal);
+  onProgress?.("passkey");
   const attestation: RegistrationResponseJSON = await startRegistration({
     optionsJSON: optionsRes.options,
   });
@@ -247,7 +290,8 @@ async function registerPasskey(
     challenge_id: optionsRes.challenge_id,
     username,
     credential: attestation,
-  });
+  }, signal);
+  throwIfPasskeyAttemptAborted(signal);
 
   const publicKey = extractP256PublicKeyFromAttestation(attestation.response.attestationObject);
   persistCredential({
@@ -285,6 +329,7 @@ function assertWebAuthnSupported(): void {
 }
 
 function isPasskeyCancellation(err: unknown): boolean {
+  if (err instanceof Error && err.name === "AbortError") return true;
   const message = err instanceof Error ? err.message.toLowerCase() : "";
   return message.includes("cancel") || message.includes("not allowed") || message.includes("abort");
 }
@@ -297,20 +342,25 @@ export async function signInWithPasskey(
   onProgress?: (step: PasskeyProgressStep) => void,
 ): Promise<PasskeyWalletResult> {
   assertWebAuthnSupported();
-  const saved = getSavedPasskeyWallet();
-  if (saved?.credentialId) {
+  const controller = beginPasskeyAttempt();
+  try {
+    const saved = getSavedPasskeyWallet();
+    if (saved?.credentialId) {
+      try {
+        return await loginWithPasskey(saved.credentialId, onProgress, controller.signal);
+      } catch (err) {
+        if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
+      }
+    }
+
     try {
-      return await loginWithPasskey(saved.credentialId, onProgress);
+      return await loginWithPasskey(undefined, onProgress, controller.signal);
     } catch (err) {
       if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
+      throw err;
     }
-  }
-
-  try {
-    return await loginWithPasskey(undefined, onProgress);
-  } catch (err) {
-    if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
-    throw err;
+  } finally {
+    finishPasskeyAttempt(controller);
   }
 }
 
@@ -328,70 +378,77 @@ export async function recoverSmartAccountWithPasskey(
     throw new Error("Enter the full C... Stellar smart-account address.");
   }
 
-  onProgress?.("passkey");
-  const optionsRes = await postJson<{
-    challenge_id: string;
-    options: PublicKeyCredentialRequestOptionsJSON;
-  }>("/trade-api/v1/auth/passkey/recovery/options", {
-    contract_id: normalizedContractId,
-  });
-  const assertion = await startAuthentication({ optionsJSON: optionsRes.options });
+  const controller = beginPasskeyAttempt();
+  try {
+    onProgress?.("requesting");
+    const optionsRes = await postJson<{
+      challenge_id: string;
+      options: PublicKeyCredentialRequestOptionsJSON;
+    }>("/trade-api/v1/auth/passkey/recovery/options", {
+      contract_id: normalizedContractId,
+    }, controller.signal);
+    throwIfPasskeyAttemptAborted(controller.signal);
+    onProgress?.("passkey");
+    const assertion = await startAuthentication({ optionsJSON: optionsRes.options });
 
-  onProgress?.("verifying");
-  const verified = await postJson<{
-    token: string;
-    user: PasskeyWalletResult["user"];
-    credential_id: string;
-    public_key: string;
-  }>("/trade-api/v1/auth/passkey/recovery/verify", {
-    challenge_id: optionsRes.challenge_id,
-    contract_id: normalizedContractId,
-    credential: assertion,
-  });
-  if (!/^[a-fA-F0-9]{130}$/.test(verified.public_key)) {
-    throw new Error("The recovered onchain passkey key is malformed.");
-  }
-
-  persistCredential({
-    credentialId: verified.credential_id,
-    username: verified.user.username,
-    publicKeyHex: verified.public_key.toLowerCase(),
-    contractId: normalizedContractId,
-  });
-
-  let user = verified.user;
-  if (isSmartAccountConfigured()) {
-    try {
-      const publicKey = hexToBytes(verified.public_key);
-      await getSmartAccountKit().credentials.save({
-        credentialId: verified.credential_id,
-        publicKey,
-        nickname: verified.user.username,
-        contractId: normalizedContractId,
-        isPrimary: true,
-      });
-      const boundUser = await bindAndEnableSession({
-        token: verified.token,
-        credentialId: verified.credential_id,
-        username: verified.user.username,
-        publicKey,
-        existingContractId: normalizedContractId,
-        onProgress,
-      });
-      if (boundUser) user = boundUser;
-    } catch (err) {
-      console.warn("[passkey] recovered smart account reconnect incomplete:", (err as Error).message);
+    onProgress?.("verifying");
+    const verified = await postJson<{
+      token: string;
+      user: PasskeyWalletResult["user"];
+      credential_id: string;
+      public_key: string;
+    }>("/trade-api/v1/auth/passkey/recovery/verify", {
+      challenge_id: optionsRes.challenge_id,
+      contract_id: normalizedContractId,
+      credential: assertion,
+    }, controller.signal);
+    if (!/^[a-fA-F0-9]{130}$/.test(verified.public_key)) {
+      throw new Error("The recovered onchain passkey key is malformed.");
     }
-  }
 
-  return {
-    stellarAddress: user.stellar_address,
-    credentialId: verified.credential_id,
-    username: user.username,
-    method: "webauthn-passkey",
-    token: verified.token,
-    user,
-  };
+    persistCredential({
+      credentialId: verified.credential_id,
+      username: verified.user.username,
+      publicKeyHex: verified.public_key.toLowerCase(),
+      contractId: normalizedContractId,
+    });
+
+    let user = verified.user;
+    if (isSmartAccountConfigured()) {
+      try {
+        const publicKey = hexToBytes(verified.public_key);
+        await getSmartAccountKit().credentials.save({
+          credentialId: verified.credential_id,
+          publicKey,
+          nickname: verified.user.username,
+          contractId: normalizedContractId,
+          isPrimary: true,
+        });
+        const boundUser = await bindAndEnableSession({
+          token: verified.token,
+          credentialId: verified.credential_id,
+          username: verified.user.username,
+          publicKey,
+          existingContractId: normalizedContractId,
+          onProgress,
+        });
+        if (boundUser) user = boundUser;
+      } catch (err) {
+        console.warn("[passkey] recovered smart account reconnect incomplete:", (err as Error).message);
+      }
+    }
+
+    return {
+      stellarAddress: user.stellar_address,
+      credentialId: verified.credential_id,
+      username: user.username,
+      method: "webauthn-passkey",
+      token: verified.token,
+      user,
+    };
+  } finally {
+    finishPasskeyAttempt(controller);
+  }
 }
 
 /**
@@ -402,5 +459,14 @@ export async function createPasskeyWallet(
   onProgress?: (step: PasskeyProgressStep) => void,
 ): Promise<PasskeyWalletResult> {
   assertWebAuthnSupported();
-  return registerPasskey(preferredUsername?.trim() || undefined, onProgress);
+  const controller = beginPasskeyAttempt();
+  try {
+    return await registerPasskey(
+      preferredUsername?.trim() || undefined,
+      onProgress,
+      controller.signal,
+    );
+  } finally {
+    finishPasskeyAttempt(controller);
+  }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,7 @@ import {
 import { d5Api } from "@/lib/api";
 import {
   createPasskeyWallet,
+  cancelPasskeyAttempt,
   formatShortAddress,
   getSavedPasskeyWallet,
   recoverSmartAccountWithPasskey,
@@ -25,7 +26,8 @@ import {
 import { useD5Store } from "@/lib/store";
 
 const PASSKEY_STEP_LABEL: Record<PasskeyProgressStep, string> = {
-  passkey: "Waiting for passkey…",
+  requesting: "Contacting the D5 passkey service…",
+  passkey: "Approve the passkey prompt in this browser…",
   verifying: "Verifying WebAuthn credential…",
   deploying: "Deploying secp256r1 smart account…",
   connecting: "Reconnecting smart account…",
@@ -37,6 +39,9 @@ type DepositStep = "idle" | "checking" | "signing" | "confirming" | "confirmed";
 function passkeyErrorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : "Passkey request failed.";
   const normalized = message.toLowerCase();
+  if ((err instanceof Error && err.name === "AbortError") || normalized.includes("abort")) {
+    return "Passkey request canceled. You can try again.";
+  }
   if (
     normalized.includes("not allowed") ||
     normalized.includes("notallowederror") ||
@@ -62,11 +67,17 @@ export function PasskeyLoginModal() {
   const [passkeyAction, setPasskeyAction] = useState<"sign-in" | "create" | "recover" | null>(null);
   const [progress, setProgress] = useState<PasskeyProgressStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const modalOpenRef = useRef(open);
 
   useEffect(() => {
+    modalOpenRef.current = open;
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        modalOpenRef.current = false;
+        cancelPasskeyAttempt();
+        setOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -87,7 +98,7 @@ export function PasskeyLoginModal() {
       setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
-      setError(passkeyErrorMessage(err));
+      if (modalOpenRef.current) setError(passkeyErrorMessage(err));
     } finally {
       setLoading(null);
       setPasskeyAction(null);
@@ -120,7 +131,7 @@ export function PasskeyLoginModal() {
       setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
-      setError(passkeyErrorMessage(err));
+      if (modalOpenRef.current) setError(passkeyErrorMessage(err));
     } finally {
       setLoading(null);
       setPasskeyAction(null);
@@ -150,7 +161,12 @@ export function PasskeyLoginModal() {
           </div>
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              modalOpenRef.current = false;
+              cancelPasskeyAttempt();
+              setError(null);
+              setOpen(false);
+            }}
             className="p-1.5 rounded-lg text-[var(--ph-dim)] hover:bg-[var(--ph-hover)]"
             aria-label="Close sign-in"
           >
@@ -196,6 +212,23 @@ export function PasskeyLoginModal() {
             </div>
           </div>
         )}
+
+        {loading === "passkey" && progress === "passkey" && (
+          <p className="mb-3 text-[11px] leading-relaxed text-[var(--ph-dim)]">
+            If no passkey prompt appears, cancel and retry from the browser profile where your D5 passkey is saved.
+          </p>
+        )}
+
+        {loading === "passkey" &&
+          (progress === "requesting" || progress === "passkey" || progress === "verifying") && (
+            <button
+              type="button"
+              onClick={cancelPasskeyAttempt}
+              className="mb-3 w-full rounded-lg border border-[var(--ph-border-panel)] text-[var(--ph-muted)] py-2 text-xs hover:bg-[var(--ph-hover)]"
+            >
+              Cancel passkey request
+            </button>
+          )}
 
         <button
           type="button"
