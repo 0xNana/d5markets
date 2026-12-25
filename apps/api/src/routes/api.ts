@@ -27,7 +27,11 @@ import type {
 } from "@simplewebauthn/server";
 import { config } from "../config.js";
 import { createRateLimiter, type RateLimitStore } from "../middleware/rate-limit.js";
-import { ApiError, type MatchingEngine } from "../services/matching-engine.js";
+import {
+  ApiError,
+  hasOnchainTradingSigner,
+  type MatchingEngine,
+} from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
 import { UnknownPasskeyCredentialError, WebAuthnService } from "../services/webauthn.js";
 import {
@@ -567,8 +571,9 @@ export function createApiRouter(
   router.get("/portfolio/balance", requireAuth("read"), async (req: AuthedRequest, res) => {
     const user = engine.requireUser(req.auth!.userId);
     const livePasskeyAccount = user.accountKind === "passkey" || user.accountKind === "smart-account";
+    const liveVaultAccount = livePasskeyAccount || hasOnchainTradingSigner(user);
     let vaultAvailable = user.vaultAvailableStroops;
-    if (user.accountKind === "smart-account") {
+    if (user.accountKind === "smart-account" || hasOnchainTradingSigner(user)) {
       const live = await stellar.readVaultBalance(user.stellarAddress);
       if (live === null) {
         engine.updateVaultState(user.userId, { vaultAvailableStroops: 0n });
@@ -580,28 +585,22 @@ export function createApiRouter(
       }
       vaultAvailable = live;
       engine.updateVaultState(user.userId, { vaultAvailableStroops: live });
-    } else if (user.accountKind === "bot") {
-      const live = await stellar.readVaultBalance(user.stellarAddress);
-      if (live !== null) {
-        vaultAvailable = live;
-        engine.updateVaultState(user.userId, { vaultAvailableStroops: live });
-      }
     }
-    const buyingPower = livePasskeyAccount
+    const buyingPower = liveVaultAccount
       ? engine.getAvailableVaultBuyingPowerStroops(user)
       : engine.getAvailableBuyingPowerStroops(user);
     res.json({
       balance: {
-        cash: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.cashStroops),
-        held: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.heldStroops),
+        cash: stroopsToDollarsStr(liveVaultAccount ? 0n : user.cashStroops),
+        held: stroopsToDollarsStr(liveVaultAccount ? 0n : user.heldStroops),
         buying_power: stroopsToDollarsStr(buyingPower),
         vault_buying_power: stroopsToDollarsStr(engine.getAvailableVaultBuyingPowerStroops(user)),
-        trade_credit: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.tradeCreditStroops),
+        trade_credit: stroopsToDollarsStr(liveVaultAccount ? 0n : user.tradeCreditStroops),
         vault_available: stroopsToDollarsStr(vaultAvailable),
         last_vault_tx: user.lastVaultTx,
         currency: "USDC",
         network: config.stellarNetwork,
-        demo_cash: !livePasskeyAccount,
+        demo_cash: !liveVaultAccount,
       },
     });
   });
@@ -628,7 +627,11 @@ export function createApiRouter(
       wallet_usdc: walletUsdc !== null ? stroopsToDollarsStr(walletUsdc) : null,
       last_vault_tx: user.lastVaultTx,
       demo_cash: stroopsToDollarsStr(
-        user.accountKind === "passkey" || user.accountKind === "smart-account" ? 0n : user.cashStroops,
+        user.accountKind === "passkey" ||
+          user.accountKind === "smart-account" ||
+          hasOnchainTradingSigner(user)
+          ? 0n
+          : user.cashStroops,
       ),
       session_key_ready: Boolean(user.sessionKeyPublic),
     });
@@ -982,13 +985,24 @@ export function createApiRouter(
     res.json({ tournament: engine.getSlidingTournament() });
   });
 
-  router.get("/social/users/:username", (req, res) => {
+  router.get("/social/users/:username", async (req, res) => {
     const uid = engine.usersByUsername.get(String(req.params.username).toLowerCase());
     if (!uid) {
       res.status(404).json({ code: "NOT_FOUND", message: "Trader not found" });
       return;
     }
     const user = engine.requireUser(uid);
+    if (hasOnchainTradingSigner(user)) {
+      const vault = await stellar.readVaultBalance(user.stellarAddress);
+      if (vault === null) {
+        throw new ApiError(
+          503,
+          "D5VAULT_BALANCE_UNAVAILABLE",
+          "Could not verify D5Vault USDC balance. Try again shortly.",
+        );
+      }
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: vault });
+    }
     res.json({
       profile: formatUserSummary(user, engine),
       positions: engine.getPositionsForUser(uid),
@@ -1020,6 +1034,7 @@ function formatUserSummary(
 ) {
   const tier = getEloTier(user.elo);
   const livePasskeyAccount = user.accountKind === "passkey" || user.accountKind === "smart-account";
+  const liveVaultAccount = livePasskeyAccount || hasOnchainTradingSigner(user);
   return {
     user_id: user.userId,
     username: user.username,
@@ -1027,14 +1042,14 @@ function formatUserSummary(
     account_kind: user.accountKind,
     avatar_seed: user.avatarSeed,
     cash: stroopsToDollarsStr(
-      livePasskeyAccount ? engine.getAvailableVaultBuyingPowerStroops(user) : user.cashStroops,
+      liveVaultAccount ? engine.getAvailableVaultBuyingPowerStroops(user) : user.cashStroops,
     ),
     buying_power: stroopsToDollarsStr(
-      livePasskeyAccount
+      liveVaultAccount
         ? engine.getAvailableVaultBuyingPowerStroops(user)
         : engine.getAvailableBuyingPowerStroops(user),
     ),
-    trade_credit: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.tradeCreditStroops),
+    trade_credit: stroopsToDollarsStr(liveVaultAccount ? 0n : user.tradeCreditStroops),
     vault_available: stroopsToDollarsStr(user.vaultAvailableStroops),
     last_vault_tx: user.lastVaultTx,
     session_key_ready: Boolean(user.sessionKeyPublic),

@@ -106,7 +106,7 @@ export const SYSTEM_BOT_USER_IDS = [
 
 const ONCHAIN_MARKET_MAKER_USER_IDS = new Set(["usr_mm_quoter"]);
 
-function hasOnchainTradingSigner(user: UserAccount): boolean {
+export function hasOnchainTradingSigner(user: UserAccount): boolean {
   if (user.accountKind === "smart-account" && user.sessionKeySecretEnc) return true;
   if (
     user.accountKind !== "bot" ||
@@ -1674,7 +1674,9 @@ export class MatchingEngine {
     const user = this.requireUser(userId);
     const out: PositionRecord[] = [];
     for (const pos of this.positions.values()) {
-      if (pos.userId === userId && (!this.isLivePasskeyAccount(user) || pos.onchainBacked)) {
+      const requiresOnchainPositions =
+        this.isLivePasskeyAccount(user) || hasOnchainTradingSigner(user);
+      if (pos.userId === userId && (!requiresOnchainPositions || pos.onchainBacked)) {
         out.push(this.toPositionRecord(pos));
       }
     }
