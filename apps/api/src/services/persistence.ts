@@ -21,6 +21,15 @@ export class PersistenceService {
     return new PersistenceService(prisma);
   }
 
+  async isHealthy(): Promise<boolean> {
+    try {
+      await this.prisma.$queryRaw`SELECT 1`;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async hydrate(engine: MatchingEngine, webauthn: WebAuthnService): Promise<void> {
     // Session bearer tokens are ephemeral and hash-only in memory. Revoke legacy
     // plaintext rows left by older versions before loading the remaining state.

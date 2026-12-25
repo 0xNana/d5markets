@@ -313,7 +313,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 
 **Web (`apps/web`)** deploys to Vercel with `apps/web/vercel.json`. Production: [https://d5markets.vercel.app](https://d5markets.vercel.app).
 
-**API (`apps/api`)** deploys to Railway from `apps/api/Dockerfile`. After attaching Railway Postgres, set `DATABASE_URL`. The start command runs `prisma migrate deploy` (falling back to `prisma db push`) and hydrates the matching engine.
+**API (`apps/api`)** deploys to Railway from `apps/api/Dockerfile`. After attaching Railway Postgres, set `DATABASE_URL`. The start command runs `prisma migrate deploy` and hydrates the matching engine. A failed migration stops startup instead of applying an unreviewed `prisma db push`; Railway checks `/ready`, which also verifies Postgres connectivity.
 
 **Market maker (`apps/mm-bot`)** is a second Railway service:
 

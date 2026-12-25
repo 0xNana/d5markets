@@ -170,6 +170,21 @@ async function main(): Promise<void> {
     });
   });
 
+  app.get("/ready", async (_req, res) => {
+    const databaseReady = persistence ? await persistence.isHealthy() : true;
+    const ready = databaseReady;
+    res.status(ready ? 200 : 503).json({
+      ok: ready,
+      service: "d5markets-api",
+      network: config.stellarNetwork,
+      database: persistence ? (databaseReady ? "ready" : "unavailable") : "not_configured",
+      redis: redisConnected,
+      persistence: persistenceMode,
+      open_windows: engine.getMarkets({ status: "open" }).length,
+      ts_ms: Date.now(),
+    });
+  });
+
   app.use("/trade-api/v1/x402", createX402Router(engine, stellar));
   app.use("/trade-api/v1/relayer", createRelayerRouter(stellar, engine, rateLimitStore));
   app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn, rateLimitStore));

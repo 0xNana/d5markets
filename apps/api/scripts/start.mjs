@@ -12,15 +12,8 @@ if (databaseUrl) {
     stdio: "inherit",
   });
   if (migrate.status !== 0) {
-    console.warn("[db] prisma migrate deploy failed — falling back to prisma db push");
-    const push = spawnSync("npx", ["prisma", "db", "push"], {
-      cwd: apiRoot,
-      env: process.env,
-      stdio: "inherit",
-    });
-    if (push.status !== 0) {
-      process.exit(push.status ?? 1);
-    }
+    console.error("[db] prisma migrate deploy failed — refusing to alter the production schema");
+    process.exit(migrate.status ?? 1);
   }
 } else {
   console.warn("[db] DATABASE_URL is not set — API will start with in-memory persistence");
