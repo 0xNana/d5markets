@@ -14,7 +14,7 @@ Open the [Trading Terminal](/trade) and click **Login** in the top-right header:
 - **WebAuthn Passkey**: The browser creates or asserts a credential. The API verifies the challenge, origin, RP ID, and signature, then the client deploys or reconnects a `C...` smart account when the factory is configured.
 - **Instant Demo Session**: Prefer zero prompts? Choose the Demo sign-in path to spin up a guest trader handle funded with demo cash and trade credit. Guest mode never touches `D5Vault`.
 
-If a returning passkey is not registered with the current D5 API, choose **Recover an existing smart account**, enter its `C...` address, and approve the passkey prompt. Recovery verifies the credential against the WebAuthn signer already stored on that smart account.
+If a returning passkey is not registered with the current D5 API, choose **Recover an existing smart account**, enter its `C...` address, and approve the passkey prompt. Recovery verifies the credential against the WebAuthn signer already stored on that smart account. Complete the prompt in the browser profile where your passkey is saved; embedded browsers may block WebAuthn.
 
 Your session remains active in the open page. Reloading clears the in-memory bearer token, so sign in again after a reload.
 

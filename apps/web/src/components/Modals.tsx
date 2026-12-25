@@ -34,6 +34,20 @@ const PASSKEY_STEP_LABEL: Record<PasskeyProgressStep, string> = {
 
 type DepositStep = "idle" | "checking" | "signing" | "confirming" | "confirmed";
 
+function passkeyErrorMessage(err: unknown): string {
+  const message = err instanceof Error ? err.message : "Passkey request failed.";
+  const normalized = message.toLowerCase();
+  if (
+    normalized.includes("not allowed") ||
+    normalized.includes("notallowederror") ||
+    normalized.includes("timed out") ||
+    normalized.includes("operation either timed out")
+  ) {
+    return "This browser did not complete the passkey request. Retry from the browser profile where your passkey is saved.";
+  }
+  return message;
+}
+
 export function PasskeyLoginModal() {
   const open = useD5Store((s) => s.loginModalOpen);
   const setOpen = useD5Store((s) => s.setLoginModalOpen);
@@ -73,7 +87,7 @@ export function PasskeyLoginModal() {
       setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
-      setError((err as Error).message);
+      setError(passkeyErrorMessage(err));
     } finally {
       setLoading(null);
       setPasskeyAction(null);
@@ -106,7 +120,7 @@ export function PasskeyLoginModal() {
       setAuth(wallet.token, wallet.user, wallet.method);
       setOpen(false);
     } catch (err) {
-      setError((err as Error).message);
+      setError(passkeyErrorMessage(err));
     } finally {
       setLoading(null);
       setPasskeyAction(null);
