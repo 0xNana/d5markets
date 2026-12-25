@@ -20,7 +20,7 @@ const WS_URL =
 
 const BASE_HALF_SPREAD_CENTS = Number(process.env.MM_HALF_SPREAD_CENTS ?? 2);
 const REQUOTE_THRESHOLD_CENTS = Number(process.env.MM_REQUOTE_THRESHOLD_CENTS ?? 2);
-const LEVEL_SIZE_CONTRACTS = Number(process.env.MM_LEVEL_SIZE ?? 50);
+const LEVEL_SIZE_CONTRACTS = Number(process.env.MM_LEVEL_SIZE ?? 1);
 const HEALTH_PORT = Number(process.env.PORT ?? 4010);
 const ENABLE_DEMO_TAKER = process.env.ENABLE_DEMO_TAKER === "true";
 const DEMO_TAKER_MAX_CONTRACTS = Number(process.env.DEMO_TAKER_MAX_CONTRACTS ?? 4);
@@ -35,6 +35,7 @@ interface BotHealth {
   ok: boolean;
   authenticated: boolean;
   wsConnected: boolean;
+  quoteReady: boolean;
   openWindows: number;
   lastQuoteAtMs: number | null;
   lastError: string | null;
@@ -187,10 +188,17 @@ class D5MarketMakerBot {
   }
 
   health(): BotHealth {
+    const now = Date.now();
     return {
       ok: Boolean(this.session.bearer) && !this.stopped,
       authenticated: Boolean(this.session.bearer),
       wsConnected: this.ws?.readyState === WebSocket.OPEN,
+      quoteReady:
+        this.ws?.readyState === WebSocket.OPEN &&
+        this.openWindows.size > 0 &&
+        this.lastQuoteAtMs !== null &&
+        now - this.lastQuoteAtMs < 60_000 &&
+        this.lastError === null,
       openWindows: this.openWindows.size,
       lastQuoteAtMs: this.lastQuoteAtMs,
       lastError: this.lastError,
