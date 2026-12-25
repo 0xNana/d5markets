@@ -265,9 +265,12 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
         down_ask_size: upBidLevel?.[1] ?? null,
       }
     : activeWindow;
-  const upAskCents = tradeWindow.up_ask ? Math.round(Number(tradeWindow.up_ask) * 100) : 52;
-  const downAskCents = tradeWindow.down_ask ? Math.round(Number(tradeWindow.down_ask) * 100) : 52;
-  const upPct = Math.round((upAskCents / Math.max(1, upAskCents + downAskCents)) * 100);
+  const upAskCents = tradeWindow.up_ask ? Math.round(Number(tradeWindow.up_ask) * 100) : null;
+  const downAskCents = tradeWindow.down_ask ? Math.round(Number(tradeWindow.down_ask) * 100) : null;
+  const upPct =
+    upAskCents !== null && downAskCents !== null
+      ? Math.round((upAskCents / Math.max(1, upAskCents + downAskCents)) * 100)
+      : null;
 
   const upLevels = (book?.up ?? []).slice(0, 6);
   const downLevels = (book?.down ?? []).slice(0, 6);
@@ -580,16 +583,26 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                 <span className="text-[var(--ph-text)] font-semibold">{activeWindow.volume_contracts}</span>
               </div>
               <div className="font-semibold">
-                <span className="text-base font-bold text-[var(--ph-profit)]">{upPct}%</span>{" "}
-                <span className="text-[var(--ph-dim)]">chance Up</span>
+                <span className="text-base font-bold text-[var(--ph-profit)]">
+                  {upPct === null ? "—" : `${upPct}%`}
+                </span>{" "}
+                <span className="text-[var(--ph-dim)]">
+                  {upPct === null ? "No live asks" : "chance Up"}
+                </span>
               </div>
             </div>
 
-            <div className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--ph-down)]/80 flex">
-              <div
-                className="h-full bg-[var(--ph-up)] transition-all duration-300"
-                style={{ width: `${upPct}%` }}
-              />
+            <div
+              className={`h-1.5 w-full rounded-full overflow-hidden flex ${
+                upPct === null ? "bg-[var(--ph-raised)]" : "bg-[var(--ph-down)]/80"
+              }`}
+            >
+              {upPct !== null && (
+                <div
+                  className="h-full bg-[var(--ph-up)] transition-all duration-300"
+                  style={{ width: `${upPct}%` }}
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -602,7 +615,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               >
                 <span>▲ Up</span>
                 <span>
-                  {upAskCents}¢ · {(100 / Math.max(1, upAskCents)).toFixed(2)}×
+                  {upAskCents === null
+                    ? "No ask"
+                    : `${upAskCents}¢ · ${(100 / Math.max(1, upAskCents)).toFixed(2)}×`}
                 </span>
               </button>
               <button
@@ -614,7 +629,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               >
                 <span>▼ Down</span>
                 <span>
-                  {downAskCents}¢ · {(100 / Math.max(1, downAskCents)).toFixed(2)}×
+                  {downAskCents === null
+                    ? "No ask"
+                    : `${downAskCents}¢ · ${(100 / Math.max(1, downAskCents)).toFixed(2)}×`}
                 </span>
               </button>
             </div>
@@ -960,17 +977,19 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
         <div className="lg:hidden fixed bottom-16 inset-x-4 z-30 grid grid-cols-2 gap-2">
           <button
             type="button"
+            disabled={upAskCents === null}
             onClick={() => setMobileSheetOutcome("up")}
-            className="py-2.5 px-3 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] font-bold text-xs shadow-lg"
+            className="py-2.5 px-3 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] font-bold text-xs shadow-lg disabled:opacity-50"
           >
-            ▲ Buy Up {upAskCents}¢
+            {upAskCents === null ? "▲ Up · no ask" : `▲ Buy Up ${upAskCents}¢`}
           </button>
           <button
             type="button"
+            disabled={downAskCents === null}
             onClick={() => setMobileSheetOutcome("down")}
-            className="py-2.5 px-3 rounded-xl bg-[var(--ph-down)] text-white font-bold text-xs shadow-lg"
+            className="py-2.5 px-3 rounded-xl bg-[var(--ph-down)] text-white font-bold text-xs shadow-lg disabled:opacity-50"
           >
-            ▼ Buy Down {downAskCents}¢
+            {downAskCents === null ? "▼ Down · no ask" : `▼ Buy Down ${downAskCents}¢`}
           </button>
         </div>
       )}

@@ -145,6 +145,10 @@ export function OrderTicket({
       setLoginModalOpen(true);
       return;
     }
+    if (activeAskCents === null) {
+      setErrorMsg("No ask is available for this side. Wait for a live quote or place a limit order.");
+      return;
+    }
     setSubmitting(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -516,7 +520,7 @@ export function OrderTicket({
                       <button
                         key={amt}
                         type="button"
-                        disabled={submitting}
+                        disabled={submitting || activeAskCents === null}
                         onClick={() => handleQuickBuy(amt)}
                         className="p-2.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-input)] hover:border-[var(--ph-up)] text-left transition disabled:opacity-50"
                       >
@@ -660,7 +664,7 @@ export function OrderTicket({
                 ) : (
                   <button
                     type="button"
-                    disabled={submitting || stakeNum <= 0}
+                    disabled={submitting || stakeNum <= 0 || activeAskCents === null}
                     onClick={() => handleQuickBuy(stakeNum)}
                     className={`w-full py-2.5 rounded-xl font-bold text-xs sm:text-sm transition disabled:opacity-50 ${
                       stakeNum <= 0
@@ -676,7 +680,9 @@ export function OrderTicket({
                         : "Placing order…"
                       : stakeNum <= 0
                         ? "Enter an amount"
-                        : `Buy ${outcome === "up" ? "Up" : "Down"} · $${stakeNum}`}
+                        : activeAskCents === null
+                          ? "No ask available"
+                          : `Buy ${outcome === "up" ? "Up" : "Down"} · $${stakeNum}`}
                   </button>
                 )}
 
