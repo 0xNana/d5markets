@@ -1007,13 +1007,19 @@ export class StellarClient {
       : null;
   }
 
-  async hasSmartAccountContextSigner(params: {
+  async hasSmartAccountContextSigners(params: {
     account: string;
-    contextTarget: string;
-    verifier: string;
-    publicKeyHex?: string;
+    requirements: Array<{
+      contextTarget: string;
+      verifier: string;
+      publicKeyHex?: string;
+    }>;
   }): Promise<boolean> {
-    if (!isContractAddress(params.account) || !isContractAddress(params.contextTarget)) {
+    if (
+      !isContractAddress(params.account) ||
+      params.requirements.length === 0 ||
+      params.requirements.some((requirement) => !isContractAddress(requirement.contextTarget))
+    ) {
       return false;
     }
     const count = Number(
@@ -1027,13 +1033,17 @@ export class StellarClient {
         ),
       )
     ).filter((rule): rule is Record<string, unknown> => rule !== null);
-    return rules.some(
-      (rule) =>
-        ruleCallContractTarget(rule) === params.contextTarget &&
-        Array.isArray(rule.signers) &&
-        rule.signers.some((signer) =>
-          isExternalSigner(signer, params.verifier, params.publicKeyHex),
-        ),
+    return params.requirements.every((requirement) =>
+      rules.some(
+        (rule) =>
+          ruleCallContractTarget(rule) === requirement.contextTarget &&
+          Array.isArray(rule.signers) &&
+          rule.signers.length === 1 &&
+          isEmptyCollection(rule.policies) &&
+          rule.signers.some((signer) =>
+            isExternalSigner(signer, requirement.verifier, requirement.publicKeyHex),
+          ),
+      ),
     );
   }
 

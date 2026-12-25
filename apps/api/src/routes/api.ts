@@ -593,25 +593,25 @@ export function createApiRouter(
       });
       return;
     }
-    const [vaultPasskeyRule, usdcPasskeyRule, settlementSessionRule] = await Promise.all([
-      stellar.hasSmartAccountContextSigner({
-        account: user.stellarAddress,
-        contextTarget: config.vaultContractId,
-        verifier: config.smartAccountWebauthnVerifier,
-      }),
-      stellar.hasSmartAccountContextSigner({
-        account: user.stellarAddress,
-        contextTarget: config.usdcSacContractId,
-        verifier: config.smartAccountWebauthnVerifier,
-      }),
-      stellar.hasSmartAccountContextSigner({
-        account: user.stellarAddress,
-        contextTarget: config.marketSettlementContractId,
-        verifier: config.smartAccountEd25519Verifier,
-        publicKeyHex: parsed.data.public_key,
-      }),
-    ]);
-    if (!vaultPasskeyRule || !usdcPasskeyRule || !settlementSessionRule) {
+    const sessionRulesReady = await stellar.hasSmartAccountContextSigners({
+      account: user.stellarAddress,
+      requirements: [
+        {
+          contextTarget: config.vaultContractId,
+          verifier: config.smartAccountWebauthnVerifier,
+        },
+        {
+          contextTarget: config.usdcSacContractId,
+          verifier: config.smartAccountWebauthnVerifier,
+        },
+        {
+          contextTarget: config.marketSettlementContractId,
+          verifier: config.smartAccountEd25519Verifier,
+          publicKeyHex: parsed.data.public_key,
+        },
+      ],
+    });
+    if (!sessionRulesReady) {
       res.status(409).json({
         code: "SESSION_KEY_RULES_INCOMPLETE",
         message: "The D5 smart-account authorization rules are not installed yet.",
@@ -718,6 +718,27 @@ export function createApiRouter(
       user.accountKind === "guest"
         ? null
         : await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
+    const onchainRulesReady =
+      user.accountKind === "smart-account" && user.sessionKeyPublic
+        ? await stellar.hasSmartAccountContextSigners({
+            account: user.stellarAddress,
+            requirements: [
+              {
+                contextTarget: config.vaultContractId,
+                verifier: config.smartAccountWebauthnVerifier,
+              },
+              {
+                contextTarget: config.usdcSacContractId,
+                verifier: config.smartAccountWebauthnVerifier,
+              },
+              {
+                contextTarget: config.marketSettlementContractId,
+                verifier: config.smartAccountEd25519Verifier,
+                publicKeyHex: user.sessionKeyPublic,
+              },
+            ],
+          })
+        : false;
     if (vault !== null) {
       engine.updateVaultState(user.userId, { vaultAvailableStroops: vault });
     }
@@ -737,6 +758,7 @@ export function createApiRouter(
           : user.cashStroops,
       ),
       session_key_ready: Boolean(user.sessionKeyPublic),
+      onchain_rules_ready: onchainRulesReady,
     });
   });
 

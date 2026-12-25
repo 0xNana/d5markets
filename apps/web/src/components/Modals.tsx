@@ -411,6 +411,11 @@ export function DepositModal() {
     try {
       setDepositStep("checking");
       const wallet = await d5Api.getVault(token);
+      if (!wallet.onchain_rules_ready) {
+        throw new Error(
+          "D5 deposit authorization is not ready. Sign out, sign back in with this passkey, and approve the three contract rule prompts.",
+        );
+      }
       if (wallet.wallet_usdc === null) {
         throw new Error("Could not read the smart-account USDC balance. Try again shortly.");
       }
@@ -577,6 +582,30 @@ export function DepositModal() {
                 <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
                   Get Circle Testnet USDC, send it to this passkey smart-account address, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Smart-account crypto orders reserve this D5Vault balance; demo cash does not fund them.
                 </p>
+                {vaultInfoError ? (
+                  <div
+                    id="vault-deposit-readiness"
+                    role="status"
+                    className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]"
+                  >
+                    Could not verify the smart-account deposit permissions. Refresh this panel before depositing.
+                    <button
+                      type="button"
+                      onClick={() => void refetchVault()}
+                      className="ml-1 font-semibold text-[var(--ph-accent)] underline underline-offset-2"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : vaultInfo && !vaultInfo.onchain_rules_ready ? (
+                  <div
+                    id="vault-deposit-readiness"
+                    role="status"
+                    className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]"
+                  >
+                    D5 deposit authorization is not ready. Sign out, sign back in with this passkey, and approve the three contract rule prompts. Your wallet USDC stays in your account until you deposit.
+                  </div>
+                ) : null}
                 <a
                   href="https://faucet.circle.com/"
                   target="_blank"
@@ -590,15 +619,24 @@ export function DepositModal() {
                   <input
                     value={depositAmount}
                     onChange={(e) => setDepositAmount(e.target.value)}
+                    disabled={busy || !vaultInfo?.onchain_rules_ready || vaultInfoError}
                     className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums"
                   />
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !vaultInfo?.onchain_rules_ready || vaultInfoError}
                     onClick={() => void handleVaultDeposit()}
                     className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
                   >
-                    {busy ? "Working…" : "Deposit"}
+                    {busy
+                      ? "Working…"
+                      : vaultInfoError
+                        ? "Unavailable"
+                        : !vaultInfo
+                          ? "Checking…"
+                          : vaultInfo.onchain_rules_ready
+                            ? "Deposit"
+                            : "Setup needed"}
                   </button>
                 </div>
                 {depositStepLabel && (
