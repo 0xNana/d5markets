@@ -359,7 +359,8 @@ export function createApiRouter(
       });
       return;
     }
-    if ((await stellar.getSmartAccountPasskeySigners(parsed.data.contract_id)).length === 0) {
+    const signers = await stellar.getSmartAccountPasskeySigners(parsed.data.contract_id);
+    if (signers.length === 0) {
       res.status(403).json({
         code: "PASSKEY_RECOVERY_NOT_AVAILABLE",
         message: "This smart account has no recoverable D5 passkey signer.",
@@ -369,6 +370,7 @@ export function createApiRouter(
     try {
       const result = await webauthn.createSmartAccountRecoveryOptions({
         contractId: parsed.data.contract_id,
+        credentialIds: signers.map((signer) => signer.credentialId),
         credentialId: parsed.data.credential_id,
       });
       res.json(result);

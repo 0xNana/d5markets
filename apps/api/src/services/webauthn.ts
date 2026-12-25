@@ -19,7 +19,7 @@ interface ChallengeRecord {
   kind: "registration" | "authentication" | "smart-account-recovery";
   username?: string;
   contractId?: string;
-  credentialId?: string;
+  credentialIds?: string[];
   expiresAtMs: number;
 }
 
@@ -206,26 +206,36 @@ export class WebAuthnService {
 
   async createSmartAccountRecoveryOptions(params: {
     contractId: string;
+    credentialIds: string[];
     credentialId?: string;
   }): Promise<{
     challenge_id: string;
     options: Awaited<ReturnType<typeof generateAuthenticationOptions>>;
   }> {
     this.gcChallenges();
-    const credentialId = params.credentialId
+    const requestedCredentialId = params.credentialId
       ? normalizeCredentialId(params.credentialId)
       : undefined;
+    const availableCredentialIds = Array.from(
+      new Set(params.credentialIds.map(normalizeCredentialId).filter(Boolean)),
+    );
+    const credentialIds = requestedCredentialId
+      ? availableCredentialIds.filter((id) => id === requestedCredentialId)
+      : availableCredentialIds;
+    if (credentialIds.length === 0) {
+      throw new Error("This smart account has no matching recoverable passkey signer.");
+    }
     const options = await generateAuthenticationOptions({
       rpID: config.webauthnRpId,
       timeout: WEBAUTHN_BROWSER_TIMEOUT_MS,
       userVerification: "preferred",
-      allowCredentials: credentialId ? [{ id: credentialId }] : undefined,
+      allowCredentials: credentialIds.map((id) => ({ id })),
     });
     const challengeId = this.storeChallenge({
       challenge: options.challenge,
       kind: "smart-account-recovery",
       contractId: params.contractId,
-      ...(credentialId ? { credentialId } : {}),
+      credentialIds,
     });
     return { challenge_id: challengeId, options };
   }
@@ -245,7 +255,7 @@ export class WebAuthnService {
     if (
       challenge.contractId !== params.contractId ||
       credentialId !== rawId ||
-      (challenge.credentialId && challenge.credentialId !== credentialId)
+      (challenge.credentialIds && !challenge.credentialIds.includes(credentialId))
     ) {
       throw new Error("Passkey recovery challenge does not match this smart account.");
     }
