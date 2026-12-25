@@ -318,6 +318,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
   railway run --service api --environment production -- pnpm --filter api exec tsx src/scripts/deposit-market-maker-vault.ts 20.00
   railway run --service api --environment production -- pnpm --filter api exec tsx src/scripts/deposit-market-maker-vault.ts 7.00
   ```
+- To verify a live `mint_pair` fill, also fund a separate passkey smart account as the taker; self-trades are blocked. Copy its `C...` address from the app’s D5Vault modal, request Circle Testnet USDC to that address, then deposit about `$10` through the passkey modal before trading against the maker’s live quote. Circle’s `$20` limit is per address, so this second address does not need to wait for the maker wallet’s two-hour cooldown. Verify the fill is marked confirmed and open its Stellar Expert transaction.
 - `/health` keeps `ok` as process liveness and reports `quoteReady` separately, so a connected but unfunded market maker is not mistaken for active liquidity.
 
 ---
