@@ -341,7 +341,7 @@ This submission is a **Testnet** product. The grant path is to take the rails th
 
 1. **Mainnet Vault rollout.** Redeploy the Vault-backed passkey trading path against Circle USDC on Pubnet. Keep guest demo cash isolated as a sandbox.
 2. **Mainnet contracts.** Redeploy `D5Vault`, `OracleGuard`, and `MarketSettlement` against Circle USDC and Reflector on Pubnet. Repeat the current Testnet wiring: window lifecycle, vault deposits, `mint_pair`, and payout batches.
-3. **Oracle coverage.** Turn on a secondary SEP-40 oracle in production so the deviation guard is live, not optional. Keep the labeled local-TWAP fallback for sparse history.
+3. **Mainnet oracle coverage.** Repeat the Testnet Pyth/Reflector cross-check on Pubnet after verifying feed IDs, access, freshness, and deviation limits. Testnet currently cross-checks BTC, ETH, and SOL; XLM remains Reflector-only because the current Pyth access does not include XLM.
 4. **Agent settlement.** Keep x402 USDC payments, and settle agent orders against the same vault ledger used by human smart accounts.
 5. **Listed-asset honesty.** Keep equity and pre-IPO markets unavailable until a licensed or oracle-backed price source is wired.
 6. **Ecosystem grant use.** Fund a Mainnet launch, independent contract review, oracle redundancy, and a public agent SDK around the current `/trade-api/v1/x402` routes.
