@@ -12,6 +12,7 @@ import {
 import { config } from "../config.js";
 
 const CHALLENGE_TTL_MS = 5 * 60_000;
+const WEBAUTHN_BROWSER_TIMEOUT_MS = 120_000;
 
 interface ChallengeRecord {
   challenge: string;
@@ -141,6 +142,7 @@ export class WebAuthnService {
       userDisplayName: username,
       userID: crypto.randomBytes(16),
       attestationType: "none",
+      timeout: WEBAUTHN_BROWSER_TIMEOUT_MS,
       authenticatorSelection: {
         residentKey: "preferred",
         userVerification: "preferred",
@@ -184,6 +186,7 @@ export class WebAuthnService {
     if (credentialId && !stored) throw new UnknownPasskeyCredentialError();
     const options = await generateAuthenticationOptions({
       rpID: config.webauthnRpId,
+      timeout: WEBAUTHN_BROWSER_TIMEOUT_MS,
       userVerification: "preferred",
       allowCredentials: stored
         ? [
@@ -214,6 +217,7 @@ export class WebAuthnService {
       : undefined;
     const options = await generateAuthenticationOptions({
       rpID: config.webauthnRpId,
+      timeout: WEBAUTHN_BROWSER_TIMEOUT_MS,
       userVerification: "preferred",
       allowCredentials: credentialId ? [{ id: credentialId }] : undefined,
     });
