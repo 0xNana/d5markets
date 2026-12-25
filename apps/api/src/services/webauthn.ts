@@ -234,7 +234,7 @@ export class WebAuthnService {
     challengeId: string;
     contractId: string;
     response: AuthenticationResponseJSON;
-    publicKeys: Uint8Array[];
+    signers: Array<{ credentialId: string; publicKey: Uint8Array }>;
   }): Promise<{ credentialId: string; publicKey: Uint8Array; counter: number }> {
     const challenge = this.consumeChallenge(
       params.challengeId,
@@ -250,33 +250,36 @@ export class WebAuthnService {
       throw new Error("Passkey recovery challenge does not match this smart account.");
     }
 
-    for (const publicKey of params.publicKeys) {
-      if (publicKey.length !== 65 || publicKey[0] !== 0x04) continue;
-      try {
-        const verification = await verifyAuthenticationResponse({
-          response: params.response,
-          expectedChallenge: challenge.challenge,
-          expectedOrigin: config.webauthnOrigins,
-          expectedRPID: config.webauthnRpId,
-          credential: {
-            id: credentialId,
-            publicKey: new Uint8Array(publicKey),
-            counter: 0,
-          },
-          requireUserVerification: false,
-        });
-        if (verification.verified) {
-          return {
-            credentialId,
-            publicKey: new Uint8Array(publicKey),
-            counter: verification.authenticationInfo.newCounter,
-          };
-        }
-      } catch {
-        // Try another onchain passkey signer without exposing key-specific failures.
-      }
+    const matchingSigners = params.signers.filter(
+      (signer) => normalizeCredentialId(signer.credentialId) === credentialId,
+    );
+    if (matchingSigners.length !== 1) {
+      throw new Error("This passkey is not uniquely linked to the smart account.");
     }
-    throw new Error("This passkey could not be verified for the smart account.");
+    const signer = matchingSigners[0]!;
+    if (signer.publicKey.length !== 65 || signer.publicKey[0] !== 0x04) {
+      throw new Error("The smart account passkey signer is malformed.");
+    }
+    const verification = await verifyAuthenticationResponse({
+      response: params.response,
+      expectedChallenge: challenge.challenge,
+      expectedOrigin: config.webauthnOrigins,
+      expectedRPID: config.webauthnRpId,
+      credential: {
+        id: credentialId,
+        publicKey: new Uint8Array(signer.publicKey),
+        counter: 0,
+      },
+      requireUserVerification: false,
+    });
+    if (!verification.verified) {
+      throw new Error("This passkey could not be verified for the smart account.");
+    }
+    return {
+      credentialId,
+      publicKey: new Uint8Array(signer.publicKey),
+      counter: verification.authenticationInfo.newCounter,
+    };
   }
 
   async verifyAuthentication(params: {

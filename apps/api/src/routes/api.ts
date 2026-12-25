@@ -359,6 +359,13 @@ export function createApiRouter(
       });
       return;
     }
+    if ((await stellar.getSmartAccountPasskeySigners(parsed.data.contract_id)).length === 0) {
+      res.status(403).json({
+        code: "PASSKEY_RECOVERY_NOT_AVAILABLE",
+        message: "This smart account has no recoverable D5 passkey signer.",
+      });
+      return;
+    }
     try {
       const result = await webauthn.createSmartAccountRecoveryOptions({
         contractId: parsed.data.contract_id,
@@ -380,10 +387,10 @@ export function createApiRouter(
       return;
     }
     try {
-      const publicKeys = await stellar.getSmartAccountPasskeyPublicKeys(
+      const signers = await stellar.getSmartAccountPasskeySigners(
         parsed.data.contract_id,
       );
-      if (publicKeys.length === 0) {
+      if (signers.length === 0) {
         res.status(403).json({
           code: "PASSKEY_RECOVERY_NOT_AVAILABLE",
           message: "This smart account has no recoverable D5 passkey signer.",
@@ -394,7 +401,7 @@ export function createApiRouter(
         challengeId: parsed.data.challenge_id,
         contractId: parsed.data.contract_id,
         response: parsed.data.credential as unknown as AuthenticationResponseJSON,
-        publicKeys,
+        signers,
       });
       const existingUserId = engine.usersByAddress.get(parsed.data.contract_id);
       const storedCredential = webauthn.getCredential(verified.credentialId);
