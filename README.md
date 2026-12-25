@@ -98,6 +98,15 @@ d5markets/
 
 OracleGuard is configured with the routed secondary oracle. Pyth's signed updates cover BTC, ETH, and SOL and are cross-checked against Reflector with a 300-second staleness limit and a 200-basis-point deviation limit. XLM is available on-chain from Reflector through both the primary and router paths, so it remains single-source and is not an independent cross-check. The API uses `PYTH_API_KEY`; no RedStone gateway credential is required.
 
+### Verified OracleGuard windows (2026-12-25)
+
+The API reported these 5-minute windows as settled by OracleGuard. All four open and settlement hashes were confirmed directly through Stellar Testnet RPC.
+
+| Window | Outcome | Strike → final | Open transaction | Settlement transaction |
+| :--- | :--- | :--- | :--- | :--- |
+| `btc-5m-261225-1815-1820` | Up | `49339.4738 → 49360.5108` | [confirmed](https://stellar.expert/explorer/testnet/tx/86505fb767ab29b22b94473b4ba37557d0867cc358358eb902e8e5acc19057c5) | [confirmed](https://stellar.expert/explorer/testnet/tx/d365be0ff85f887f3182fc230f0896fdee30d8a3b87017c94e5c464064245eeb) |
+| `xlm-5m-261225-1815-1820` | Up | `0.1174 → 0.1175` | [confirmed](https://stellar.expert/explorer/testnet/tx/81e2d6754e76b1af642c0292f39e5aab222ccd555bb322bd2710d85ab661f9a1) | [confirmed](https://stellar.expert/explorer/testnet/tx/98ce0a38a53d0c310b2f1bbe2f6aed647f66c4417157aad6cc259e6112d7f61a) |
+
 Smart-account factory defaults used by the web app and API:
 
 | Component | ID |
