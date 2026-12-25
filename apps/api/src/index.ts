@@ -145,6 +145,7 @@ async function main(): Promise<void> {
     accountKind: "bot",
   });
   if (config.enableOnchainFillMirror) {
+    onchain.bindMarketMakerAddresses();
     engine.setFillHook((event) => onchain.mirrorFill(event));
     console.warn(
       "[onchain] Chain-confirmed fill settlement is enabled for supported crypto windows; unconfirmed fills fail closed.",

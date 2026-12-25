@@ -34,6 +34,17 @@ export interface StoredWalletBirthProvenance {
   birthConstructorArgsHash: string;
 }
 
+export class UnknownPasskeyCredentialError extends Error {
+  constructor() {
+    super("This passkey isn't registered with this D5Markets API.");
+    this.name = "UnknownPasskeyCredentialError";
+  }
+}
+
+function normalizeCredentialId(credentialId: string): string {
+  return credentialId.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 export class WebAuthnService {
   private readonly challenges = new Map<string, ChallengeRecord>();
   private readonly credentials = new Map<string, StoredPasskey>();
@@ -46,13 +57,15 @@ export class WebAuthnService {
   loadCredentials(stored: StoredPasskey[]): void {
     this.credentials.clear();
     for (const entry of stored) {
-      this.credentials.set(entry.credential.id, {
+      const credentialId = normalizeCredentialId(entry.credential.id);
+      this.credentials.set(credentialId, {
         userId: entry.userId,
         ...(entry.walletProvenance
           ? { walletProvenance: { ...entry.walletProvenance } }
           : {}),
         credential: {
           ...entry.credential,
+          id: credentialId,
           publicKey: new Uint8Array(entry.credential.publicKey),
         },
       });
@@ -73,11 +86,11 @@ export class WebAuthnService {
   }
 
   getCredential(credentialId: string): StoredPasskey | undefined {
-    return this.credentials.get(credentialId);
+    return this.credentials.get(normalizeCredentialId(credentialId));
   }
 
   getWalletProvenance(userId: string, credentialId: string): StoredWalletBirthProvenance | null {
-    const stored = this.credentials.get(credentialId);
+    const stored = this.credentials.get(normalizeCredentialId(credentialId));
     if (stored?.userId !== userId || !stored.walletProvenance) return null;
     return { ...stored.walletProvenance };
   }
@@ -87,11 +100,12 @@ export class WebAuthnService {
     credentialId: string,
     provenance: StoredWalletBirthProvenance,
   ): void {
-    const stored = this.credentials.get(credentialId);
+    const normalizedId = normalizeCredentialId(credentialId);
+    const stored = this.credentials.get(normalizedId);
     if (!stored || stored.userId !== userId) {
       throw new Error("Cannot save wallet provenance for an unowned passkey credential.");
     }
-    this.credentials.set(credentialId, {
+    this.credentials.set(normalizedId, {
       ...stored,
       walletProvenance: { ...provenance },
     });
@@ -99,12 +113,16 @@ export class WebAuthnService {
   }
 
   saveCredential(userId: string, credential: WebAuthnCredential): void {
-    this.credentials.set(credential.id, { credential, userId });
+    const credentialId = normalizeCredentialId(credential.id);
+    this.credentials.set(credentialId, {
+      credential: { ...credential, id: credentialId },
+      userId,
+    });
     this.persistHook?.();
   }
 
   updateCounter(credentialId: string, counter: number): void {
-    const stored = this.credentials.get(credentialId);
+    const stored = this.credentials.get(normalizeCredentialId(credentialId));
     if (stored) stored.credential.counter = counter;
     this.persistHook?.();
   }
@@ -158,7 +176,10 @@ export class WebAuthnService {
     options: Awaited<ReturnType<typeof generateAuthenticationOptions>>;
   }> {
     this.gcChallenges();
-    const stored = credentialId ? this.credentials.get(credentialId) : undefined;
+    const stored = credentialId
+      ? this.credentials.get(normalizeCredentialId(credentialId))
+      : undefined;
+    if (credentialId && !stored) throw new UnknownPasskeyCredentialError();
     const options = await generateAuthenticationOptions({
       rpID: config.webauthnRpId,
       userVerification: "preferred",
@@ -183,9 +204,11 @@ export class WebAuthnService {
     response: AuthenticationResponseJSON;
   }): Promise<{ userId: string; credentialId: string }> {
     const challenge = this.consumeChallenge(params.challengeId, "authentication");
-    const stored = this.credentials.get(params.response.id);
+    const stored =
+      this.credentials.get(normalizeCredentialId(params.response.id)) ??
+      this.credentials.get(normalizeCredentialId(params.response.rawId));
     if (!stored) {
-      throw new Error("Unknown passkey credential");
+      throw new UnknownPasskeyCredentialError();
     }
     const verification = await verifyAuthenticationResponse({
       response: params.response,

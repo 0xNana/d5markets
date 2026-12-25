@@ -29,7 +29,7 @@ const PASSKEY_STEP_LABEL: Record<PasskeyProgressStep, string> = {
   session: "Enabling trading session key…",
 };
 
-type DepositStep = "idle" | "funding" | "signing" | "confirming" | "confirmed";
+type DepositStep = "idle" | "checking" | "funding" | "signing" | "confirming" | "confirmed";
 
 export function PasskeyLoginModal() {
   const open = useD5Store((s) => s.loginModalOpen);
@@ -397,13 +397,39 @@ export function DepositModal() {
   };
 
   const handleVaultDeposit = async () => {
-    const amount = Number(depositAmount) || 10;
+    const amount = Number(depositAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setNotice("Enter a deposit amount greater than zero.");
+      return;
+    }
     setBusy(true);
     setNotice(null);
     setLastTx(null);
     try {
-      setDepositStep("funding");
-      await d5Api.fundTestnetUsdc(token, amount);
+      setDepositStep("checking");
+      let wallet = await d5Api.getVault(token);
+      setVaultInfo({
+        vault_available: wallet.vault_available,
+        wallet_usdc: wallet.wallet_usdc,
+        last_vault_tx: wallet.last_vault_tx,
+      });
+      if (wallet.wallet_usdc === null) {
+        throw new Error("Could not read the smart-account USDC balance. Try again shortly.");
+      }
+      const walletBalance = Number(wallet.wallet_usdc);
+      if (walletBalance < amount) {
+        setDepositStep("funding");
+        await d5Api.fundTestnetUsdc(token, amount - walletBalance);
+        wallet = await d5Api.getVault(token);
+        setVaultInfo({
+          vault_available: wallet.vault_available,
+          wallet_usdc: wallet.wallet_usdc,
+          last_vault_tx: wallet.last_vault_tx,
+        });
+        if (wallet.wallet_usdc === null || Number(wallet.wallet_usdc) < amount) {
+          throw new Error("The smart-account wallet still has less USDC than the requested deposit.");
+        }
+      }
       setDepositStep("signing");
       const { depositVaultWithPasskey } = await import("@/lib/smart-account");
       const hash = await depositVaultWithPasskey(amount);
@@ -437,8 +463,10 @@ export function DepositModal() {
 
   const confirmedTx = lastTx ?? vaultInfo?.last_vault_tx ?? user.last_vault_tx ?? null;
   const depositStepLabel =
-    depositStep === "funding"
-      ? "Funding smart account with Testnet USDC…"
+    depositStep === "checking"
+      ? "Checking smart-account USDC…"
+      : depositStep === "funding"
+        ? "Requesting Testnet USDC for the remaining amount…"
       : depositStep === "signing"
         ? "Waiting for passkey signature on D5Vault.deposit…"
         : depositStep === "confirming"
@@ -554,7 +582,7 @@ export function DepositModal() {
                   </div>
                 </div>
                 <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
-                  Fund the smart account with Testnet USDC, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Guest faucet credits stay demo cash.
+                  Fund this passkey smart-account address with Circle Testnet USDC from a Stellar wallet, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Existing wallet USDC is used first; configured testnet funding can cover a shortfall.
                 </p>
                 <div className="flex gap-2">
                   <input

@@ -281,8 +281,9 @@ export function OrderTicket({
   );
 
   const quote = boostQuoteData?.quote;
+  const hasActiveAsk = activeAskCents !== null && activeAskCents > 0;
   const estToWin =
-    activeAskCents && stakeNum > 0
+    hasActiveAsk && stakeNum > 0
       ? (stakeNum / (activeAskCents / 100)).toFixed(2)
       : "0.00";
 
@@ -588,11 +589,11 @@ export function OrderTicket({
                     <div>
                       <div className="text-xs font-medium">To win</div>
                       <div className="text-[11px] text-[var(--ph-dim)] tabular-nums">
-                        Price {activeAskCents ? `${activeAskCents}¢` : "—"}
+                        {hasActiveAsk ? `Price ${activeAskCents}¢` : "No ask available"}
                       </div>
                     </div>
                     <div className="text-xl font-bold text-[var(--ph-profit)] tabular-nums">
-                      ${estToWin}
+                      {hasActiveAsk ? `$${estToWin}` : "—"}
                     </div>
                   </div>
                 )}

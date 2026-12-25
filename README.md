@@ -290,6 +290,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 | Variable | Purpose |
 | :--- | :--- |
 | `API_URL` / `WS_URL` | mm-bot targets |
+| `MM_BOT_SECRET_KEY` (API service) | Testnet classic signer for the on-chain market-maker account; fund this address in D5Vault before quoting |
 | `ENABLE_DEMO_TAKER` | Optional demo taker; off by default |
 | `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` | Browser API and WS endpoints |
 | `NEXT_PUBLIC_*_CONTRACT_ID` | Public Testnet contract IDs |

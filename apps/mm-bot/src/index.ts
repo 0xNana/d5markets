@@ -408,15 +408,28 @@ class D5MarketMakerBot {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ orders: batchOrders }),
         });
-        if (batchRes.ok) {
+        const payload = (await batchRes.json().catch(() => null)) as
+          | { results?: Array<{ order?: unknown; error?: { code?: string; message?: string } }> }
+          | null;
+        const results = Array.isArray(payload?.results) ? payload.results : [];
+        const accepted = results.filter((result) => result.order).length;
+        const rejected = results.filter((result) => result.error);
+        const firstError = rejected[0]?.error;
+
+        if (!batchRes.ok || accepted === 0) {
+          this.lastError = firstError
+            ? `batch quote rejected (${firstError.code ?? "ORDER_REJECTED"}): ${firstError.message ?? "no details"}`
+            : `batch quote failed: ${batchRes.status} (${accepted}/${batchOrders.length} accepted)`;
+          console.warn(`[mm-bot] ${win.ticker}: ${this.lastError}`);
+        } else {
           this.quoteStates.set(win.ticker, {
             lastFairCents: fairUpCents,
             lastQuotedAtMs: Date.now(),
           });
           this.lastQuoteAtMs = Date.now();
-          this.lastError = null;
-        } else {
-          this.lastError = `batch quote failed: ${batchRes.status}`;
+          this.lastError = rejected.length > 0
+            ? `batch quote partial (${accepted}/${results.length} accepted): ${firstError?.code ?? "ORDER_REJECTED"}`
+            : null;
         }
       }
     } catch (err) {

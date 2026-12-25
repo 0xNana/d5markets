@@ -21,8 +21,11 @@ export class OnchainSettlementService {
 
   bindMarketMakerAddresses(): void {
     const mm = this.mmKeypair();
-    if (!mm) return;
-    for (const userId of ["usr_mm_quoter", "usr_mm_bot"] as const) {
+    if (!mm) {
+      console.warn("[onchain] MM_BOT_SECRET_KEY is unavailable; crypto market-maker quotes are disabled");
+      return;
+    }
+    for (const userId of ["usr_mm_quoter"] as const) {
       const user = this.engine.users.get(userId);
       if (!user) continue;
       if (user.stellarAddress === mm.publicKey()) continue;

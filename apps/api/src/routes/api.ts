@@ -30,7 +30,7 @@ import { config } from "../config.js";
 import { createRateLimiter, type RateLimitStore } from "../middleware/rate-limit.js";
 import { ApiError, type MatchingEngine } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
-import { WebAuthnService } from "../services/webauthn.js";
+import { UnknownPasskeyCredentialError, WebAuthnService } from "../services/webauthn.js";
 import {
   encryptSecret,
   generateSessionKeypair,
@@ -275,6 +275,10 @@ export function createApiRouter(
       const result = await webauthn.createAuthenticationOptions(parsed.data.credential_id);
       res.json(result);
     } catch (err) {
+      if (err instanceof UnknownPasskeyCredentialError) {
+        res.status(404).json({ code: "UNKNOWN_PASSKEY_CREDENTIAL", message: err.message });
+        return;
+      }
       res.status(400).json({ code: "PASSKEY_OPTIONS_FAILED", message: (err as Error).message });
     }
   });
@@ -298,6 +302,10 @@ export function createApiRouter(
         credential_id: verified.credentialId,
       });
     } catch (err) {
+      if (err instanceof UnknownPasskeyCredentialError) {
+        res.status(404).json({ code: "UNKNOWN_PASSKEY_CREDENTIAL", message: err.message });
+        return;
+      }
       res.status(401).json({ code: "PASSKEY_LOGIN_FAILED", message: (err as Error).message });
     }
   });

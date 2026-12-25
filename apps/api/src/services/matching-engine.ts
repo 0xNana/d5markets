@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { Keypair } from "@stellar/stellar-sdk";
 import {
   type AccountKind,
   type BoostOrderRecord,
@@ -101,6 +102,24 @@ export const SYSTEM_BOT_USER_IDS = [
   "usr_demo_take_kenji",
   "usr_demo_take_rio",
 ] as const;
+
+const ONCHAIN_MARKET_MAKER_USER_IDS = new Set(["usr_mm_quoter"]);
+
+function hasOnchainTradingSigner(user: UserAccount): boolean {
+  if (user.accountKind === "smart-account" && user.sessionKeySecretEnc) return true;
+  if (
+    user.accountKind !== "bot" ||
+    !ONCHAIN_MARKET_MAKER_USER_IDS.has(user.userId) ||
+    !config.mmBotSecretKey.startsWith("S")
+  ) {
+    return false;
+  }
+  try {
+    return Keypair.fromSecret(config.mmBotSecretKey).publicKey() === user.stellarAddress;
+  } catch {
+    return false;
+  }
+}
 
 export interface EngineSnapshot {
   users: UserAccount[];
@@ -722,12 +741,12 @@ export class MatchingEngine {
     if (
       config.enableOnchainFillMirror &&
       window.category === "crypto" &&
-      (user.accountKind !== "smart-account" || !user.sessionKeySecretEnc)
+      !hasOnchainTradingSigner(user)
     ) {
       throw new ApiError(
         403,
         "ONCHAIN_ACCOUNT_REQUIRED",
-        "Crypto orders in chain-confirmed mode require a passkey smart account with an active session key.",
+        "Crypto orders in chain-confirmed mode require an active smart-account session key or the configured market-maker signer.",
       );
     }
     if (
@@ -817,10 +836,7 @@ export class MatchingEngine {
       if (maker.status !== "resting" || maker.remainingCenti <= 0) continue;
       if (config.enableOnchainFillMirror && window.category === "crypto") {
         const makerUser = this.users.get(maker.userId);
-        if (
-          makerUser?.accountKind !== "smart-account" ||
-          !makerUser.sessionKeySecretEnc
-        ) {
+        if (!makerUser || !hasOnchainTradingSigner(makerUser)) {
           continue;
         }
       }
@@ -1492,7 +1508,7 @@ export class MatchingEngine {
       if (o.marketTicker !== ticker || o.status !== "resting" || o.remainingCenti <= 0) continue;
       if (chainSettledCrypto) {
         const user = this.users.get(o.userId);
-        if (user?.accountKind !== "smart-account" || !user.sessionKeySecretEnc) {
+        if (!user || !hasOnchainTradingSigner(user)) {
           continue;
         }
       }
