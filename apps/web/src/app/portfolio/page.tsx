@@ -51,7 +51,7 @@ export default function PortfolioPage() {
         <Wallet className="h-10 w-10 mx-auto text-[var(--ph-up)]" />
         <h1 className="text-xl font-bold">Sign in to view your Portfolio</h1>
         <p className="text-xs text-[var(--ph-dim)]">
-          Your verified passkey session, demo cash balance, positions, API keys, and ELO rating live here.
+          Your D5Vault USDC or guest demo balance, positions, API keys, and ELO rating live here.
         </p>
         <button
           type="button"
@@ -64,6 +64,12 @@ export default function PortfolioPage() {
     );
   }
 
+  const isLivePasskeyAccount =
+    user.account_kind === "passkey" ||
+    user.account_kind === "smart-account" ||
+    user.stellar_address.startsWith("C");
+  const hasSmartAccount =
+    user.account_kind === "smart-account" || user.stellar_address.startsWith("C");
   const handleCreateKey = async () => {
     const res = await d5Api.createApiKey(token, keyName);
     setNewRawKey(res.api_key);
@@ -148,12 +154,12 @@ export default function PortfolioPage() {
         <div className="flex items-center gap-2.5">
           <div className="text-right mr-2">
             <div className="text-[11px] text-[var(--ph-dim)]">
-              {user.account_kind === "smart-account" ? "Demo cash buying power" : "Available demo cash"}
+              {isLivePasskeyAccount ? "Available D5Vault USDC" : "Available demo cash"}
             </div>
             <div className="text-xl font-bold text-[var(--ph-profit)] tabular-nums">
               ${user.buying_power}
             </div>
-            {user.account_kind === "smart-account" && (
+            {hasSmartAccount && (
               <div className="text-[11px] text-[var(--ph-accent)]">
                 D5Vault USDC ${user.vault_available ?? "0.00"}
                 {user.last_vault_tx && (
@@ -182,7 +188,7 @@ export default function PortfolioPage() {
           onClick={() => setDepositModalOpen(true)}
           className="px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold"
         >
-          {user.account_kind === "smart-account" ? "Cash / D5Vault" : "Demo cash"}
+          {hasSmartAccount ? "D5Vault USDC" : isLivePasskeyAccount ? "Set up wallet" : "Demo cash"}
         </button>
         </div>
       </div>
@@ -202,7 +208,8 @@ export default function PortfolioPage() {
               </div>
             </div>
             <div className="text-xs text-[var(--ph-dim)] tabular-nums">
-              Portfolio: <strong className="text-[var(--ph-text)]">${user.cash}</strong>
+              {isLivePasskeyAccount ? "D5Vault available" : "Portfolio"}: {" "}
+              <strong className="text-[var(--ph-text)]">${user.cash}</strong>
             </div>
           </div>
           <PnlChart positions={posData?.positions ?? []} currentPnl={pnlNum} />
@@ -217,7 +224,9 @@ export default function PortfolioPage() {
               <span className="text-xs font-bold tabular-nums">{user.reward_points} pts</span>
             </div>
             <p className="text-xs text-[var(--ph-dim)]">
-              Post takes (+10 pts), get likes (+2 pts), or get copied (+5 pts). Every 500 pts = $5.00 trade credit.
+              {isLivePasskeyAccount
+                ? "Post takes and build your creator reputation. Trade credit is available only in guest demo sessions."
+                : "Post takes (+10 pts), get likes (+2 pts), or get copied (+5 pts). Every 500 pts = $5.00 demo trade credit."}
             </p>
             <div className="h-2 w-full rounded-full bg-[var(--ph-raised)] overflow-hidden">
               <div
@@ -226,7 +235,9 @@ export default function PortfolioPage() {
               />
             </div>
             <div className="text-[11px] text-[var(--ph-dim)]">
-              {canClaim
+              {isLivePasskeyAccount
+                ? "Guest demo credit only"
+                : canClaim
                 ? `Ready to claim $${Math.floor(user.reward_points / 500) * 5}.00`
                 : `${500 - (user.reward_points % 500)} pts to go until your next $5.00`}
             </div>
@@ -234,11 +245,13 @@ export default function PortfolioPage() {
 
           <button
             type="button"
-            disabled={!canClaim || claiming}
+            disabled={!canClaim || claiming || isLivePasskeyAccount}
             onClick={handleClaimRewards}
             className="w-full py-2.5 rounded-xl bg-[var(--ph-boost)] text-[#0b0b11] text-xs font-bold disabled:opacity-40 transition"
           >
-            {canClaim
+            {isLivePasskeyAccount
+              ? "Demo credit unavailable"
+              : canClaim
               ? `Claim $${Math.floor(user.reward_points / 500) * 5}.00 Credit`
               : "Claim at 500 pts"}
           </button>

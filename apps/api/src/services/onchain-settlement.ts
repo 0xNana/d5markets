@@ -1,6 +1,8 @@
 import type { MarketWindow } from "@d5markets/shared";
+import { STROOPS_PER_CENT_PER_CENTI, stroopsToDollarsStr } from "@d5markets/shared";
 import { Keypair } from "@stellar/stellar-sdk";
 import { config } from "../config.js";
+import { ApiError } from "./matching-engine.js";
 import type {
   MatchingEngine,
   OnchainFillEvent,
@@ -69,6 +71,31 @@ export class OnchainSettlementService {
     const secondaryTransfer =
       event.taker.outcome === event.maker.outcome && event.taker.action !== event.maker.action;
 
+    if (complementaryBuy) {
+      const upBuyer = event.taker.outcome === "up" ? takerUser : makerUser;
+      const downBuyer = event.taker.outcome === "down" ? takerUser : makerUser;
+      const upPriceCents =
+        event.taker.outcome === "up" ? event.takerPriceCents : 100 - event.takerPriceCents;
+      const downPriceCents = 100 - upPriceCents;
+      const upRequired =
+        BigInt(event.fillCenti) * BigInt(upPriceCents) * STROOPS_PER_CENT_PER_CENTI +
+        (event.taker.outcome === "up" ? event.takerFeeStroops : 0n);
+      const downRequired =
+        BigInt(event.fillCenti) * BigInt(downPriceCents) * STROOPS_PER_CENT_PER_CENTI +
+        (event.taker.outcome === "down" ? event.takerFeeStroops : 0n);
+      await this.requireVaultCollateral(upBuyer, upRequired, event.taker.userId);
+      await this.requireVaultCollateral(downBuyer, downRequired, event.taker.userId);
+    } else if (secondaryTransfer) {
+      const buyer = event.taker.action === "buy" ? takerUser : makerUser;
+      const payment =
+        BigInt(event.fillCenti) * BigInt(event.takerPriceCents) * STROOPS_PER_CENT_PER_CENTI;
+      const buyerRequired = payment + (buyer.userId === event.taker.userId ? event.takerFeeStroops : 0n);
+      await this.requireVaultCollateral(buyer, buyerRequired, event.taker.userId);
+      if (buyer.userId !== event.taker.userId && event.takerFeeStroops > 0n) {
+        await this.requireVaultCollateral(takerUser, event.takerFeeStroops, event.taker.userId);
+      }
+    }
+
     try {
       if (complementaryBuy) {
         const upBuyer = event.taker.outcome === "up" ? takerUser : makerUser;
@@ -121,6 +148,36 @@ export class OnchainSettlementService {
     }
   }
 
+  private async requireVaultCollateral(
+    user: UserAccount,
+    requiredStroops: bigint,
+    takerUserId: string,
+  ): Promise<void> {
+    const availableStroops = await this.stellar.readVaultBalance(user.stellarAddress);
+    if (availableStroops === null) {
+      throw new ApiError(
+        503,
+        "D5VAULT_BALANCE_UNAVAILABLE",
+        "Could not verify D5Vault USDC collateral. Try the trade again shortly.",
+      );
+    }
+    if (availableStroops >= requiredStroops) return;
+
+    if (user.userId === takerUserId) {
+      const shortfall = requiredStroops - availableStroops;
+      throw new ApiError(
+        400,
+        "INSUFFICIENT_VAULT_COLLATERAL",
+        `Your D5Vault USDC is short by $${stroopsToDollarsStr(shortfall)} for this fill. Deposit the shortfall and retry.`,
+      );
+    }
+    throw new ApiError(
+      503,
+      "MAKER_VAULT_COLLATERAL_UNAVAILABLE",
+      "The resting quote owner lacks enough USDC in D5Vault to settle. This order was not recorded; choose another quote or fund that account's D5Vault.",
+    );
+  }
+
   async settlePayouts(window: MarketWindow): Promise<void> {
     if (!isCryptoSymbol(window.symbol)) return;
     if (window.onchain_settle_status !== "confirmed") {
@@ -128,7 +185,7 @@ export class OnchainSettlementService {
       return;
     }
     const users = this.engine
-      .getUsersWithPositions(window.ticker)
+      .getUsersWithUnpaidOnchainPositions(window.ticker)
       .filter((u) => isOnchainTraderAddress(u.stellarAddress) && u.accountKind !== "guest");
     if (users.length === 0) return;
     const windowId = toContractWindowId(window.series_ticker, window.open_ts_ms);

@@ -29,7 +29,7 @@ const PASSKEY_STEP_LABEL: Record<PasskeyProgressStep, string> = {
   session: "Enabling trading session key…",
 };
 
-type DepositStep = "idle" | "checking" | "funding" | "signing" | "confirming" | "confirmed";
+type DepositStep = "idle" | "checking" | "signing" | "confirming" | "confirmed";
 
 export function PasskeyLoginModal() {
   const open = useD5Store((s) => s.loginModalOpen);
@@ -343,10 +343,16 @@ export function DepositModal() {
   const setAuth = useD5Store((s) => s.setAuth);
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
 
-  const isSmartAccount = Boolean(
+  const isLivePasskeyAccount = Boolean(
+    user &&
+      (user.account_kind === "passkey" ||
+        user.account_kind === "smart-account" ||
+        user.stellar_address.startsWith("C")),
+  );
+  const hasSmartAccount = Boolean(
     user && (user.account_kind === "smart-account" || user.stellar_address.startsWith("C")),
   );
-  const [tab, setTab] = useState<"faucet" | "crypto">(isSmartAccount ? "crypto" : "faucet");
+  const [tab, setTab] = useState<"faucet" | "crypto">(isLivePasskeyAccount ? "crypto" : "faucet");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -360,15 +366,25 @@ export function DepositModal() {
   const [lastTx, setLastTx] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || !token || !isSmartAccount) return;
-    void d5Api.getVault(token).then((info) => {
-      setVaultInfo({
-        vault_available: info.vault_available,
-        wallet_usdc: info.wallet_usdc,
-        last_vault_tx: info.last_vault_tx,
-      });
-    }).catch(() => undefined);
-  }, [open, token, isSmartAccount]);
+    if (!open || !token || !hasSmartAccount) return;
+    setVaultInfo(null);
+    void d5Api
+      .getVault(token)
+      .then((info) => {
+        setVaultInfo({
+          vault_available: info.vault_available,
+          wallet_usdc: info.wallet_usdc,
+          last_vault_tx: info.last_vault_tx,
+        });
+        return d5Api.getAccount(token);
+      })
+      .then((account) => setAuth(token, account.account, passkeyMethod))
+      .catch(() => undefined);
+  }, [open, token, hasSmartAccount, setAuth, passkeyMethod]);
+
+  useEffect(() => {
+    if (open) setTab(isLivePasskeyAccount ? "crypto" : "faucet");
+  }, [open, isLivePasskeyAccount]);
 
   useEffect(() => {
     if (!open) return;
@@ -407,7 +423,7 @@ export function DepositModal() {
     setLastTx(null);
     try {
       setDepositStep("checking");
-      let wallet = await d5Api.getVault(token);
+      const wallet = await d5Api.getVault(token);
       setVaultInfo({
         vault_available: wallet.vault_available,
         wallet_usdc: wallet.wallet_usdc,
@@ -418,17 +434,7 @@ export function DepositModal() {
       }
       const walletBalance = Number(wallet.wallet_usdc);
       if (walletBalance < amount) {
-        setDepositStep("funding");
-        await d5Api.fundTestnetUsdc(token, amount - walletBalance);
-        wallet = await d5Api.getVault(token);
-        setVaultInfo({
-          vault_available: wallet.vault_available,
-          wallet_usdc: wallet.wallet_usdc,
-          last_vault_tx: wallet.last_vault_tx,
-        });
-        if (wallet.wallet_usdc === null || Number(wallet.wallet_usdc) < amount) {
-          throw new Error("The smart-account wallet still has less USDC than the requested deposit.");
-        }
+        throw new Error("Get Circle Testnet USDC and send it to this smart-account address, then retry the deposit.");
       }
       setDepositStep("signing");
       const { depositVaultWithPasskey } = await import("@/lib/smart-account");
@@ -465,8 +471,6 @@ export function DepositModal() {
   const depositStepLabel =
     depositStep === "checking"
       ? "Checking smart-account USDC…"
-      : depositStep === "funding"
-        ? "Requesting Testnet USDC for the remaining amount…"
       : depositStep === "signing"
         ? "Waiting for passkey signature on D5Vault.deposit…"
         : depositStep === "confirming"
@@ -502,18 +506,20 @@ export function DepositModal() {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] mb-4">
-          <button
-            type="button"
-            onClick={() => setTab("faucet")}
-            className={`py-1.5 text-xs font-medium rounded-md transition ${
-              tab === "faucet"
-                ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
-                : "text-[var(--ph-dim)]"
-            }`}
-          >
-            Demo cash
-          </button>
+        <div className={`grid ${isLivePasskeyAccount ? "grid-cols-1" : "grid-cols-2"} gap-1 p-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] mb-4`}>
+          {!isLivePasskeyAccount && (
+            <button
+              type="button"
+              onClick={() => setTab("faucet")}
+              className={`py-1.5 text-xs font-medium rounded-md transition ${
+                tab === "faucet"
+                  ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
+                  : "text-[var(--ph-dim)]"
+              }`}
+            >
+              Demo cash
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTab("crypto")}
@@ -523,7 +529,7 @@ export function DepositModal() {
                 : "text-[var(--ph-dim)]"
             }`}
           >
-            {isSmartAccount ? "D5Vault USDC" : "On-chain addresses"}
+              {hasSmartAccount ? "D5Vault USDC" : isLivePasskeyAccount ? "Wallet setup" : "On-chain addresses"}
           </button>
         </div>
 
@@ -555,7 +561,7 @@ export function DepositModal() {
           <div className="space-y-3">
             <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
               <div className="text-[11px] text-[var(--ph-dim)] mb-1">
-                {isSmartAccount ? "Passkey smart account" : "Guest demo address"}
+                {hasSmartAccount ? "Passkey smart account" : "Guest demo address"}
               </div>
               <div className="flex items-center justify-between gap-2">
                 <code className="text-xs font-mono truncate">{user.stellar_address}</code>
@@ -569,21 +575,36 @@ export function DepositModal() {
                 </button>
               </div>
             </div>
-            {isSmartAccount ? (
+            {hasSmartAccount ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
                     <div className="text-[11px] text-[var(--ph-dim)]">D5Vault USDC</div>
-                    <div className="font-semibold tabular-nums">${vaultInfo?.vault_available ?? user.vault_available ?? "0.00"}</div>
+                    <div className="font-semibold tabular-nums">
+                      ${vaultInfo
+                        ? vaultInfo.vault_available ?? "Unavailable"
+                        : user.vault_available ?? "0.00"}
+                    </div>
                   </div>
                   <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
                     <div className="text-[11px] text-[var(--ph-dim)]">Wallet USDC</div>
-                    <div className="font-semibold tabular-nums">${vaultInfo?.wallet_usdc ?? "0.00"}</div>
+                    <div className="font-semibold tabular-nums">
+                      ${vaultInfo ? vaultInfo.wallet_usdc ?? "Unavailable" : "—"}
+                    </div>
                   </div>
                 </div>
                 <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
-                  Fund this passkey smart-account address with Circle Testnet USDC from a Stellar wallet, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Existing wallet USDC is used first; configured testnet funding can cover a shortfall.
+                  Get Circle Testnet USDC, send it to this passkey smart-account address, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Smart-account crypto orders reserve this D5Vault balance; demo cash does not fund them.
                 </p>
+                <a
+                  href="https://faucet.circle.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ph-accent)]/35 bg-[var(--ph-accent)]/10 px-3 py-2.5 text-xs font-semibold text-[var(--ph-accent)] hover:border-[var(--ph-accent)]/60"
+                >
+                  <span>Get Circle Testnet USDC · choose Stellar Testnet</span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                </a>
                 <div className="flex gap-2">
                   <input
                     value={depositAmount}
@@ -620,6 +641,10 @@ export function DepositModal() {
                     {notice}
                   </div>
                 )}
+              </div>
+            ) : isLivePasskeyAccount ? (
+              <div className="text-xs text-[var(--ph-muted)] leading-relaxed">
+                Your passkey is signed in, but its Stellar smart account is not ready yet. Finish smart-account setup before funding or trading with USDC.
               </div>
             ) : (
               <div className="text-xs text-[var(--ph-muted)] leading-relaxed">

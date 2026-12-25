@@ -11,13 +11,13 @@ Every market asks a single deterministic question across a fixed 5- or 15-minute
 
 > Will the underlying asset close **at or above** its opening Target Price (`▲ Up`) or strictly **below** (`▼ Down`)?
 
-Live trading currently matches on an off-chain order book and pays **`$1.00` demo cash** per winning contract. Losing contracts expire at `$0.00`.
+Passkey smart accounts trade Stellar-confirmed crypto windows using Circle Testnet USDC deposited into D5Vault. Guest sessions use demo cash on the off-chain matching engine. Stellar Testnet tokens have no real-world value.
 
 <CardGrid>
   <DocCard
     title="Quickstart in 60 Seconds"
     href="/docs/quickstart"
-    description="Create a verified passkey or demo session, claim demo cash, and place your first Up/Down, Boost, or Bundle trade."
+    description="Create a verified passkey, fund D5Vault with Stellar Testnet USDC, or start a guest demo session."
   />
   <DocCard
     title="Soroban Smart Contracts"
@@ -39,7 +39,7 @@ Live trading currently matches on an off-chain order book and pays **`$1.00` dem
 ## What is live today
 
 - **Passkey smart accounts**: The server verifies WebAuthn, then the browser deploys or reconnects a secp256r1 Soroban smart account (`C...`) via `smart-account-kit` when the factory, vault, and relayer are configured. Guest mode stays demo-only.
-- **Off-chain matching with demo cash**: Fills, faucet credits, Boost, and binary payouts currently settle in the API matching engine.
+- **Two clear funding modes**: Passkey accounts use D5Vault USDC for supported Stellar-confirmed crypto fills and payouts. Guest sessions use demo cash for off-chain fills, Boost, and payouts.
 - **Deployed Soroban contracts**: `D5Vault`, `OracleGuard`, and `MarketSettlement` are live on Stellar Testnet. Crypto windows are submitted with `open_window` / `settle_window` when operator confirmation succeeds.
 - **x402 payments**: Agent signal and order endpoints charge real Testnet USDC over HTTP 402. Order execution still uses the off-chain demo book, bound to the verified payer.
 

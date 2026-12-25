@@ -140,6 +140,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isStandalone = pathname === "/" || pathname.startsWith("/docs");
 
   const user = useD5Store((s) => s.user);
+  const isLivePasskeyAccount =
+    user?.account_kind === "passkey" ||
+    user?.account_kind === "smart-account" ||
+    user?.stellar_address.startsWith("C");
   const token = useD5Store((s) => s.token);
   const theme = useD5Store((s) => s.theme);
   const setTheme = useD5Store((s) => s.setTheme);
@@ -709,7 +713,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/portfolio"
                 className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] text-xs"
-                title="Creator rewards: 500 pts = $5.00 trade credit"
+                title={
+                  isLivePasskeyAccount
+                    ? "Creator reputation points; trade credit is guest-demo only"
+                    : "Creator rewards: 500 pts = $5.00 demo trade credit"
+                }
               >
                 <Gift className="h-3.5 w-3.5 text-[var(--ph-boost)]" />
                 <span className="tabular-nums font-medium">{user.reward_points} pts</span>
@@ -768,29 +776,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setDepositModalOpen(true)}
                 className="px-2.5 py-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-xs flex items-center gap-2 transition"
                 title={
-                  user.account_kind === "smart-account"
-                    ? "Demo cash buying power and D5Vault Testnet USDC"
+                  isLivePasskeyAccount
+                    ? "D5Vault USDC available to trade"
                     : "Demo cash available to trade"
                 }
               >
                 <span className="flex flex-col items-start leading-none">
                   <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
-                    Demo cash
+                    {isLivePasskeyAccount ? "USDC available" : "Demo cash"}
                   </span>
                   <span className="font-semibold text-[var(--ph-profit)] tabular-nums mt-0.5">
                     ${user.buying_power}
                   </span>
                 </span>
-                {user.account_kind === "smart-account" && (
-                  <span className="hidden sm:flex flex-col items-start leading-none pl-2 border-l border-[var(--ph-border)]">
-                    <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
-                      D5Vault
-                    </span>
-                    <span className="font-semibold text-[var(--ph-accent)] tabular-nums mt-0.5">
-                      ${user.vault_available ?? "0.00"}
-                    </span>
-                  </span>
-                )}
               </button>
 
               {Number(user.trade_credit) > 0 && (
@@ -810,7 +808,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 href="/portfolio"
                 className="hidden md:flex px-2.5 py-1.5 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] text-xs items-center gap-1.5 hover:border-[var(--ph-border-button)]"
               >
-                <span className="text-[var(--ph-dim)]">Portfolio</span>
+                <span className="text-[var(--ph-dim)]">
+                  {isLivePasskeyAccount ? "USDC" : "Portfolio"}
+                </span>
                 <span className="font-semibold tabular-nums">${user.cash}</span>
               </Link>
 

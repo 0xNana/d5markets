@@ -27,9 +27,16 @@ export function OrderTicket({
   const queryClient = useQueryClient();
   const token = useD5Store((s) => s.token);
   const user = useD5Store((s) => s.user);
+  const isLivePasskeyAccount =
+    user?.account_kind === "passkey" ||
+    user?.account_kind === "smart-account" ||
+    user?.stellar_address.startsWith("C");
+  const hasSmartAccount =
+    user?.account_kind === "smart-account" || user?.stellar_address.startsWith("C");
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
   const setAuth = useD5Store((s) => s.setAuth);
   const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
+  const setDepositModalOpen = useD5Store((s) => s.setDepositModalOpen);
   const pushToast = useD5Store((s) => s.pushToast);
   const addNotification = useD5Store((s) => s.addNotification);
 
@@ -72,6 +79,21 @@ export function OrderTicket({
   const secsLeft = Math.max(0, Math.floor((market.close_ts_ms - nowMs) / 1000));
   const boostLastMinuteClosed = secsLeft <= 60;
   const stakeNum = Number(amountStr) || 0;
+  const liveTradeBlockedReason = !isLivePasskeyAccount
+    ? null
+    : !hasSmartAccount
+      ? "Finish smart-account setup before placing a USDC-backed trade."
+      : !exchangeStatus
+        ? "Checking Stellar market readiness…"
+        : !exchangeStatus.onchain_fill_mirror_enabled
+          ? "Chain-confirmed settlement is not enabled on this deployment."
+          : market.category !== "crypto"
+            ? "Passkey USDC trading is currently available on crypto markets only."
+            : market.onchain_open_status !== "confirmed"
+              ? market.onchain_open_status === "failed"
+                ? "Stellar could not open this market. Choose another confirmed crypto market."
+                : "Waiting for Stellar to confirm this market before trading opens."
+              : null;
 
   const { data: boostQuoteData } = useQuery({
     queryKey: ["boost-quote", market.ticker, outcome, stakeNum],
@@ -291,11 +313,27 @@ export function OrderTicket({
     <div className="space-y-4">
       {/* Main Order Ticket Card */}
       <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4">
-        {market.status !== "open" ? (
+        {liveTradeBlockedReason ? (
+          <div className="py-6 text-center space-y-2">
+            <div className="text-sm font-semibold">USDC settlement unavailable</div>
+            <p className="text-xs text-[var(--ph-dim)]">{liveTradeBlockedReason}</p>
+            {hasSmartAccount && (
+              <button
+                type="button"
+                onClick={() => setDepositModalOpen(true)}
+                className="mt-2 px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-semibold"
+              >
+                Fund D5Vault USDC
+              </button>
+            )}
+          </div>
+        ) : market.status !== "open" ? (
           <div className="py-6 text-center space-y-2">
             <div className="text-sm font-semibold">This window has ended.</div>
             <p className="text-xs text-[var(--ph-dim)]">
-              Settlement uses the live 60-second TWAP and credits demo cash on the matching engine.
+              {isLivePasskeyAccount
+                ? "Stellar-confirmed positions settle through D5Vault USDC."
+                : "Guest demo positions settle in demo cash on the matching engine."}
             </p>
           </div>
         ) : executedCard ? (
@@ -501,7 +539,7 @@ export function OrderTicket({
                       </div>
                       {user && (
                         <div className="text-[10px] text-[var(--ph-dim)] tabular-nums mt-0.5">
-                          ${user.buying_power} cash
+                          ${user.buying_power} {isLivePasskeyAccount ? "USDC available" : "demo cash"}
                         </div>
                       )}
                     </div>
@@ -532,7 +570,7 @@ export function OrderTicket({
                 </div>
 
                 {/* Boost Switch */}
-                {series.boost_enabled && tab === "buy" && (
+                {series.boost_enabled && tab === "buy" && !isLivePasskeyAccount && (
                   <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div>
@@ -723,7 +761,7 @@ export function OrderTicket({
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold">Live Positions</span>
             <span className="text-[var(--ph-dim)] tabular-nums">
-              Buying power ${user.buying_power}
+              {isLivePasskeyAccount ? "USDC available" : "Demo buying power"} ${user.buying_power}
             </span>
           </div>
 

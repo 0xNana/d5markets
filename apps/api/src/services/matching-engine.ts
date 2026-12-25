@@ -142,6 +142,8 @@ export interface EngineSnapshot {
     fillNotionalStroops: bigint;
     feesPaidStroops: bigint;
     heldStroops: bigint;
+    heldVaultStroops: bigint;
+    vaultBacked: boolean;
     heldContractsCenti: number;
     createdTsMs: number;
     updatedTsMs: number;
@@ -162,6 +164,7 @@ export interface EngineSnapshot {
     settledPayoutStroops: bigint | null;
     claimed: boolean;
     onchainPayoutTx: string | null;
+    onchainBacked: boolean;
   }>;
   boosts: Array<{
     boostId: string;
@@ -204,6 +207,8 @@ export interface InternalOrder {
   fillNotionalStroops: bigint;
   feesPaidStroops: bigint;
   heldStroops: bigint;
+  heldVaultStroops: bigint;
+  vaultBacked: boolean;
   heldContractsCenti: number;
   createdTsMs: number;
   updatedTsMs: number;
@@ -242,6 +247,7 @@ interface InternalPosition {
   settledPayoutStroops: bigint | null;
   claimed: boolean;
   onchainPayoutTx: string | null;
+  onchainBacked: boolean;
 }
 
 interface InternalBoost {
@@ -463,6 +469,8 @@ export class MatchingEngine {
       return existing;
     }
 
+    const accountKind = params.accountKind ?? (params.credentialId ? "passkey" : "guest");
+    const getsDemoCash = accountKind === "guest" || accountKind === "bot";
     const userId = params.userId ?? `usr_${crypto.randomBytes(6).toString("hex")}`;
     const rawUsername =
       params.username ??
@@ -477,15 +485,15 @@ export class MatchingEngine {
       username,
       stellarAddress: params.stellarAddress,
       credentialId: params.credentialId ?? null,
-      accountKind: params.accountKind ?? (params.credentialId ? "passkey" : "guest"),
+      accountKind,
       sessionKeyPublic: null,
       sessionKeySecretEnc: null,
       lastVaultTx: null,
       vaultAvailableStroops: 0n,
       avatarSeed: crypto.createHash("sha256").update(userId).digest("hex").slice(0, 12),
-      cashStroops: params.initialCashStroops ?? 100n * STROOPS_PER_DOLLAR,
+      cashStroops: params.initialCashStroops ?? (getsDemoCash ? 100n * STROOPS_PER_DOLLAR : 0n),
       heldStroops: 0n,
-      tradeCreditStroops: params.initialCreditStroops ?? 10n * STROOPS_PER_DOLLAR,
+      tradeCreditStroops: params.initialCreditStroops ?? (accountKind === "guest" ? 10n * STROOPS_PER_DOLLAR : 0n),
       elo: params.elo ?? 100,
       wins: 0,
       losses: 0,
@@ -576,6 +584,9 @@ export class MatchingEngine {
 
   faucetDeposit(userId: string, amountDollars: number): UserAccount {
     const user = this.requireUser(userId);
+    if (user.accountKind !== "guest") {
+      throw new ApiError(403, "DEMO_ACCOUNT_REQUIRED", "Demo cash is only available in guest sessions.");
+    }
     if (amountDollars <= 0 || amountDollars > 1_000) {
       throw new ApiError(400, "FAUCET_LIMIT", "Demo faucet credits are limited to $1,000 per request.");
     }
@@ -611,6 +622,9 @@ export class MatchingEngine {
     user: UserAccount;
   } {
     const user = this.requireUser(userId);
+    if (user.accountKind !== "guest") {
+      throw new ApiError(403, "DEMO_ACCOUNT_REQUIRED", "Demo trade credit is only available in guest sessions.");
+    }
     const blocks = Math.min(20, Math.floor(user.rewardPoints / 500));
     if (blocks <= 0) {
       throw new ApiError(400, "INSUFFICIENT_POINTS", "Need at least 500 pts to claim $5.00 credit.");
@@ -629,6 +643,17 @@ export class MatchingEngine {
 
   getAvailableBuyingPowerStroops(user: UserAccount): bigint {
     return user.cashStroops - user.heldStroops;
+  }
+
+  getAvailableVaultBuyingPowerStroops(user: UserAccount): bigint {
+    let reserved = 0n;
+    for (const order of this.orders.values()) {
+      if (order.userId === user.userId && order.status === "resting") {
+        reserved += order.heldVaultStroops;
+      }
+    }
+    const available = user.vaultAvailableStroops - reserved;
+    return available > 0n ? available : 0n;
   }
 
   getUserTakerRate(user: UserAccount): number {
@@ -752,8 +777,7 @@ export class MatchingEngine {
     if (
       config.enableOnchainFillMirror &&
       window.category === "crypto" &&
-      window.onchain_open_status !== "confirmed" &&
-      !input.post_only
+      window.onchain_open_status !== "confirmed"
     ) {
       throw new ApiError(
         409,
@@ -768,17 +792,52 @@ export class MatchingEngine {
 
     // Pre-flight collateral / position checks
     let maxHoldStroops = 0n;
+    let maxVaultHoldStroops = 0n;
     let holdContractsCenti = 0;
+    const vaultBacked = this.isVaultBackedCryptoOrder(user, window);
+    if (this.isLivePasskeyAccount(user) && !vaultBacked) {
+      throw new ApiError(
+        409,
+        "D5VAULT_SETTLEMENT_REQUIRED",
+        "Passkey accounts can trade only when D5Vault USDC settlement is available on a confirmed Stellar market.",
+      );
+    }
 
     if (input.action === "buy") {
       const baseCost = BigInt(countCenti) * BigInt(priceCents) * STROOPS_PER_CENT_PER_CENTI;
       const maxFee = input.post_only ? 0n : calculateTakerFeeStroops(countCenti, priceCents, takerRate);
       maxHoldStroops = baseCost + maxFee;
-      if (this.getAvailableBuyingPowerStroops(user) < maxHoldStroops) {
-        throw new ApiError(400, "INSUFFICIENT_BALANCE", "Insufficient balance for that order.");
+      if (vaultBacked) {
+        maxVaultHoldStroops = maxHoldStroops;
+        if (this.getAvailableVaultBuyingPowerStroops(user) < maxVaultHoldStroops) {
+          throw new ApiError(
+            400,
+            "INSUFFICIENT_VAULT_COLLATERAL",
+            "Your available D5Vault USDC is too low for that order. Deposit Circle Testnet USDC into D5Vault and retry.",
+          );
+        }
+      } else if (this.getAvailableBuyingPowerStroops(user) < maxHoldStroops) {
+        throw new ApiError(400, "INSUFFICIENT_BALANCE", "Insufficient demo cash for that order.");
       }
     } else {
       const pos = this.getOrCreatePosition(userId, input.market_ticker, window.series_ticker);
+      if (vaultBacked && !pos.onchainBacked) {
+        throw new ApiError(
+          409,
+          "ONCHAIN_POSITION_REQUIRED",
+          "This position was not created by a Stellar-confirmed fill, so it cannot be sold from D5Vault.",
+        );
+      }
+      if (vaultBacked && !input.post_only) {
+        maxVaultHoldStroops = calculateTakerFeeStroops(countCenti, priceCents, takerRate);
+        if (this.getAvailableVaultBuyingPowerStroops(user) < maxVaultHoldStroops) {
+          throw new ApiError(
+            400,
+            "INSUFFICIENT_VAULT_COLLATERAL",
+            "Your D5Vault USDC must cover the taker fee for this sell order.",
+          );
+        }
+      }
       const availableContracts =
         (input.outcome === "up" ? pos.upCenti : pos.downCenti) -
         this.getRestingSellReserved(userId, input.market_ticker, input.outcome);
@@ -805,7 +864,9 @@ export class MatchingEngine {
       remainingCenti: countCenti,
       fillNotionalStroops: 0n,
       feesPaidStroops: 0n,
-      heldStroops: maxHoldStroops,
+      heldStroops: vaultBacked ? 0n : maxHoldStroops,
+      heldVaultStroops: maxVaultHoldStroops,
+      vaultBacked,
       heldContractsCenti: holdContractsCenti,
       createdTsMs: now,
       updatedTsMs: now,
@@ -830,13 +891,22 @@ export class MatchingEngine {
 
     // Match against resting book
     let settlementFailed = false;
+    let settlementError: unknown;
     for (const maker of candidates) {
       if (order.remainingCenti <= 0) break;
       if (maker.userId === order.userId) continue; // Self-trade prevention
       if (maker.status !== "resting" || maker.remainingCenti <= 0) continue;
       if (config.enableOnchainFillMirror && window.category === "crypto") {
         const makerUser = this.users.get(maker.userId);
-        if (!makerUser || !hasOnchainTradingSigner(makerUser)) {
+        if (!makerUser || !hasOnchainTradingSigner(makerUser) || !maker.vaultBacked) {
+          continue;
+        }
+        if (
+          maker.action === "buy" &&
+          this.isVaultBackedCryptoOrder(makerUser, window) &&
+          maker.heldVaultStroops <
+            BigInt(maker.remainingCenti) * BigInt(maker.priceCents) * STROOPS_PER_CENT_PER_CENTI
+        ) {
           continue;
         }
       }
@@ -857,7 +927,8 @@ export class MatchingEngine {
           settlementFailed = true;
           break;
         }
-      } catch {
+      } catch (err) {
+        settlementError = err;
         settlementFailed = true;
         break;
       } finally {
@@ -886,6 +957,7 @@ export class MatchingEngine {
       this.orders.delete(order.orderId);
       this.ordersByClientId.delete(idempKey);
       this.notifyPersist();
+      if (settlementError instanceof ApiError) throw settlementError;
       throw new ApiError(
         503,
         "ONCHAIN_SETTLEMENT_FAILED",
@@ -950,8 +1022,15 @@ export class MatchingEngine {
 
     // Credit covers immediate buys first
     const maxSpendStroops = dollarsToStroops(input.amount_dollars);
+    const vaultBacked = this.isVaultBackedCryptoOrder(user, window);
     const creditBefore = user.tradeCreditStroops;
-    const creditReserve = creditBefore > 0n ? (creditBefore < maxSpendStroops ? creditBefore : maxSpendStroops) : 0n;
+    const creditReserve = vaultBacked
+      ? 0n
+      : creditBefore > 0n
+        ? creditBefore < maxSpendStroops
+          ? creditBefore
+          : maxSpendStroops
+        : 0n;
     if (creditReserve > 0n) {
       // Temporarily convert reserved trade credit into cash for matching; unused portion is reverted
       user.tradeCreditStroops -= creditReserve;
@@ -998,7 +1077,7 @@ export class MatchingEngine {
       );
     }
 
-    const cashUsed = spentStroops - creditUsed;
+    const cashUsed = vaultBacked ? 0n : spentStroops - creditUsed;
     this.notifyPersist();
     return {
       order,
@@ -1133,6 +1212,14 @@ export class MatchingEngine {
       throw new ApiError(400, "MARKET_NOT_OPEN", "Boost is closed in the last minute.");
     }
 
+    if (this.isLivePasskeyAccount(user)) {
+      throw new ApiError(
+        403,
+        "BOOST_UNAVAILABLE",
+        "Boost is not yet backed by D5Vault USDC. Use an eligible standard crypto order instead.",
+      );
+    }
+
     if (!series.boost_enabled) {
       throw new ApiError(403, "BOOST_UNAVAILABLE", "Boost unavailable on this market.");
     }
@@ -1200,6 +1287,10 @@ export class MatchingEngine {
   }
 
   cashOutBoost(userId: string, boostId: string): BoostOrderRecord {
+    const user = this.requireUser(userId);
+    if (this.isLivePasskeyAccount(user)) {
+      throw new ApiError(403, "BOOST_UNAVAILABLE", "Boost cash-outs are not available for D5Vault accounts.");
+    }
     const boost = this.boosts.get(boostId);
     if (!boost || boost.userId !== userId) {
       throw new ApiError(404, "BOOST_NOT_FOUND", "Boost order not found.");
@@ -1216,7 +1307,6 @@ export class MatchingEngine {
     boost.status = "cashed_out";
     boost.payoutStroops = proceeds;
 
-    const user = this.requireUser(userId);
     user.cashStroops += proceeds;
     this.applyBoostOutcome(user, boost.stakeStroops, proceeds);
     this.notifyPersist();
@@ -1271,7 +1361,9 @@ export class MatchingEngine {
 
       const user = this.users.get(pos.userId);
       if (user) {
-        user.cashStroops += payoutStroops;
+        if (!pos.onchainBacked && !this.isLivePasskeyAccount(user)) {
+          user.cashStroops += payoutStroops;
+        }
         user.realizedPnlStroops += pnl;
 
         if (totalCost > 0n) {
@@ -1323,7 +1415,7 @@ export class MatchingEngine {
       boost.payoutStroops = totalPay;
       const user = this.users.get(boost.userId);
       if (user) {
-        user.cashStroops += totalPay;
+        if (!this.isLivePasskeyAccount(user)) user.cashStroops += totalPay;
         this.applyBoostOutcome(user, boost.stakeStroops, totalPay);
       }
     }
@@ -1563,9 +1655,10 @@ export class MatchingEngine {
   }
 
   getPositionsForUser(userId: string): PositionRecord[] {
+    const user = this.requireUser(userId);
     const out: PositionRecord[] = [];
     for (const pos of this.positions.values()) {
-      if (pos.userId === userId) {
+      if (pos.userId === userId && (!this.isLivePasskeyAccount(user) || pos.onchainBacked)) {
         out.push(this.toPositionRecord(pos));
       }
     }
@@ -1592,6 +1685,8 @@ export class MatchingEngine {
   }
 
   getBoostsForUser(userId: string): BoostOrderRecord[] {
+    const user = this.requireUser(userId);
+    if (this.isLivePasskeyAccount(user)) return [];
     const out: BoostOrderRecord[] = [];
     for (const b of this.boosts.values()) {
       if (b.userId === userId) out.push(this.toBoostRecord(b));
@@ -1600,6 +1695,10 @@ export class MatchingEngine {
   }
 
   getBoostById(userId: string, boostId: string): BoostOrderRecord {
+    const user = this.requireUser(userId);
+    if (this.isLivePasskeyAccount(user)) {
+      throw new ApiError(404, "BOOST_NOT_FOUND", "Boost not found");
+    }
     const b = this.boosts.get(boostId);
     if (!b || b.userId !== userId) throw new ApiError(404, "BOOST_NOT_FOUND", "Boost not found");
     return this.toBoostRecord(b);
@@ -1818,9 +1917,17 @@ export class MatchingEngine {
     if (taken && taken !== userId) {
       throw new ApiError(409, "SMART_ACCOUNT_TAKEN", "That smart account is already bound to another user");
     }
+    for (const order of this.orders.values()) {
+      if (order.userId === userId && order.status === "resting") {
+        this.cancelOrder(userId, order.orderId);
+      }
+    }
     this.usersByAddress.delete(user.stellarAddress);
     user.stellarAddress = contractId;
     user.accountKind = "smart-account";
+    user.cashStroops = 0n;
+    user.heldStroops = 0n;
+    user.tradeCreditStroops = 0n;
     if (credentialId) user.credentialId = credentialId;
     this.usersByAddress.set(contractId, userId);
     this.notifyPersist();
@@ -1858,6 +1965,17 @@ export class MatchingEngine {
     const out: UserAccount[] = [];
     for (const pos of this.positions.values()) {
       if (pos.marketTicker !== marketTicker) continue;
+      if (pos.upCenti <= 0 && pos.downCenti <= 0) continue;
+      const user = this.users.get(pos.userId);
+      if (user) out.push(user);
+    }
+    return out;
+  }
+
+  getUsersWithUnpaidOnchainPositions(marketTicker: string): UserAccount[] {
+    const out: UserAccount[] = [];
+    for (const pos of this.positions.values()) {
+      if (pos.marketTicker !== marketTicker || pos.onchainPayoutTx || !pos.onchainBacked) continue;
       if (pos.upCenti <= 0 && pos.downCenti <= 0) continue;
       const user = this.users.get(pos.userId);
       if (user) out.push(user);
@@ -2075,6 +2193,8 @@ export class MatchingEngine {
   ): Promise<boolean> {
     const takerUser = this.requireUser(taker.userId);
     const makerUser = this.requireUser(maker.userId);
+    const takerVaultBacked = taker.vaultBacked;
+    const makerVaultBacked = maker.vaultBacked;
     const takerRate = this.getUserTakerRate(takerUser);
     const takerFee = calculateTakerFeeStroops(fillCenti, takerPriceCents, takerRate);
     const rebatePct = this.getUserMakerRebatePct(makerUser, window.category);
@@ -2107,10 +2227,18 @@ export class MatchingEngine {
     // Settle cash & positions
     const takerPos = this.getOrCreatePosition(taker.userId, window.ticker, window.series_ticker);
     const makerPos = this.getOrCreatePosition(maker.userId, window.ticker, window.series_ticker);
+    if (onchainReceipt) {
+      takerPos.onchainBacked = true;
+      makerPos.onchainBacked = true;
+    }
 
     if (taker.action === "buy") {
-      takerUser.heldStroops -= takerNotional + takerFee;
-      takerUser.cashStroops -= takerNotional + takerFee;
+      if (takerVaultBacked) {
+        taker.heldVaultStroops = this.subtractFloorZero(taker.heldVaultStroops, takerNotional + takerFee);
+      } else {
+        takerUser.heldStroops -= takerNotional + takerFee;
+        takerUser.cashStroops -= takerNotional + takerFee;
+      }
       if (taker.outcome === "up") {
         takerPos.upCenti += fillCenti;
         takerPos.upCostStroops += takerNotional + takerFee;
@@ -2127,14 +2255,22 @@ export class MatchingEngine {
       } else {
         takerPos.downCenti -= fillCenti;
       }
-      takerUser.cashStroops += takerNotional - takerFee;
+      if (takerVaultBacked) {
+        taker.heldVaultStroops = this.subtractFloorZero(taker.heldVaultStroops, takerFee);
+      } else {
+        takerUser.cashStroops += takerNotional - takerFee;
+      }
       taker.heldContractsCenti -= fillCenti;
     }
 
     if (maker.action === "buy") {
-      makerUser.heldStroops -= makerNotional;
-      makerUser.cashStroops -= makerNotional;
-      makerUser.cashStroops += makerRebate;
+      if (makerVaultBacked) {
+        maker.heldVaultStroops = this.subtractFloorZero(maker.heldVaultStroops, makerNotional);
+      } else {
+        makerUser.heldStroops -= makerNotional;
+        makerUser.cashStroops -= makerNotional;
+        makerUser.cashStroops += makerRebate;
+      }
       if (maker.outcome === "up") {
         makerPos.upCenti += fillCenti;
         makerPos.upCostStroops += makerNotional;
@@ -2148,7 +2284,7 @@ export class MatchingEngine {
       } else {
         makerPos.downCenti -= fillCenti;
       }
-      makerUser.cashStroops += makerNotional + makerRebate;
+      if (!makerVaultBacked) makerUser.cashStroops += makerNotional + makerRebate;
       maker.heldContractsCenti -= fillCenti;
     }
     makerUser.makerContracts30d += fillCenti / 100;
@@ -2244,6 +2380,7 @@ export class MatchingEngine {
       user.heldStroops = user.heldStroops >= order.heldStroops ? user.heldStroops - order.heldStroops : 0n;
       order.heldStroops = 0n;
     }
+    order.heldVaultStroops = 0n;
     order.heldContractsCenti = 0;
   }
 
@@ -2254,13 +2391,69 @@ export class MatchingEngine {
       const targetHold =
         BigInt(order.remainingCenti) * BigInt(order.priceCents) * STROOPS_PER_CENT_PER_CENTI +
         (order.postOnly ? 0n : calculateTakerFeeStroops(order.remainingCenti, order.priceCents, takerRate));
-      if (order.heldStroops > targetHold) {
+      if (order.vaultBacked) {
+        order.heldVaultStroops = targetHold;
+      } else if (order.heldStroops > targetHold) {
         user.heldStroops -= order.heldStroops - targetHold;
         order.heldStroops = targetHold;
       }
     } else {
+      if (order.vaultBacked) {
+        order.heldVaultStroops = order.postOnly
+          ? 0n
+          : calculateTakerFeeStroops(order.remainingCenti, order.priceCents, takerRate);
+      }
       order.heldContractsCenti = order.remainingCenti;
     }
+  }
+
+  private isVaultBackedCryptoOrder(user: UserAccount, window: MarketWindow): boolean {
+    return (
+      config.enableOnchainFillMirror &&
+      window.category === "crypto" &&
+      window.onchain_open_status === "confirmed" &&
+      (user.accountKind === "smart-account" || user.accountKind === "bot")
+    );
+  }
+
+  private isLivePasskeyAccount(user: UserAccount): boolean {
+    return user.accountKind === "passkey" || user.accountKind === "smart-account";
+  }
+
+  cancelUnsafeLiveAccountOrders(preserveVaultBacked: boolean): number {
+    let canceled = 0;
+    const touchedWindows = new Set<MarketWindow>();
+    for (const order of this.orders.values()) {
+      const window = this.windows.get(order.marketTicker);
+      const user = this.users.get(order.userId);
+      const isLivePasskeyAccount = Boolean(user && this.isLivePasskeyAccount(user));
+      const shouldCancel = preserveVaultBacked
+        ? isLivePasskeyAccount && !order.vaultBacked
+        : isLivePasskeyAccount || order.vaultBacked;
+      if (
+        order.status !== "resting" ||
+        !window ||
+        !shouldCancel
+      ) {
+        continue;
+      }
+      order.status = "canceled";
+      order.updatedTsMs = Date.now();
+      this.releaseOrderHolds(order);
+      this.wsHub.sendUserEvent(order.userId, "user_orders", "user_order", this.toOrderRecord(order));
+      touchedWindows.add(window);
+      canceled += 1;
+    }
+    for (const window of touchedWindows) {
+      this.refreshWindowBBO(window.ticker);
+      this.broadcastBookSnapshot(window);
+    }
+    if (canceled > 0) this.notifyPersist();
+    return canceled;
+  }
+
+  private subtractFloorZero(value: bigint, amount: bigint): bigint {
+    return value > amount ? value - amount : 0n;
   }
 
   private getRestingSellReserved(userId: string, ticker: string, outcome: Outcome): number {
@@ -2295,6 +2488,7 @@ export class MatchingEngine {
         settledPayoutStroops: null,
         claimed: false,
         onchainPayoutTx: null,
+        onchainBacked: false,
       };
       this.positions.set(key, pos);
     }

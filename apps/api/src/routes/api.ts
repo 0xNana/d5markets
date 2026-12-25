@@ -18,7 +18,6 @@ import {
   BindSmartAccountSchema,
   ConfirmSessionKeySchema,
   ConfirmVaultDepositSchema,
-  FundTestnetUsdcSchema,
   getEloTier,
   stroopsToDollarsStr,
 } from "@d5markets/shared";
@@ -34,7 +33,6 @@ import { UnknownPasskeyCredentialError, WebAuthnService } from "../services/weba
 import {
   encryptSecret,
   generateSessionKeypair,
-  isContractAddress,
 } from "../services/session-crypto.js";
 
 interface AuthedRequest extends Request {
@@ -101,6 +99,45 @@ export function createApiRouter(
       req.auth = resolved;
       next();
     };
+  };
+
+  const syncOnchainOrderCollateral = async (userId: string, marketTicker: string) => {
+    const user = engine.requireUser(userId);
+    const window = engine.windows.get(marketTicker);
+    if (
+      !config.enableOnchainFillMirror ||
+      window?.category !== "crypto" ||
+      (user.accountKind !== "smart-account" && user.accountKind !== "bot")
+    ) {
+      return;
+    }
+    const available = await stellar.readVaultBalance(user.stellarAddress);
+    if (available === null) {
+      engine.updateVaultState(userId, { vaultAvailableStroops: 0n });
+      throw new ApiError(
+        503,
+        "D5VAULT_BALANCE_UNAVAILABLE",
+        "Could not verify D5Vault USDC collateral. Try the trade again shortly.",
+      );
+    }
+    engine.updateVaultState(userId, { vaultAvailableStroops: available });
+  };
+
+  const syncSmartAccountVaultBalance = async (user: ReturnType<MatchingEngine["requireUser"]>) => {
+    if (user.accountKind !== "smart-account") return null;
+    let available: bigint | null;
+    try {
+      available = await stellar.readVaultBalance(user.stellarAddress);
+    } catch {
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: 0n });
+      return null;
+    }
+    if (available !== null) {
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: available });
+    } else {
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: 0n });
+    }
+    return available;
   };
 
   // --- Exchange & Public Market Data -----------------------------------------
@@ -252,6 +289,7 @@ export function createApiRouter(
       });
       if (requestedContract) {
         engine.bindSmartAccount(user.userId, requestedContract, credential.id);
+        await syncSmartAccountVaultBalance(user);
       }
       webauthn.saveCredential(user.userId, credential);
       const token = engine.issueSessionToken(user.userId);
@@ -295,6 +333,7 @@ export function createApiRouter(
         response: parsed.data.credential as unknown as AuthenticationResponseJSON,
       });
       const user = engine.requireUser(verified.userId);
+      await syncSmartAccountVaultBalance(user);
       const token = engine.issueSessionToken(user.userId);
       res.json({
         token,
@@ -372,6 +411,7 @@ export function createApiRouter(
       parsed.data.contract_id,
       parsed.data.credential_id,
     );
+    await syncSmartAccountVaultBalance(user);
     if (parsed.data.wallet_provenance) {
       const credentialId = provenanceCredentialId;
       if (!credentialId) {
@@ -499,33 +539,59 @@ export function createApiRouter(
 
   // --- Portfolio, Balances, Faucet & API Keys --------------------------------
 
-  router.get("/portfolio/account", requireAuth("read"), (req: AuthedRequest, res) => {
+  router.get("/portfolio/account", requireAuth("read"), async (req: AuthedRequest, res) => {
     const user = engine.requireUser(req.auth!.userId);
+    if (user.accountKind === "smart-account") {
+      const vault = await syncSmartAccountVaultBalance(user);
+      if (vault === null) {
+        throw new ApiError(
+          503,
+          "D5VAULT_BALANCE_UNAVAILABLE",
+          "Could not verify D5Vault USDC balance. Try again shortly.",
+        );
+      }
+    }
     res.json({ account: formatUserSummary(user, engine) });
   });
 
   router.get("/portfolio/balance", requireAuth("read"), async (req: AuthedRequest, res) => {
     const user = engine.requireUser(req.auth!.userId);
-    const buyingPower = engine.getAvailableBuyingPowerStroops(user);
+    const livePasskeyAccount = user.accountKind === "passkey" || user.accountKind === "smart-account";
     let vaultAvailable = user.vaultAvailableStroops;
-    if (user.accountKind === "smart-account" || user.accountKind === "bot") {
+    if (user.accountKind === "smart-account") {
+      const live = await stellar.readVaultBalance(user.stellarAddress);
+      if (live === null) {
+        engine.updateVaultState(user.userId, { vaultAvailableStroops: 0n });
+        throw new ApiError(
+          503,
+          "D5VAULT_BALANCE_UNAVAILABLE",
+          "Could not verify D5Vault USDC balance. Try again shortly.",
+        );
+      }
+      vaultAvailable = live;
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: live });
+    } else if (user.accountKind === "bot") {
       const live = await stellar.readVaultBalance(user.stellarAddress);
       if (live !== null) {
         vaultAvailable = live;
         engine.updateVaultState(user.userId, { vaultAvailableStroops: live });
       }
     }
+    const buyingPower = livePasskeyAccount
+      ? engine.getAvailableVaultBuyingPowerStroops(user)
+      : engine.getAvailableBuyingPowerStroops(user);
     res.json({
       balance: {
-        cash: stroopsToDollarsStr(user.cashStroops),
-        held: stroopsToDollarsStr(user.heldStroops),
+        cash: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.cashStroops),
+        held: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.heldStroops),
         buying_power: stroopsToDollarsStr(buyingPower),
-        trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+        vault_buying_power: stroopsToDollarsStr(engine.getAvailableVaultBuyingPowerStroops(user)),
+        trade_credit: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.tradeCreditStroops),
         vault_available: stroopsToDollarsStr(vaultAvailable),
         last_vault_tx: user.lastVaultTx,
         currency: "USDC",
         network: config.stellarNetwork,
-        demo_cash: true,
+        demo_cash: !livePasskeyAccount,
       },
     });
   });
@@ -551,43 +617,10 @@ export function createApiRouter(
       vault_available: vault !== null ? stroopsToDollarsStr(vault) : null,
       wallet_usdc: walletUsdc !== null ? stroopsToDollarsStr(walletUsdc) : null,
       last_vault_tx: user.lastVaultTx,
-      demo_cash: stroopsToDollarsStr(user.cashStroops),
+      demo_cash: stroopsToDollarsStr(
+        user.accountKind === "passkey" || user.accountKind === "smart-account" ? 0n : user.cashStroops,
+      ),
       session_key_ready: Boolean(user.sessionKeyPublic),
-    });
-  });
-
-  router.post("/portfolio/vault/fund-usdc", requireAuth("trade"), async (req: AuthedRequest, res) => {
-    const parsed = FundTestnetUsdcSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
-      return;
-    }
-    const user = engine.requireUser(req.auth!.userId);
-    if (user.accountKind !== "smart-account" || !isContractAddress(user.stellarAddress)) {
-      res.status(400).json({
-        code: "SMART_ACCOUNT_REQUIRED",
-        message: "Testnet USDC funding is only available for passkey smart accounts.",
-      });
-      return;
-    }
-    const amountStroops = BigInt(Math.round(parsed.data.amount_dollars * 10_000_000));
-    const confirmed = await stellar.transferUsdcFromInventory({
-      to: user.stellarAddress,
-      amountStroops,
-    });
-    if (!confirmed) {
-      res.status(503).json({
-        code: "USDC_INVENTORY_UNAVAILABLE",
-        message:
-          "Testnet USDC inventory is not configured or the transfer failed. Fund the smart account from a Circle Testnet USDC source, then deposit into D5Vault.",
-      });
-      return;
-    }
-    const walletUsdc = await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
-    res.json({
-      tx_hash: confirmed.hash,
-      explorer_url: `https://stellar.expert/explorer/testnet/tx/${confirmed.hash}`,
-      wallet_usdc: walletUsdc !== null ? stroopsToDollarsStr(walletUsdc) : null,
     });
   });
 
@@ -614,14 +647,22 @@ export function createApiRouter(
       return;
     }
     const vault = await stellar.readVaultBalance(user.stellarAddress);
+    if (vault === null) {
+      engine.updateVaultState(user.userId, { vaultAvailableStroops: 0n });
+      throw new ApiError(
+        503,
+        "D5VAULT_BALANCE_UNAVAILABLE",
+        "Deposit was confirmed, but D5Vault USDC balance could not be read. Refresh the account shortly.",
+      );
+    }
     engine.updateVaultState(user.userId, {
-      vaultAvailableStroops: vault ?? user.vaultAvailableStroops,
+      vaultAvailableStroops: vault,
       lastVaultTx: confirmed.hash,
     });
     res.json({
       tx_hash: confirmed.hash,
       explorer_url: `https://stellar.expert/explorer/testnet/tx/${confirmed.hash}`,
-      vault_available: vault !== null ? stroopsToDollarsStr(vault) : null,
+      vault_available: stroopsToDollarsStr(vault),
       account: formatUserSummary(engine.requireUser(user.userId), engine),
     });
   });
@@ -707,6 +748,7 @@ export function createApiRouter(
       res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
       return;
     }
+    await syncOnchainOrderCollateral(req.auth!.userId, parsed.data.market_ticker);
     const order = await engine.placeOrder(
       req.auth!.userId,
       parsed.data,
@@ -724,6 +766,7 @@ export function createApiRouter(
     const results = [];
     for (const item of parsed.data.orders) {
       try {
+        await syncOnchainOrderCollateral(req.auth!.userId, item.market_ticker);
         results.push({
           order: await engine.placeOrder(
             req.auth!.userId,
@@ -750,6 +793,7 @@ export function createApiRouter(
       res.status(400).json({ code: "INVALID_ORDER", message: parsed.error.message });
       return;
     }
+    await syncOnchainOrderCollateral(req.auth!.userId, parsed.data.market_ticker);
     const result = await engine.quickMarketTrade(req.auth!.userId, parsed.data);
     res.status(201).json(result);
   });
@@ -764,6 +808,7 @@ export function createApiRouter(
     const picks = [];
     for (const pick of parsed.data.picks) {
       try {
+        await syncOnchainOrderCollateral(userId, pick.market_ticker);
         const resPick = await engine.quickMarketTrade(userId, pick);
         picks.push({
           status: "filled" as const,
@@ -964,15 +1009,22 @@ function formatUserSummary(
   engine: MatchingEngine,
 ) {
   const tier = getEloTier(user.elo);
+  const livePasskeyAccount = user.accountKind === "passkey" || user.accountKind === "smart-account";
   return {
     user_id: user.userId,
     username: user.username,
     stellar_address: user.stellarAddress,
     account_kind: user.accountKind,
     avatar_seed: user.avatarSeed,
-    cash: stroopsToDollarsStr(user.cashStroops),
-    buying_power: stroopsToDollarsStr(engine.getAvailableBuyingPowerStroops(user)),
-    trade_credit: stroopsToDollarsStr(user.tradeCreditStroops),
+    cash: stroopsToDollarsStr(
+      livePasskeyAccount ? engine.getAvailableVaultBuyingPowerStroops(user) : user.cashStroops,
+    ),
+    buying_power: stroopsToDollarsStr(
+      livePasskeyAccount
+        ? engine.getAvailableVaultBuyingPowerStroops(user)
+        : engine.getAvailableBuyingPowerStroops(user),
+    ),
+    trade_credit: stroopsToDollarsStr(livePasskeyAccount ? 0n : user.tradeCreditStroops),
     vault_available: stroopsToDollarsStr(user.vaultAvailableStroops),
     last_vault_tx: user.lastVaultTx,
     session_key_ready: Boolean(user.sessionKeyPublic),

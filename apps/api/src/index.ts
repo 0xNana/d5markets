@@ -136,6 +136,10 @@ async function main(): Promise<void> {
       );
     }
   }
+  const canceledLiveOrders = engine.cancelUnsafeLiveAccountOrders(config.enableOnchainFillMirror);
+  if (canceledLiveOrders > 0) {
+    console.warn(`[startup] canceled ${canceledLiveOrders} resting order(s) incompatible with settlement mode`);
+  }
   engine.ensureUser({
     userId: "usr_mm_quoter",
     username: "D5_MarketMaker",

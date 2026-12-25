@@ -221,8 +221,6 @@ export class WindowScheduler {
               source: settlementSource,
             });
 
-            const settled = this.engine.windows.get(win.ticker);
-            if (settled) await this.onchain?.settlePayouts(settled);
             continue;
           }
 
@@ -262,6 +260,13 @@ export class WindowScheduler {
 
     // 3. Recover windows whose on-chain open/settle was interrupted (restart, #7, RPC).
     await this.retryUnconfirmedOnchainWindows();
+
+    // Retry a payout batch independently if the market result was confirmed first.
+    for (const win of this.engine.windows.values()) {
+      if (win.status === "settled" && win.onchain_settle_status === "confirmed") {
+        await this.settlePayoutsOnchain(win);
+      }
+    }
   }
 
   private async openGridWindow(
@@ -354,10 +359,13 @@ export class WindowScheduler {
         const dec = series?.price_decimals ?? 4;
         const finalPriceStr = win.final_price ?? win.current_price ?? "0";
         await this.settleWindowOnchain(win, Number(finalPriceStr).toFixed(dec));
-        const settled = this.engine.windows.get(win.ticker);
-        if (settled) await this.onchain?.settlePayouts(settled);
       }
     }
+  }
+
+  private async settlePayoutsOnchain(win: MarketWindow): Promise<void> {
+    if (!this.onchain || !this.canAttemptOnchain(`payout:${win.ticker}`)) return;
+    await this.onchain.settlePayouts(win);
   }
 
   private canAttemptOnchain(key: string, minIntervalMs = 10_000): boolean {

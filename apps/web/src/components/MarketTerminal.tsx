@@ -784,8 +784,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     </p>
                   )}
                   <p>
-                    Each winning contract pays <strong className="text-[var(--ph-text)]">$1.00 demo cash</strong>{" "}
-                    on the matching engine; losing contracts expire at $0.00.
+                    Passkey positions pay through D5Vault after Stellar confirms settlement. Guest demo
+                    positions receive <strong className="text-[var(--ph-text)]">$1.00 demo cash</strong> per
+                    winning contract; losing contracts expire at $0.00.
                   </p>
                   {(activeWindow.onchain_open_tx || activeWindow.onchain_settle_tx) && (
                     <p className="space-y-1">

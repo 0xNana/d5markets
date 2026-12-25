@@ -1,6 +1,6 @@
 ---
 title: Quickstart Guide
-description: Connect with a verified WebAuthn passkey or demo session, claim demo cash, and place your first trade on d5markets.
+description: Connect with a verified WebAuthn passkey and fund D5Vault with Circle Testnet USDC, or try a guest demo session.
 section: Getting Started
 order: 2
 ---
@@ -16,14 +16,13 @@ Open the [Trading Terminal](/trade) and click **Login** in the top-right header:
 
 Your session remains active in the open page. Reloading clears the in-memory bearer token, so sign in again after a reload.
 
-<Callout type="tip" title="Trade Credit Priority">
-  New human accounts start with a <strong>$10.00 Trade Credit</strong> bonus alongside demo cash.
-  Trade Credit is consumed automatically before cash on eligible quick buys.
+<Callout type="tip" title="Two account modes">
+  Guest sessions use demo cash. Passkey smart accounts start with no trading balance and use Circle Testnet USDC deposited into `D5Vault`; demo cash and trade credit never fund passkey trades.
 </Callout>
 
-## 2. Claim Demo Cash
+## 2. Fund your account
 
-Click your **Cash** pill in the header. Guest sessions use the demo faucet. Passkey smart accounts can fund Testnet USDC and sign a `D5Vault.deposit`, which returns a confirmed Stellar Expert transaction hash. Demo cash and vault USDC are shown separately.
+For a guest session, click **Demo cash** to claim matching-engine credits. For a passkey account, choose **D5Vault USDC**, request Circle USDC for **Stellar Testnet** from the [Circle Faucet](https://faucet.circle.com/), send it to your smart-account address, then approve `D5Vault.deposit` with your passkey. The confirmed deposit appears on Stellar Expert. These are testnet tokens with no real-world value.
 
 ## 3. Pick a Rolling Window & Trade
 
@@ -33,8 +32,8 @@ Click your **Cash** pill in the header. Guest sessions use the demo faucet. Pass
 4. In the right **Order Ticket**, choose **▲ Up** or **▼ Down**:
    - **Market Mode**: Enter a dollar amount (or tap `+$1`, `+$5`, `+$10`, `+$100`) or enable **⚡ 1-tap** to buy with a single click.
    - **Limit Mode**: Click any depth level in the **Order Book** accordion to prefill price and side, toggle **Post-Only** for `0%` maker fees + rebates, and submit.
-   - **Boost Mode**: Toggle **Boost** in Market mode for up to `100×` capped linear upside. Each series uses its own price step: BTC `$100`, ETH `$10`, SOL `$1`, XLM `$0.01`.
+   - **Boost Mode**: Guest demo sessions can toggle **Boost** in Market mode for up to `100×` capped linear upside. Passkey accounts use standard orders on Stellar-confirmed crypto windows only; Boost is not yet D5Vault-backed.
 
 ## 4. Track Settlement & Claim Creator Rewards
 
-When the countdown reaches `0:00`, the matching engine resolves the window from the live 60-second TWAP and credits winning positions `$1.00` demo cash per contract. Crypto windows also attempt an on-chain `settle_window` call; confirmed hashes appear in the market rules panel. Share a **Take** after your fill to earn `+10 pts` toward **Creator Rewards** (`500 pts = $5.00` trade credit in [Portfolio](/portfolio)).
+When the countdown reaches `0:00`, the market resolves from its configured boundary price. Chain-confirmed crypto positions receive winning collateral through D5Vault after Stellar confirms `settle_window`; guest demo positions receive demo cash. Share a **Take** after your fill to earn `+10 pts` toward **Creator Rewards**. Reward points convert to demo trade credit only in guest sessions.

@@ -847,34 +847,6 @@ export class StellarClient {
     }
   }
 
-  async transferUsdcFromInventory(params: {
-    to: string;
-    amountStroops: bigint;
-  }): Promise<ConfirmedTx | null> {
-    const secret = config.testnetUsdcInventorySecretKey;
-    if (!secret.startsWith("S")) {
-      console.warn("[stellar] Testnet USDC inventory key is not configured");
-      return null;
-    }
-    let inventory: Keypair;
-    try {
-      inventory = Keypair.fromSecret(secret);
-    } catch {
-      console.error("[stellar] TESTNET_USDC_INVENTORY_SECRET_KEY is invalid");
-      return null;
-    }
-    return this.invokeContract({
-      contractId: config.usdcSacContractId,
-      method: "transfer",
-      signer: inventory,
-      args: [
-        nativeToScVal(inventory.publicKey(), { type: "address" }),
-        nativeToScVal(params.to, { type: "address" }),
-        nativeToScVal(params.amountStroops, { type: "i128" }),
-      ],
-    });
-  }
-
   async depositVaultAsClassic(params: {
     signer: Keypair;
     amountStroops: bigint;

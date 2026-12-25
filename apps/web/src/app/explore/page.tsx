@@ -11,6 +11,10 @@ export default function ExplorePage() {
   const token = useD5Store((s) => s.token);
   const user = useD5Store((s) => s.user);
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
+  const isLivePasskeyAccount =
+    user?.account_kind === "passkey" ||
+    user?.account_kind === "smart-account" ||
+    user?.stellar_address.startsWith("C");
   const setAuth = useD5Store((s) => s.setAuth);
   const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
 
@@ -31,6 +35,10 @@ export default function ExplorePage() {
 
   const openMarkets = markets.filter((m) => {
     if (m.status !== "open") return false;
+    if (
+      isLivePasskeyAccount &&
+      (m.category !== "crypto" || m.onchain_open_status !== "confirmed")
+    ) return false;
     if (category !== "all" && m.category !== category) return false;
     if (cadence !== 0 && m.cadence_secs !== cadence) return false;
     return true;
@@ -78,7 +86,9 @@ export default function ExplorePage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight">Browse Markets</h1>
           <p className="text-xs text-[var(--ph-dim)]">
-            {openMarkets.length} live crypto windows on Stellar
+            {isLivePasskeyAccount
+              ? `${openMarkets.length} Stellar-confirmed crypto windows · funded by D5Vault USDC`
+              : `${openMarkets.length} live crypto windows on Stellar`}
           </p>
         </div>
 
@@ -363,7 +373,9 @@ export default function ExplorePage() {
                 </div>
                 {user && (
                   <div className="flex justify-between">
-                    <span className="text-[var(--ph-dim)]">Cash available</span>
+                  <span className="text-[var(--ph-dim)]">
+                    {isLivePasskeyAccount ? "D5Vault USDC available" : "Demo cash available"}
+                  </span>
                     <span className="tabular-nums">${user.buying_power}</span>
                   </div>
                 )}

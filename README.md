@@ -146,9 +146,9 @@ Judges should treat these as separate rails.
 
 ### Off-chain today
 
-- The CLOB, order matching, Boost math, Elo, faucet credits, buying power, and demo-cash binary payouts run in `apps/api`. Buying power is `cash - held` on that ledger. A confirmed on-chain window now supplies the strike and result, while the API still maintains the trading ledger.
+- The CLOB and matching decisions run in `apps/api`. Guest sessions use demo-ledger buying power, Boost, faucet credits, and demo payouts. Passkey accounts use D5Vault USDC only for supported Stellar-confirmed crypto fills and payouts; those fills require Stellar confirmation before the API records them.
 - Guest sessions (`Instant Demo Session`) stay demo-only. Guest addresses are synthetic `GD5DEMO...` labels, not funded Stellar accounts.
-- The demo faucet credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
+- The demo faucet is guest-only and credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
 - `ENABLE_ONCHAIN_FILL_MIRROR` is off by default in local development and on by default for production deployments using Stellar Testnet. Set it explicitly to `false` to turn it off. When enabled, supported crypto fills wait for Testnet contract confirmation before the API updates local order and position state; unsupported fills fail closed.
 - Retired equity and pre-IPO demo windows are hidden from the active catalog and blocked from trading while any already-open windows finish their scheduled closeout. Settled history remains available.
 - x402 agent orders bind to the **verified Stellar payer**, then execute on the off-chain book. New payer accounts start with `$0` demo cash unless that address is funded or `X402_AGENT_DEMO_SEED_DOLLARS` is set for local demos.
@@ -256,7 +256,6 @@ Copy from `.env.example`. Never commit real secrets.
 | `D5_MARKET_SETTLEMENT_CONTRACT_ID` | Deployed `MarketSettlement` |
 | `OPERATOR_SECRET_KEY` | Operator signer for window txs and the in-process x402 facilitator |
 | `MM_BOT_SECRET_KEY` | Classic market-maker account used to authorize `mint_pair` |
-| `TESTNET_USDC_INVENTORY_SECRET_KEY` | Optional inventory account that can fund smart-account Testnet USDC requests |
 | `SMART_ACCOUNT_WASM_HASH` | Passkey smart-account WASM hash |
 | `SMART_ACCOUNT_WEBAUTHN_VERIFIER` | secp256r1 WebAuthn verifier contract |
 | `SMART_ACCOUNT_ED25519_VERIFIER` | Ed25519 session-key verifier contract |
@@ -317,7 +316,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 
 This submission is a **Testnet** product. The grant path is to take the rails that already exist on Testnet and make them the live collateral and settlement path.
 
-1. **Vault-backed buying power.** Debit `D5Vault` balances for order collateral so a passkey deposit is the same dollar the CLOB spends. Keep guest demo cash as a sandbox.
+1. **Mainnet Vault rollout.** Redeploy the Vault-backed passkey trading path against Circle USDC on Pubnet. Keep guest demo cash isolated as a sandbox.
 2. **Mainnet contracts.** Redeploy `D5Vault`, `OracleGuard`, and `MarketSettlement` against Circle USDC and Reflector on Pubnet. Repeat the current Testnet wiring: window lifecycle, vault deposits, `mint_pair`, and payout batches.
 3. **Oracle coverage.** Turn on a secondary SEP-40 oracle in production so the deviation guard is live, not optional. Keep the labeled local-TWAP fallback for sparse history.
 4. **Agent settlement.** Keep x402 USDC payments, and settle agent orders against the same vault ledger used by human smart accounts.

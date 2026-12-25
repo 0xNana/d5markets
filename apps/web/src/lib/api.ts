@@ -389,13 +389,6 @@ export const d5Api = {
       session_key_ready: boolean;
     }>("/trade-api/v1/portfolio/vault", {}, token),
 
-  fundTestnetUsdc: (token: string, amount_dollars = 10) =>
-    apiFetch<{ tx_hash: string; explorer_url: string; wallet_usdc: string | null }>(
-      "/trade-api/v1/portfolio/vault/fund-usdc",
-      { method: "POST", body: JSON.stringify({ amount_dollars }) },
-      token,
-    ),
-
   confirmVaultDeposit: (token: string, tx_hash: string, amount_dollars?: number) =>
     apiFetch<{
       tx_hash: string;

@@ -151,10 +151,6 @@ export const ConfirmVaultDepositSchema = z.object({
   amount_dollars: z.number().positive().max(10_000).optional(),
 });
 
-export const FundTestnetUsdcSchema = z.object({
-  amount_dollars: z.number().positive().max(100).default(10),
-});
-
 export const ConfirmSessionKeySchema = z.object({
   public_key: z.string().regex(/^[a-fA-F0-9]{64}$/, "public_key must be 32-byte hex"),
 });

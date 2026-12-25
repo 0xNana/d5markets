@@ -132,6 +132,8 @@ model Order {
   fillNotionalStroops  BigInt       @default(0)
   feesPaidStroops      BigInt       @default(0)
   heldStroops          BigInt       @default(0)
+  heldVaultStroops     BigInt       @default(0)
+  vaultBacked          Boolean      @default(false)
   heldContractsCenti   Int          @default(0)
   seq                  Int          @default(0)
   isApiOrder           Boolean      @default(false)
@@ -192,6 +194,7 @@ model Position {
   settledPayoutStroops   BigInt?
   claimed                Boolean      @default(false)
   onchainPayoutTx        String?
+  onchainBacked          Boolean      @default(false)
 
   @@id([userId, marketTicker])
 }

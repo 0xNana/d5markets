@@ -156,6 +156,8 @@ export class PersistenceService {
         fillNotionalStroops: o.fillNotionalStroops,
         feesPaidStroops: o.feesPaidStroops,
         heldStroops: o.heldStroops,
+        heldVaultStroops: o.heldVaultStroops,
+        vaultBacked: o.vaultBacked,
         heldContractsCenti: o.heldContractsCenti,
         createdTsMs: o.createdAt.getTime(),
         updatedTsMs: o.updatedAt.getTime(),
@@ -210,6 +212,7 @@ export class PersistenceService {
         settledPayoutStroops: p.settledPayoutStroops,
         claimed: p.claimed,
         onchainPayoutTx: p.onchainPayoutTx,
+        onchainBacked: p.onchainBacked,
       })),
       boosts: boosts.map((b) => ({
         boostId: b.id,
@@ -493,6 +496,8 @@ export class PersistenceService {
               fillNotionalStroops: order.fillNotionalStroops,
               feesPaidStroops: order.feesPaidStroops,
               heldStroops: order.heldStroops,
+              heldVaultStroops: order.heldVaultStroops,
+              vaultBacked: order.vaultBacked,
               heldContractsCenti: order.heldContractsCenti,
               seq: order.seq,
               isApiOrder: order.isApiOrder,
@@ -506,6 +511,8 @@ export class PersistenceService {
               fillNotionalStroops: order.fillNotionalStroops,
               feesPaidStroops: order.feesPaidStroops,
               heldStroops: order.heldStroops,
+              heldVaultStroops: order.heldVaultStroops,
+              vaultBacked: order.vaultBacked,
               heldContractsCenti: order.heldContractsCenti,
               updatedAt: new Date(order.updatedTsMs),
             },
@@ -579,6 +586,7 @@ export class PersistenceService {
               settledPayoutStroops: pos.settledPayoutStroops,
               claimed: pos.claimed,
               onchainPayoutTx: pos.onchainPayoutTx,
+              onchainBacked: pos.onchainBacked,
             },
             update: {
               upCenti: pos.upCenti,
@@ -589,6 +597,7 @@ export class PersistenceService {
               settledPayoutStroops: pos.settledPayoutStroops,
               claimed: pos.claimed,
               onchainPayoutTx: pos.onchainPayoutTx,
+              onchainBacked: pos.onchainBacked,
             },
           });
         }

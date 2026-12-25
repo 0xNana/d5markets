@@ -177,7 +177,7 @@ export const config = {
     "",
   x402FacilitatorUrl: process.env.X402_FACILITATOR_URL ?? "local",
   enableOnchainTx: process.env.ENABLE_ONCHAIN_TX !== "false",
-  // Demo-cash orderbook fills must never spend D5Vault funds by default.
+  // When enabled, supported crypto fills use D5Vault; demo sessions stay off-chain.
   enableOnchainFillMirror:
     process.env.ENABLE_ONCHAIN_FILL_MIRROR === undefined
       ? isProduction && (process.env.STELLAR_NETWORK ?? "testnet") === "testnet"
@@ -202,8 +202,6 @@ export const config = {
   nativeXlmSacContractId:
     process.env.NATIVE_XLM_SAC_CONTRACT_ID ??
     "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-  testnetUsdcInventorySecretKey:
-    process.env.TESTNET_USDC_INVENTORY_SECRET_KEY ?? "",
   relayerEnabled: process.env.ENABLE_SMART_ACCOUNT_RELAYER !== "false",
 
   webauthnRpName: process.env.WEBAUTHN_RP_NAME ?? "d5markets",

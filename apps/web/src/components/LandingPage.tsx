@@ -77,7 +77,7 @@ const FAQS = [
   },
   {
     q: "How is every binary contract backed for $1.00 USDC payout?",
-    a: "All CLOB sessions trade in demo cash. Passkey smart accounts can deposit Testnet USDC into D5Vault. Fill mirroring is disabled by default, so demo-cash orders do not spend vault balances.",
+    a: "Guest sessions use demo cash. When chain-confirmed mode is active, passkey smart-account crypto orders reserve Testnet USDC in D5Vault and record fills only after Stellar confirms settlement.",
   },
   {
     q: "How does Boost reach up to 100× without margin liquidations?",
@@ -895,7 +895,7 @@ export function LandingPage() {
                 {
                   icon: Fingerprint,
                   title: "Passkey Smart Accounts",
-                  desc: "WebAuthn secp256r1 sign-in deploys or reconnects a smart account. Passkey users can deposit Testnet USDC into D5Vault. Guest sessions stay on demo cash.",
+                  desc: "WebAuthn secp256r1 sign-in deploys or reconnects a smart account. Passkey trading uses Circle Testnet USDC in D5Vault on Stellar-confirmed crypto windows. Guest sessions stay on demo cash.",
                 },
                 {
                   icon: ShieldCheck,
@@ -1078,7 +1078,7 @@ export function LandingPage() {
                   step: "03",
                   icon: Lock,
                   title: "Settle and credit",
-                  desc: "CLOB fills and payouts use demo cash. Fill mirroring is disabled by default. Confirmed crypto window settlement hashes link to Stellar Expert.",
+                  desc: "Chain-confirmed crypto fills reserve D5Vault USDC and winning collateral pays out after Stellar confirmation. Guest sessions remain on demo cash.",
                 },
               ].map((item) => {
                 const Icon = item.icon;
@@ -1117,9 +1117,9 @@ export function LandingPage() {
                 Verified Passkeys + Social Elo Arena
               </h3>
               <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
-                Sign in with a server-verified WebAuthn passkey, claim demo cash from the faucet,
-                post directional Takes with 1-click copy trades, and earn Creator Rewards points
-                convertible to trade credits.
+                Sign in with a server-verified WebAuthn passkey and fund D5Vault with Circle Testnet USDC, or start a guest demo,
+                post directional Takes with 1-click copy trades, and earn Creator Rewards points.
+                Guest sessions can convert points to demo trade credit.
               </p>
               <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                 <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
