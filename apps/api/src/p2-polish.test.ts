@@ -4,13 +4,37 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { MarketWindow } from "@d5markets/shared";
-import { BOOST_STEP_DOLLARS } from "@d5markets/shared";
+import { BOOST_STEP_DOLLARS, STROOPS_PER_DOLLAR } from "@d5markets/shared";
 import { config } from "./config.js";
 import { seedDemoSocialActivity } from "./services/demo-social.js";
 import { DEFAULT_SERIES, MatchingEngine } from "./services/matching-engine.js";
 import { WsHub } from "./services/ws-hub.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const onchainTest = config.enableOnchainFillMirror ? it : it.skip;
+
+function addOnchainAccount(
+  engine: MatchingEngine,
+  userId: string,
+  contractSuffix: string,
+) {
+  const user = engine.ensureUser({
+    userId,
+    username: userId,
+    stellarAddress: `G${userId.toUpperCase()}`,
+    accountKind: "passkey",
+  });
+  engine.bindSmartAccount(userId, `C${contractSuffix.repeat(55)}`);
+  engine.setSessionKey(
+    userId,
+    `G${contractSuffix.repeat(55)}`,
+    "encrypted-test-session-key",
+  );
+  engine.updateVaultState(userId, {
+    vaultAvailableStroops: 1_000n * STROOPS_PER_DOLLAR,
+  });
+  return user;
+}
 
 function makeWindow(params: {
   ticker: string;
@@ -118,25 +142,29 @@ describe("P2.1 labeled demo takes and fills", () => {
     assert.ok(engine.getFillsForUser(trader.userId).every((fill) => fill.onchain_status === "skipped"));
   });
 
-  it("does not publish or debit an on-chain fill when settlement fails", async () => {
+  onchainTest("does not publish or debit an on-chain fill when settlement fails", async () => {
     const engine = new MatchingEngine(new WsHub());
-    engine.upsertWindow(
-      makeWindow({
-        ticker: "btc-5m-fail-closed",
-        seriesTicker: "btc-5m",
-        symbol: "BTC",
-        closeTsMs: Date.now() + 60_000,
-      }),
-    );
-    await seedLiquidity(engine, "btc-5m-fail-closed");
-    const trader = engine.ensureUser({
-      userId: "usr_fail_closed",
-      username: "FailClosed",
-      stellarAddress: "GFAILCLOSEDTESTACCOUNT00000000000000000000000001",
-      initialCashStroops: 1_000n * 10_000_000n,
+    const window = makeWindow({
+      ticker: "btc-5m-fail-closed",
+      seriesTicker: "btc-5m",
+      symbol: "BTC",
+      closeTsMs: Date.now() + 60_000,
     });
-    const cashBefore = trader.cashStroops;
+    engine.upsertWindow({ ...window, onchain_open_status: "confirmed" });
+    addOnchainAccount(engine, "usr_fail_closed_maker", "A");
     engine.setFillHook(async () => null);
+    const trader = addOnchainAccount(engine, "usr_fail_closed_taker", "B");
+    await engine.placeOrder("usr_fail_closed_maker", {
+      market_ticker: "btc-5m-fail-closed",
+      outcome: "down",
+      action: "buy",
+      price: "0.48",
+      count: "200.00",
+      time_in_force: "good_till_canceled",
+      post_only: true,
+      client_order_id: "maker-fail-closed",
+    });
+    const vaultBefore = trader.vaultAvailableStroops;
 
     await assert.rejects(
       engine.quickMarketTrade(trader.userId, {
@@ -147,37 +175,21 @@ describe("P2.1 labeled demo takes and fills", () => {
       { code: "ONCHAIN_SETTLEMENT_FAILED" },
     );
 
-    assert.equal(trader.cashStroops, cashBefore);
+    assert.equal(trader.vaultAvailableStroops, vaultBefore);
     assert.equal(engine.getFillsForUser(trader.userId).length, 0);
     assert.equal(engine.getOrderbook("btc-5m-fail-closed").down[0]?.[1], "200.00");
   });
 
-  it("publishes a crypto fill only after the contract receipt arrives", async () => {
+  onchainTest("publishes a crypto fill only after the contract receipt arrives", async () => {
     const engine = new MatchingEngine(new WsHub());
-    engine.upsertWindow(
-      makeWindow({
-        ticker: "btc-5m-chain-confirmed",
-        seriesTicker: "btc-5m",
-        symbol: "BTC",
-        closeTsMs: Date.now() + 60_000,
-      }),
-    );
-    const maker = await engine.placeOrder("usr_mm_bot", {
-      market_ticker: "btc-5m-chain-confirmed",
-      outcome: "down",
-      action: "buy",
-      price: "0.48",
-      count: "100.00",
-      time_in_force: "good_till_canceled",
-      post_only: true,
-      client_order_id: "maker-chain-confirmed",
+    const window = makeWindow({
+      ticker: "btc-5m-chain-confirmed",
+      seriesTicker: "btc-5m",
+      symbol: "BTC",
+      closeTsMs: Date.now() + 60_000,
     });
-    const trader = engine.ensureUser({
-      userId: "usr_chain_confirmed",
-      username: "ChainConfirmed",
-      stellarAddress: "GCHAINCONFIRMEDTESTACCOUNT00000000000000000000001",
-      initialCashStroops: 1_000n * 10_000_000n,
-    });
+    engine.upsertWindow({ ...window, onchain_open_status: "confirmed" });
+    addOnchainAccount(engine, "usr_chain_maker", "C");
     let beginSettlement!: () => void;
     let confirmSettlement!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -191,6 +203,17 @@ describe("P2.1 labeled demo takes and fills", () => {
       await gate;
       return { txHash: "stellar-testnet-fill-hash", method: "mint_pair" };
     });
+    const maker = await engine.placeOrder("usr_chain_maker", {
+      market_ticker: "btc-5m-chain-confirmed",
+      outcome: "down",
+      action: "buy",
+      price: "0.48",
+      count: "100.00",
+      time_in_force: "good_till_canceled",
+      post_only: true,
+      client_order_id: "maker-chain-confirmed",
+    });
+    const trader = addOnchainAccount(engine, "usr_chain_taker", "D");
 
     const trade = engine.quickMarketTrade(trader.userId, {
       market_ticker: "btc-5m-chain-confirmed",
@@ -201,7 +224,7 @@ describe("P2.1 labeled demo takes and fills", () => {
 
     assert.equal(engine.getFillsForUser(trader.userId).length, 0);
     assert.throws(
-      () => engine.cancelOrder("usr_mm_bot", maker.order_id),
+      () => engine.cancelOrder("usr_chain_maker", maker.order_id),
       { code: "SETTLEMENT_PENDING" },
     );
 

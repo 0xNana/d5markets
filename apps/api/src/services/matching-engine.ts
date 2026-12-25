@@ -889,12 +889,15 @@ export class MatchingEngine {
       if (maker.status !== "resting" || maker.remainingCenti <= 0) continue;
       if (config.enableOnchainFillMirror && window.category === "crypto") {
         const makerUser = this.users.get(maker.userId);
-        if (!makerUser || !hasOnchainTradingSigner(makerUser) || !maker.vaultBacked) {
+        if (!makerUser || maker.vaultBacked !== order.vaultBacked) {
+          continue;
+        }
+        if (order.vaultBacked && !hasOnchainTradingSigner(makerUser)) {
           continue;
         }
         if (
           maker.action === "buy" &&
-          this.isVaultBackedCryptoOrder(makerUser, window) &&
+          maker.vaultBacked &&
           maker.heldVaultStroops <
             BigInt(maker.remainingCenti) * BigInt(maker.priceCents) * STROOPS_PER_CENT_PER_CENTI
         ) {

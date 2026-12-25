@@ -310,12 +310,13 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 - Required: `API_URL`, `WS_URL`, `MM_BOT_AUTH_SECRET`
 - Set `ENABLE_DEMO_TAKER=false` when chain-confirmed settlement is enabled; demo accounts cannot sign onchain fills.
 - `MM_LEVEL_SIZE` defaults to `1`, creating three quote levels per side. Production is set to `0.5` for the first `$20` faucet batch, with levels of `0.5`, `1`, and `1.5` contracts per side (about `$14` for all five windows). Restore size `1` after adding more collateral; the full five-window ladder needs about `$27` at that size.
-- The [Circle Testnet Faucet](https://faucet.circle.com/) currently sends up to `$20` USDC per address and network every two hours. The full five-window ladder therefore needs a second faucet request after the cooldown; a `$20` first request can still fund a reduced quote size.
-- The `D5_MarketMaker` classic account needs Circle Testnet USDC in its wallet and deposited into D5Vault before its quotes can rest. Its public Stellar address appears at `/trade-api/v1/social/users/D5_MarketMaker`; `vault_available` must be above zero. Run the first command to inspect balances and print the public address; run the second after funding to submit a Testnet deposit:
+- The [Circle Testnet Faucet](https://faucet.circle.com/) currently sends `$20` USDC per address and network every two hours. The first request covers the reduced quote size; a second request lets the maker restore the default `1` contract level size.
+- The `D5_MarketMaker` classic account needs Circle Testnet USDC in its wallet and deposited into D5Vault before its quotes can rest. Its public Stellar address appears at `/trade-api/v1/social/users/D5_MarketMaker`; `vault_available` must be above zero. Run the first command to inspect balances and print the public address. After the first `$20` faucet request, run the second with `20.00` to fund the current reduced quote size. After a second faucet request, run it with `7.00` to bring vault collateral to about `$27`, then restore `MM_LEVEL_SIZE=1`:
 
   ```sh
   railway run --service api --environment production -- pnpm --filter api exec tsx src/scripts/deposit-market-maker-vault.ts
-  railway run --service api --environment production -- pnpm --filter api exec tsx src/scripts/deposit-market-maker-vault.ts 30.00
+  railway run --service api --environment production -- pnpm --filter api exec tsx src/scripts/deposit-market-maker-vault.ts 20.00
+  railway run --service api --environment production -- pnpm --filter api exec tsx src/scripts/deposit-market-maker-vault.ts 7.00
   ```
 - `/health` keeps `ok` as process liveness and reports `quoteReady` separately, so a connected but unfunded market maker is not mistaken for active liquidity.
 
