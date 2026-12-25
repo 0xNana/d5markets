@@ -58,6 +58,8 @@ export interface PasskeyWalletResult {
 }
 
 const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
+const PASSKEY_SERVICE_TIMEOUT_MS = 20_000;
+const PASSKEY_CEREMONY_TIMEOUT_MS = 90_000;
 let activePasskeyAttempt: AbortController | null = null;
 
 function beginPasskeyAttempt(): AbortController {
@@ -80,6 +82,31 @@ export function cancelPasskeyAttempt(): void {
 function throwIfPasskeyAttemptAborted(signal: AbortSignal): void {
   if (signal.aborted) {
     throw new DOMException("Passkey request canceled.", "AbortError");
+  }
+}
+
+async function startPasskeyCeremony<T>(
+  start: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  throwIfPasskeyAttemptAborted(signal);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const cancelOnAbort = () => WebAuthnAbortService.cancelCeremony();
+  signal.addEventListener("abort", cancelOnAbort, { once: true });
+
+  try {
+    return await Promise.race([
+      start(),
+      new Promise<T>((_resolve, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error("Passkey request timed out. Retry from the browser profile where your D5 passkey is saved."));
+          WebAuthnAbortService.cancelCeremony();
+        }, PASSKEY_CEREMONY_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    signal.removeEventListener("abort", cancelOnAbort);
   }
 }
 
@@ -109,17 +136,38 @@ export function formatShortAddress(addr: string): string {
 }
 
 async function postJson<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
-  const data = (await res.json().catch(() => ({}))) as { message?: string } & T;
-  if (!res.ok) {
-    throw new Error(data.message ?? `HTTP ${res.status}`);
+  throwIfPasskeyAttemptAborted(signal);
+  const requestController = new AbortController();
+  let timedOut = false;
+  const abortRequest = () => requestController.abort(signal.reason);
+  signal.addEventListener("abort", abortRequest, { once: true });
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    requestController.abort(new DOMException("Passkey service request timed out.", "TimeoutError"));
+  }, PASSKEY_SERVICE_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: requestController.signal,
+    });
+    const data = (await res.json().catch((err: unknown) => {
+      if (requestController.signal.aborted) throw err;
+      return {};
+    })) as { message?: string } & T;
+    if (!res.ok) {
+      throw new Error(data.message ?? `HTTP ${res.status}`);
+    }
+    return data;
+  } catch (err) {
+    if (timedOut) throw new Error("The D5 passkey service did not respond in time. Try again.");
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    signal.removeEventListener("abort", abortRequest);
   }
-  return data;
 }
 
 function persistCredential(saved: SavedPasskey): void {
@@ -209,9 +257,10 @@ async function loginWithPasskey(
 
   throwIfPasskeyAttemptAborted(signal);
   onProgress?.("passkey");
-  const assertion: AuthenticationResponseJSON = await startAuthentication({
-    optionsJSON: optionsRes.options,
-  });
+  const assertion: AuthenticationResponseJSON = await startPasskeyCeremony(
+    () => startAuthentication({ optionsJSON: optionsRes.options }),
+    signal,
+  );
 
   onProgress?.("verifying");
   const verified = await postJson<{
@@ -277,9 +326,10 @@ async function registerPasskey(
 
   throwIfPasskeyAttemptAborted(signal);
   onProgress?.("passkey");
-  const attestation: RegistrationResponseJSON = await startRegistration({
-    optionsJSON: optionsRes.options,
-  });
+  const attestation: RegistrationResponseJSON = await startPasskeyCeremony(
+    () => startRegistration({ optionsJSON: optionsRes.options }),
+    signal,
+  );
 
   onProgress?.("verifying");
   const verified = await postJson<{
@@ -334,6 +384,11 @@ function isPasskeyCancellation(err: unknown): boolean {
   return message.includes("cancel") || message.includes("not allowed") || message.includes("abort");
 }
 
+function isUnknownPasskeyCredential(err: unknown): boolean {
+  const message = err instanceof Error ? err.message.toLowerCase() : "";
+  return message.includes("isn't registered") || message.includes("unknown passkey credential");
+}
+
 /**
  * Signs in with a verified WebAuthn passkey. When the smart-account factory is
  * configured, the verified credential is bound to a secp256r1 Soroban wallet.
@@ -350,6 +405,7 @@ export async function signInWithPasskey(
         return await loginWithPasskey(saved.credentialId, onProgress, controller.signal);
       } catch (err) {
         if (isPasskeyCancellation(err)) throw new Error("Passkey sign-in was cancelled.");
+        if (!isUnknownPasskeyCredential(err)) throw err;
       }
     }
 
@@ -389,7 +445,10 @@ export async function recoverSmartAccountWithPasskey(
     }, controller.signal);
     throwIfPasskeyAttemptAborted(controller.signal);
     onProgress?.("passkey");
-    const assertion = await startAuthentication({ optionsJSON: optionsRes.options });
+    const assertion = await startPasskeyCeremony(
+      () => startAuthentication({ optionsJSON: optionsRes.options }),
+      controller.signal,
+    );
 
     onProgress?.("verifying");
     const verified = await postJson<{
