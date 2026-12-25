@@ -597,14 +597,6 @@ export function createApiRouter(
       account: user.stellarAddress,
       requirements: [
         {
-          contextTarget: config.vaultContractId,
-          verifier: config.smartAccountWebauthnVerifier,
-        },
-        {
-          contextTarget: config.usdcSacContractId,
-          verifier: config.smartAccountWebauthnVerifier,
-        },
-        {
           contextTarget: config.marketSettlementContractId,
           verifier: config.smartAccountEd25519Verifier,
           publicKeyHex: parsed.data.public_key,
@@ -614,7 +606,7 @@ export function createApiRouter(
     if (!sessionRulesReady) {
       res.status(409).json({
         code: "SESSION_KEY_RULES_INCOMPLETE",
-        message: "The D5 smart-account authorization rules are not installed yet.",
+        message: "The D5 settlement session rule is not installed yet.",
       });
       return;
     }
@@ -718,9 +710,9 @@ export function createApiRouter(
       user.accountKind === "guest"
         ? null
         : await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
-    const onchainRulesReady =
-      user.accountKind === "smart-account" && user.sessionKeyPublic
-        ? await stellar.hasSmartAccountContextSigners({
+    const [vaultDepositRulesReady, settlementRuleReady] = await Promise.all([
+      user.accountKind === "smart-account"
+        ? stellar.hasSmartAccountContextSigners({
             account: user.stellarAddress,
             requirements: [
               {
@@ -731,6 +723,13 @@ export function createApiRouter(
                 contextTarget: config.usdcSacContractId,
                 verifier: config.smartAccountWebauthnVerifier,
               },
+            ],
+          })
+        : Promise.resolve(false),
+      user.accountKind === "smart-account" && user.sessionKeyPublic
+        ? stellar.hasSmartAccountContextSigners({
+            account: user.stellarAddress,
+            requirements: [
               {
                 contextTarget: config.marketSettlementContractId,
                 verifier: config.smartAccountEd25519Verifier,
@@ -738,7 +737,9 @@ export function createApiRouter(
               },
             ],
           })
-        : false;
+        : Promise.resolve(false),
+    ]);
+    const onchainRulesReady = vaultDepositRulesReady && settlementRuleReady;
     if (vault !== null) {
       engine.updateVaultState(user.userId, { vaultAvailableStroops: vault });
     }
@@ -758,6 +759,7 @@ export function createApiRouter(
           : user.cashStroops,
       ),
       session_key_ready: Boolean(user.sessionKeyPublic),
+      vault_deposit_rules_ready: vaultDepositRulesReady,
       onchain_rules_ready: onchainRulesReady,
     });
   });
