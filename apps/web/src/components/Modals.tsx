@@ -360,7 +360,9 @@ export function DepositModal() {
   const [depositAmount, setDepositAmount] = useState("10");
   const [depositStep, setDepositStep] = useState<DepositStep>("idle");
   const [lastTx, setLastTx] = useState<string | null>(null);
+  const [authorizationRecoveryAddress, setAuthorizationRecoveryAddress] = useState<string | null>(null);
   const activeTab = isLivePasskeyAccount ? "crypto" : (tab ?? "faucet");
+  const authorizationRecoveryNeeded = authorizationRecoveryAddress === user?.stellar_address;
 
   const {
     data: vaultInfo,
@@ -435,6 +437,36 @@ export function DepositModal() {
       await refetchVault().catch(() => undefined);
     } catch (err) {
       setDepositStep("idle");
+      const message = (err as Error).message;
+      if (message.includes("Error(Auth, InvalidAction)")) {
+        setAuthorizationRecoveryAddress(user.stellar_address);
+        setNotice(
+          "Stellar rejected this passkey authorization during simulation. No USDC moved. Set up deposit authorization, then retry.",
+        );
+      } else {
+        setNotice(message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAuthorizationRecovery = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { enableSmartAccountSessionKey } = await import("@/lib/smart-account");
+      await enableSmartAccountSessionKey(token);
+      const refreshed = await d5Api.getVault(token);
+      await refetchVault();
+      if (!refreshed.onchain_rules_ready) {
+        throw new Error(
+          "D5 deposit authorization is still incomplete. Approve each contract rule prompt, then retry.",
+        );
+      }
+      setAuthorizationRecoveryAddress(null);
+      setNotice("D5 deposit authorization is ready. Your wallet USDC is unchanged.");
+    } catch (err) {
       setNotice((err as Error).message);
     } finally {
       setBusy(false);
@@ -597,13 +629,21 @@ export function DepositModal() {
                       Retry
                     </button>
                   </div>
-                ) : vaultInfo && !vaultInfo.onchain_rules_ready ? (
+                ) : (vaultInfo && !vaultInfo.onchain_rules_ready) || authorizationRecoveryNeeded ? (
                   <div
                     id="vault-deposit-readiness"
                     role="status"
                     className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]"
                   >
-                    D5 deposit authorization is not ready. Sign out, sign back in with this passkey, and approve the three contract rule prompts. Your wallet USDC stays in your account until you deposit.
+                    D5 deposit authorization needs setup. Approve the three contract rule prompts with this passkey. Your wallet USDC stays in your account until you deposit.
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleAuthorizationRecovery()}
+                      className="ml-1 font-semibold text-[var(--ph-accent)] underline underline-offset-2 disabled:opacity-50"
+                    >
+                      {busy ? "Waiting for passkey…" : "Set up authorization"}
+                    </button>
                   </div>
                 ) : null}
                 <a
@@ -619,12 +659,12 @@ export function DepositModal() {
                   <input
                     value={depositAmount}
                     onChange={(e) => setDepositAmount(e.target.value)}
-                    disabled={busy || !vaultInfo?.onchain_rules_ready || vaultInfoError}
+                    disabled={busy || !vaultInfo?.onchain_rules_ready || authorizationRecoveryNeeded || vaultInfoError}
                     className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums"
                   />
                   <button
                     type="button"
-                    disabled={busy || !vaultInfo?.onchain_rules_ready || vaultInfoError}
+                    disabled={busy || !vaultInfo?.onchain_rules_ready || authorizationRecoveryNeeded || vaultInfoError}
                     onClick={() => void handleVaultDeposit()}
                     className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
                   >
@@ -634,7 +674,7 @@ export function DepositModal() {
                         ? "Unavailable"
                         : !vaultInfo
                           ? "Checking…"
-                          : vaultInfo.onchain_rules_ready
+                          : vaultInfo.onchain_rules_ready && !authorizationRecoveryNeeded
                             ? "Deposit"
                             : "Setup needed"}
                   </button>
