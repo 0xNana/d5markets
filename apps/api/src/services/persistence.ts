@@ -1,5 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 import type { MatchingEngine, EngineSnapshot } from "./matching-engine.js";
 import type { StoredPasskey, WebAuthnService } from "./webauthn.js";
@@ -477,47 +477,56 @@ export class PersistenceService {
           });
         }
 
-        for (const order of snapshot.orders) {
-          await tx.order.upsert({
-            where: { id: order.orderId },
-            create: {
-              id: order.orderId,
-              clientOrderId: order.clientOrderId,
-              userId: order.userId,
-              marketTicker: order.marketTicker,
-              outcome: order.outcome,
-              action: order.action,
-              priceCents: order.priceCents,
-              timeInForce: order.timeInForce,
-              postOnly: order.postOnly,
-              status: order.status,
-              countCenti: order.countCenti,
-              fillCenti: order.fillCenti,
-              remainingCenti: order.remainingCenti,
-              fillNotionalStroops: order.fillNotionalStroops,
-              feesPaidStroops: order.feesPaidStroops,
-              heldStroops: order.heldStroops,
-              heldVaultStroops: order.heldVaultStroops,
-              vaultBacked: order.vaultBacked,
-              heldContractsCenti: order.heldContractsCenti,
-              seq: order.seq,
-              isApiOrder: order.isApiOrder,
-              createdAt: new Date(order.createdTsMs),
-              updatedAt: new Date(order.updatedTsMs),
-            },
-            update: {
-              status: order.status,
-              fillCenti: order.fillCenti,
-              remainingCenti: order.remainingCenti,
-              fillNotionalStroops: order.fillNotionalStroops,
-              feesPaidStroops: order.feesPaidStroops,
-              heldStroops: order.heldStroops,
-              heldVaultStroops: order.heldVaultStroops,
-              vaultBacked: order.vaultBacked,
-              heldContractsCenti: order.heldContractsCenti,
-              updatedAt: new Date(order.updatedTsMs),
-            },
-          });
+        const orderBatchSize = 250;
+        for (let start = 0; start < snapshot.orders.length; start += orderBatchSize) {
+          const batch = snapshot.orders.slice(start, start + orderBatchSize);
+          const values = Prisma.join(
+            batch.map((order) => Prisma.sql`(
+              ${order.orderId},
+              ${order.clientOrderId},
+              ${order.userId},
+              ${order.marketTicker},
+              ${order.outcome},
+              ${order.action},
+              ${order.priceCents},
+              ${order.timeInForce},
+              ${order.postOnly},
+              ${order.status},
+              ${order.countCenti},
+              ${order.fillCenti},
+              ${order.remainingCenti},
+              ${order.fillNotionalStroops},
+              ${order.feesPaidStroops},
+              ${order.heldStroops},
+              ${order.heldVaultStroops},
+              ${order.vaultBacked},
+              ${order.heldContractsCenti},
+              ${order.seq},
+              ${order.isApiOrder},
+              ${new Date(order.createdTsMs)},
+              ${new Date(order.updatedTsMs)}
+            )`),
+          );
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO "Order" (
+              "id", "clientOrderId", "userId", "marketTicker", "outcome", "action",
+              "priceCents", "timeInForce", "postOnly", "status", "countCenti", "fillCenti",
+              "remainingCenti", "fillNotionalStroops", "feesPaidStroops", "heldStroops",
+              "heldVaultStroops", "vaultBacked", "heldContractsCenti", "seq", "isApiOrder",
+              "createdAt", "updatedAt"
+            ) VALUES ${values}
+            ON CONFLICT ("id") DO UPDATE SET
+              "status" = EXCLUDED."status",
+              "fillCenti" = EXCLUDED."fillCenti",
+              "remainingCenti" = EXCLUDED."remainingCenti",
+              "fillNotionalStroops" = EXCLUDED."fillNotionalStroops",
+              "feesPaidStroops" = EXCLUDED."feesPaidStroops",
+              "heldStroops" = EXCLUDED."heldStroops",
+              "heldVaultStroops" = EXCLUDED."heldVaultStroops",
+              "vaultBacked" = EXCLUDED."vaultBacked",
+              "heldContractsCenti" = EXCLUDED."heldContractsCenti",
+              "updatedAt" = EXCLUDED."updatedAt"
+          `);
         }
 
         for (const fill of snapshot.fills) {
