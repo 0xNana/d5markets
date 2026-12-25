@@ -9,6 +9,7 @@ export class PersistenceService {
   private flushing = false;
   private pending = false;
   private closed = false;
+  private flushRetryDelayMs = 0;
 
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -296,11 +297,11 @@ export class PersistenceService {
   scheduleFlush(engine: MatchingEngine, webauthn: WebAuthnService): void {
     if (this.closed) return;
     this.pending = true;
-    if (this.flushTimer) return;
+    if (this.flushing || this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flush(engine, webauthn);
-    }, 25);
+    }, Math.max(25, this.flushRetryDelayMs));
   }
 
   async flush(engine: MatchingEngine, webauthn: WebAuthnService): Promise<void> {
@@ -677,10 +678,14 @@ export class PersistenceService {
             update: {},
           });
         }
-      });
+      }, { maxWait: 10_000, timeout: 30_000 });
+      this.flushRetryDelayMs = 0;
     } catch (err) {
       console.error("[db] Persist flush failed:", err);
       this.pending = true;
+      this.flushRetryDelayMs = this.flushRetryDelayMs === 0
+        ? 1_000
+        : Math.min(this.flushRetryDelayMs * 2, 30_000);
     } finally {
       this.flushing = false;
       if (this.pending && !this.closed) {
