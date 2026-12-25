@@ -360,7 +360,7 @@ export function DepositModal() {
   const [depositAmount, setDepositAmount] = useState("10");
   const [depositStep, setDepositStep] = useState<DepositStep>("idle");
   const [lastTx, setLastTx] = useState<string | null>(null);
-  const activeTab = tab ?? (isLivePasskeyAccount ? "crypto" : "faucet");
+  const activeTab = isLivePasskeyAccount ? "crypto" : (tab ?? "faucet");
 
   const {
     data: vaultInfo,
