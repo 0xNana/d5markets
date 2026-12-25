@@ -313,7 +313,7 @@
                               "symbol": "lookback_records"
                             },
                             "val": {
-                              "u32": 24
+                              "u32": 20
                             }
                           },
                           {
@@ -337,7 +337,7 @@
                               "symbol": "min_samples"
                             },
                             "val": {
-                              "u32": 3
+                              "u32": 1
                             }
                           },
                           {
@@ -361,7 +361,7 @@
                               "symbol": "window_secs"
                             },
                             "val": {
-                              "u64": "60"
+                              "u64": "300"
                             }
                           }
                         ]

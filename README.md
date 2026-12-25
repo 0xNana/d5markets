@@ -255,6 +255,7 @@ Copy from `.env.example`. Never commit real secrets.
 | `D5_VAULT_CONTRACT_ID` | Deployed `D5Vault` |
 | `D5_ORACLE_GUARD_CONTRACT_ID` | Deployed `OracleGuard` |
 | `D5_MARKET_SETTLEMENT_CONTRACT_ID` | Deployed `MarketSettlement` |
+| `ORACLE_WINDOW_SECS` | OracleGuard SEP-40 history window; defaults to 300 seconds to cover Reflector's five-minute sample cadence |
 | `OPERATOR_SECRET_KEY` | Operator signer for window txs and the in-process x402 facilitator |
 | `MM_BOT_SECRET_KEY` | Classic market-maker account used to authorize `mint_pair` |
 | `SMART_ACCOUNT_WASM_HASH` | Passkey smart-account WASM hash |

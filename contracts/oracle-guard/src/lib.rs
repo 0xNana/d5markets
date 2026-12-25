@@ -136,12 +136,7 @@ fn scale_price(env: &Env, price: i128, from_decimals: u32, to_decimals: u32) -> 
     }
 }
 
-fn check_deviation(
-    env: &Env,
-    primary_price: i128,
-    secondary_price: i128,
-    max_deviation_bps: u32,
-) {
+fn check_deviation(env: &Env, primary_price: i128, secondary_price: i128, max_deviation_bps: u32) {
     if primary_price <= 0 || secondary_price <= 0 {
         panic_with_error!(env, OracleError::PriceUnavailable);
     }
@@ -198,7 +193,9 @@ impl OracleGuard {
             secondary_oracle,
             max_staleness_secs,
             max_deviation_bps,
-            window_secs: 60,
+            // Reflector publishes every five minutes. Include the previous
+            // boundary sample while the current sample is still arriving.
+            window_secs: 300,
             min_samples: 1,
             lookback_records: 20,
         };
@@ -524,7 +521,10 @@ mod test {
             Some(out)
         }
         pub fn decimals(env: Env) -> u32 {
-            env.storage().instance().get(&MockKey::Decimals).unwrap_or(8)
+            env.storage()
+                .instance()
+                .get(&MockKey::Decimals)
+                .unwrap_or(8)
         }
     }
 
@@ -555,15 +555,27 @@ mod test {
         let openai_asset = Sep40Asset::Other(openai_sym.clone());
         guard.configure_feed(&openai_sym, &openai_asset, &AggMode::Median, &4);
 
-        // Window [940, 1000] BTC samples (8 decimals): 100_000, 100_020, 100_040 -> mean 100_020.0000
+        // Window [700, 1000] BTC samples (8 decimals): 100_000, 100_020, 100_040 -> mean 100_020.0000
         primary.set_history(
             &btc_asset,
             &vec![
                 &env,
-                PriceData { price: 99_000_0000_0000, timestamp: 900 }, // outside 60s window
-                PriceData { price: 100_000_0000_0000, timestamp: 950 },
-                PriceData { price: 100_020_0000_0000, timestamp: 975 },
-                PriceData { price: 100_040_0000_0000, timestamp: 1000 },
+                PriceData {
+                    price: 99_000_0000_0000,
+                    timestamp: 699,
+                }, // outside 300s window
+                PriceData {
+                    price: 100_000_0000_0000,
+                    timestamp: 950,
+                },
+                PriceData {
+                    price: 100_020_0000_0000,
+                    timestamp: 975,
+                },
+                PriceData {
+                    price: 100_040_0000_0000,
+                    timestamp: 1000,
+                },
             ],
         );
         secondary.set_last(&btc_asset, &100_050_0000_0000, &998);
@@ -577,16 +589,69 @@ mod test {
             &openai_asset,
             &vec![
                 &env,
-                PriceData { price: 1_680_0000_0000, timestamp: 945 },
-                PriceData { price: 1_690_0000_0000, timestamp: 960 },
-                PriceData { price: 9_999_0000_0000, timestamp: 980 }, // spike
-                PriceData { price: 1_685_0000_0000, timestamp: 990 },
-                PriceData { price: 1_688_0000_0000, timestamp: 1000 },
+                PriceData {
+                    price: 1_680_0000_0000,
+                    timestamp: 945,
+                },
+                PriceData {
+                    price: 1_690_0000_0000,
+                    timestamp: 960,
+                },
+                PriceData {
+                    price: 9_999_0000_0000,
+                    timestamp: 980,
+                }, // spike
+                PriceData {
+                    price: 1_685_0000_0000,
+                    timestamp: 990,
+                },
+                PriceData {
+                    price: 1_688_0000_0000,
+                    timestamp: 1000,
+                },
             ],
         );
         secondary.set_last(&openai_asset, &1_688_0000_0000, &1000);
         let openai_price = guard.compute_window_price(&openai_sym, &1_000);
         assert_eq!(openai_price.price, 16_880_000); // 1,688.0000 (median of 5 sorted samples)
+    }
+
+    #[test]
+    fn test_five_minute_reflector_sample_is_available_at_boundary() {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().with_mut(|l| l.timestamp = 1_000);
+
+        let primary_id = env.register(MockSep40Oracle, ());
+        let primary = MockSep40OracleClient::new(&env, &primary_id);
+        primary.set_decimals(&8);
+        let secondary_id = env.register(MockSep40Oracle, ());
+        let secondary = MockSep40OracleClient::new(&env, &secondary_id);
+        secondary.set_decimals(&8);
+
+        let admin = Address::generate(&env);
+        let guard_id = env.register(OracleGuard, ());
+        let guard = OracleGuardClient::new(&env, &guard_id);
+        guard.initialize(&admin, &primary_id, &Some(secondary_id.clone()), &300, &200);
+
+        let btc_sym = Symbol::new(&env, "BTC");
+        let btc_asset = Sep40Asset::Other(btc_sym.clone());
+        guard.configure_feed(&btc_sym, &btc_asset, &AggMode::Twap, &4);
+        primary.set_history(
+            &btc_asset,
+            &vec![
+                &env,
+                PriceData {
+                    price: 100_000_0000_0000,
+                    timestamp: 700,
+                },
+            ],
+        );
+        secondary.set_last(&btc_asset, &100_000_0000_0000, &1_000);
+
+        let boundary_price = guard.compute_window_price(&btc_sym, &1_000);
+        assert_eq!(boundary_price.price, 1_000_000_000);
+        assert!(!boundary_price.is_fallback);
     }
 
     #[test]
