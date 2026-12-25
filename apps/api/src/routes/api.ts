@@ -1034,7 +1034,21 @@ function formatUserSummary(
 ) {
   const tier = getEloTier(user.elo);
   const livePasskeyAccount = user.accountKind === "passkey" || user.accountKind === "smart-account";
-  const liveVaultAccount = livePasskeyAccount || hasOnchainTradingSigner(user);
+  const onchainMarketMaker = hasOnchainTradingSigner(user);
+  const liveVaultAccount = livePasskeyAccount || onchainMarketMaker;
+  const onchainPositions = onchainMarketMaker ? engine.getPositionsForUser(user.userId) : null;
+  const onchainFills = onchainMarketMaker
+    ? engine.getFillsForUser(user.userId).filter((fill) => fill.onchain_status === "confirmed")
+    : null;
+  const settledOnchainPositions = onchainPositions?.filter((position) => position.settled_payout !== null);
+  const onchainRealizedPnl = onchainPositions?.reduce(
+    (sum, position) => sum + Number(position.realized_pnl),
+    0,
+  );
+  const onchainVolume = onchainFills?.reduce(
+    (sum, fill) => sum + Number(fill.price) * Number(fill.count),
+    0,
+  );
   return {
     user_id: user.userId,
     username: user.username,
@@ -1055,10 +1069,17 @@ function formatUserSummary(
     session_key_ready: Boolean(user.sessionKeyPublic),
     elo: user.elo,
     elo_tier: tier.label,
-    wins: user.wins,
-    losses: user.losses,
-    volume: user.volumeDollars.toFixed(2),
-    realized_pnl: stroopsToDollarsStr(user.realizedPnlStroops),
+    wins: settledOnchainPositions
+      ? settledOnchainPositions.filter((position) => Number(position.realized_pnl) >= 0).length
+      : user.wins,
+    losses: settledOnchainPositions
+      ? settledOnchainPositions.filter((position) => Number(position.realized_pnl) < 0).length
+      : user.losses,
+    volume: onchainVolume?.toFixed(2) ?? user.volumeDollars.toFixed(2),
+    realized_pnl:
+      onchainRealizedPnl !== undefined
+        ? onchainRealizedPnl.toFixed(2)
+        : stroopsToDollarsStr(user.realizedPnlStroops),
     reward_points: user.rewardPoints,
   };
 }
