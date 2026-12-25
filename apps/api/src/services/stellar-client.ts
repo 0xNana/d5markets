@@ -84,6 +84,10 @@ export class StellarClient {
   private lastPythUpdateMs = 0;
   private lastPythAttemptMs = 0;
   private pythUpdateInFlight: Promise<boolean> | null = null;
+  private sessionContextRuleCache = new Map<
+    string,
+    { expiresAtMs: number; rules: Record<string, unknown>[] }
+  >();
 
   constructor() {
     this.rpc = new RpcServer(config.stellarRpcUrl);
@@ -988,6 +992,265 @@ export class StellarClient {
     });
   }
 
+  async readSmartAccountContextRule(
+    account: string,
+    ruleId: number,
+  ): Promise<Record<string, unknown> | null> {
+    if (!isContractAddress(account) || !Number.isSafeInteger(ruleId) || ruleId < 0) {
+      return null;
+    }
+    const result = await this.simulateRead(account, "get_context_rule", [
+      nativeToScVal(ruleId, { type: "u32" }),
+    ]);
+    return result && typeof result === "object"
+      ? (result as Record<string, unknown>)
+      : null;
+  }
+
+  async hasSmartAccountContextSigner(params: {
+    account: string;
+    contextTarget: string;
+    verifier: string;
+    publicKeyHex?: string;
+  }): Promise<boolean> {
+    if (!isContractAddress(params.account) || !isContractAddress(params.contextTarget)) {
+      return false;
+    }
+    const count = Number(
+      await this.simulateRead(params.account, "get_context_rules_count", []),
+    );
+    if (!Number.isSafeInteger(count) || count < 1 || count > 128) return false;
+    const rules = (
+      await Promise.all(
+        Array.from({ length: count }, async (_, id) =>
+          this.readSmartAccountContextRule(params.account, id),
+        ),
+      )
+    ).filter((rule): rule is Record<string, unknown> => rule !== null);
+    return rules.some(
+      (rule) =>
+        ruleCallContractTarget(rule) === params.contextTarget &&
+        Array.isArray(rule.signers) &&
+        rule.signers.some((signer) =>
+          isExternalSigner(signer, params.verifier, params.publicKeyHex),
+        ),
+    );
+  }
+
+  private async resolveSessionContextRuleIds(
+    entry: xdr.SorobanAuthorizationEntry,
+    signer: AuthSigner,
+  ): Promise<number[]> {
+    if (!signer.sessionPublicKey || !isContractAddress(signer.address)) {
+      throw new Error("Session signer metadata is incomplete");
+    }
+    const contexts = authorizationCallContexts(entry);
+    if (contexts.length === 0) {
+      throw new Error("Session authorization has no contract call context");
+    }
+    const cacheKey = `${signer.address}:${signer.sessionPublicKey}`;
+    let cached = this.sessionContextRuleCache.get(cacheKey);
+    if (!cached || cached.expiresAtMs <= Date.now()) {
+      const countValue = await this.simulateRead(
+        signer.address,
+        "get_context_rules_count",
+        [],
+      );
+      const count = Number(countValue);
+      if (!Number.isSafeInteger(count) || count < 1 || count > 128) {
+        throw new Error("Session authorization rule count is invalid");
+      }
+      const rules = (
+        await Promise.all(
+          Array.from({ length: count }, async (_, id) =>
+            this.readSmartAccountContextRule(signer.address, id),
+          ),
+        )
+      ).filter((rule): rule is Record<string, unknown> => rule !== null);
+      cached = { expiresAtMs: Date.now() + 30_000, rules };
+      this.sessionContextRuleCache.set(cacheKey, cached);
+    }
+
+    const sessionRules = cached.rules.filter((rule) =>
+      ruleContainsExternalSigner(
+        rule,
+        config.smartAccountEd25519Verifier,
+        signer.sessionPublicKey!,
+      ),
+    );
+    return contexts.map((contextTarget) => {
+      const specific = sessionRules.filter(
+        (rule) => ruleCallContractTarget(rule) === contextTarget,
+      );
+      if (specific.length === 1) return Number(specific[0]!.id);
+      if (specific.length > 1) {
+        throw new Error(`Multiple session rules match ${contextTarget}`);
+      }
+      const defaults = sessionRules.filter(isDefaultContextRule);
+      if (defaults.length === 1) return Number(defaults[0]!.id);
+      throw new Error(`No session rule authorizes ${contextTarget}`);
+    });
+  }
+
+  async submitSessionKeyRuleRepair(params: {
+    account: string;
+    sessionKeyPublic: string;
+    sessionSecretEnc: string;
+    func: string;
+    auth: string[];
+  }): Promise<ConfirmedTx | null> {
+    if (
+      !isContractAddress(params.account) ||
+      !/^[0-9a-f]{64}$/i.test(params.sessionKeyPublic) ||
+      params.auth.length !== 1
+    ) {
+      return null;
+    }
+
+    let func: xdr.HostFunction;
+    let entry: xdr.SorobanAuthorizationEntry;
+    try {
+      func = xdr.HostFunction.fromXDR(params.func, "base64");
+      entry = xdr.SorobanAuthorizationEntry.fromXDR(params.auth[0]!, "base64");
+    } catch {
+      return null;
+    }
+    if (func.type !== "hostFunctionTypeInvokeContract" || authEntryAddress(entry) !== params.account) {
+      return null;
+    }
+
+    const invocation = func.invokeContract;
+    let invocationTarget: string;
+    try {
+      invocationTarget = Address.fromScAddress(invocation.contractAddress).toString();
+    } catch {
+      return null;
+    }
+    if (
+      invocationTarget !== params.account ||
+      invocation.functionName.toString() !== "add_context_rule" ||
+      entry.rootInvocation.subInvocations.length !== 0
+    ) {
+      return null;
+    }
+    const root = entry.rootInvocation.function;
+    if (root.type !== "sorobanAuthorizedFunctionTypeContractFn") return null;
+    const rootCall = root.contractFn;
+    if (
+      Address.fromScAddress(rootCall.contractAddress).toString() !== params.account ||
+      rootCall.functionName.toString() !== invocation.functionName.toString() ||
+      !sameScValArgs(rootCall.args, invocation.args)
+    ) {
+      return null;
+    }
+
+    const defaultRule = await this.readSmartAccountContextRule(params.account, 0);
+    if (
+      !defaultRule ||
+      Number(defaultRule.id) !== 0 ||
+      !isDefaultContextRule(defaultRule) ||
+      !isEmptyCollection(defaultRule.policies)
+    ) {
+      return null;
+    }
+    const defaultSigners = Array.isArray(defaultRule.signers) ? defaultRule.signers : [];
+    const sessionSignerMatches = defaultSigners.some((signer) =>
+      isExternalSigner(signer, config.smartAccountEd25519Verifier, params.sessionKeyPublic),
+    );
+    const passkeySigner = defaultSigners.find((signer) =>
+      isExternalSigner(signer, config.smartAccountWebauthnVerifier),
+    );
+    if (!sessionSignerMatches || !passkeySigner) return null;
+
+    const args = invocation.args.map((arg) => scValToNative(arg));
+    if (args.length !== 5) return null;
+    const contextTarget = nativeCallContractTarget(args[0]);
+    const expectedName =
+      contextTarget === config.vaultContractId
+        ? "D5 Vault passkey"
+        : contextTarget === config.usdcSacContractId
+          ? "D5 USDC passkey"
+          : contextTarget === config.marketSettlementContractId
+            ? "D5 settlement session"
+            : null;
+    if (
+      !expectedName ||
+      args[1] !== expectedName ||
+      args[2] !== null ||
+      !isEmptyCollection(args[4])
+    ) {
+      return null;
+    }
+    const requestedSigners = Array.isArray(args[3]) ? args[3] : [];
+    if (requestedSigners.length !== 1) return null;
+    if (contextTarget === config.marketSettlementContractId) {
+      if (
+        !isExternalSigner(
+          requestedSigners[0],
+          config.smartAccountEd25519Verifier,
+          params.sessionKeyPublic,
+        )
+      ) {
+        return null;
+      }
+    } else if (!sameNativeSigner(requestedSigners[0], passkeySigner)) {
+      return null;
+    }
+
+    const ruleCount = Number(
+      await this.simulateRead(params.account, "get_context_rules_count", []),
+    );
+    if (!Number.isSafeInteger(ruleCount) || ruleCount < 1 || ruleCount > 128) {
+      return null;
+    }
+    const existingRules = await Promise.all(
+      Array.from({ length: ruleCount }, async (_, id) =>
+        this.readSmartAccountContextRule(params.account, id),
+      ),
+    );
+    if (
+      existingRules.some(
+        (rule) => rule !== null && ruleCallContractTarget(rule) === contextTarget,
+      )
+    ) {
+      return null;
+    }
+
+    const credentials = entry.credentials;
+    const expiration =
+      credentials.type === "sorobanCredentialsAddress"
+        ? credentials.address.signatureExpirationLedger
+        : credentials.type === "sorobanCredentialsAddressV2"
+          ? credentials.addressV2.signatureExpirationLedger
+          : null;
+    if (!expiration || expiration <= 0) return null;
+
+    try {
+      const secret = decryptSecret(params.sessionSecretEnc);
+      const ed25519 = Ed25519Signer.fromSecret(
+        secret,
+        config.smartAccountEd25519Verifier,
+      );
+      if (Buffer.from(ed25519.publicKey).toString("hex") !== params.sessionKeyPublic.toLowerCase()) {
+        return null;
+      }
+      const scheme =
+        KNOWN_AUTH_DIGEST_SCHEMES[config.smartAccountWasmHash.toLowerCase()] ??
+        "preimage-v1";
+      const signed = await signAuthEntryWithSigners(entry, [ed25519], {
+        networkPassphrase: config.stellarNetworkPassphrase,
+        authDigestScheme: scheme,
+        contextRuleIds: [0],
+        expiration,
+      });
+      const confirmed = await this.submitRelayerFuncAuth(func.toXdr("base64"), [signed.toXdr("base64")]);
+      this.sessionContextRuleCache.delete(`${params.account}:${params.sessionKeyPublic}`);
+      return confirmed;
+    } catch {
+      return null;
+    }
+  }
+
   private async simulateRead(
     contractId: string,
     method: string,
@@ -1065,7 +1328,14 @@ export class StellarClient {
             return null;
           }
           signedAuth.push(
-            await signAuthEntryForAddress(entry, signer, expiration),
+            await signAuthEntryForAddress(
+              entry,
+              signer,
+              expiration,
+              signer.sessionSecretEnc && signer.sessionPublicKey
+                ? await this.resolveSessionContextRuleIds(entry, signer)
+                : [0],
+            ),
           );
         }
 
@@ -1127,6 +1397,7 @@ export interface AuthSigner {
   address: string;
   classicSecret?: string;
   sessionSecretEnc?: string | null;
+  sessionPublicKey?: string | null;
 }
 
 function isOnchainAddress(value: string): boolean {
@@ -1158,6 +1429,7 @@ async function signAuthEntryForAddress(
   entry: xdr.SorobanAuthorizationEntry,
   signer: AuthSigner,
   expiration: number,
+  contextRuleIds: number[],
 ): Promise<xdr.SorobanAuthorizationEntry> {
   if (
     signer.classicSecret?.startsWith("S") &&
@@ -1182,7 +1454,7 @@ async function signAuthEntryForAddress(
     return signAuthEntryWithSigners(entry, [ed25519], {
       networkPassphrase: config.stellarNetworkPassphrase,
       authDigestScheme: scheme,
-      contextRuleIds: [0],
+      contextRuleIds,
       expiration,
     });
   }
@@ -1191,4 +1463,139 @@ async function signAuthEntryForAddress(
 
 function scvEnum(variant: string): xdr.ScVal {
   return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(variant)]);
+}
+
+function sameScValArgs(left: xdr.ScVal[], right: xdr.ScVal[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value.toXdr("base64") === right[index]!.toXdr("base64"))
+  );
+}
+
+function authorizationCallContexts(entry: xdr.SorobanAuthorizationEntry): string[] {
+  const contexts: string[] = [];
+  const visit = (invocation: xdr.SorobanAuthorizedInvocation): void => {
+    const fn = invocation.function;
+    if (fn.type === "sorobanAuthorizedFunctionTypeContractFn") {
+      contexts.push(Address.fromScAddress(fn.contractFn.contractAddress).toString());
+    }
+    for (const child of invocation.subInvocations) visit(child);
+  };
+  visit(entry.rootInvocation);
+  return contexts;
+}
+
+function isDefaultContextRule(rule: Record<string, unknown>): boolean {
+  const context = rule.context_type;
+  if (Array.isArray(context)) return context[0] === "Default";
+  return Boolean(context && typeof context === "object" && (context as { tag?: unknown }).tag === "Default");
+}
+
+function ruleCallContractTarget(rule: Record<string, unknown>): string | null {
+  const context = rule.context_type;
+  if (Array.isArray(context)) {
+    return context[0] === "CallContract" && typeof context[1] === "string"
+      ? context[1]
+      : null;
+  }
+  if (context && typeof context === "object") {
+    const typed = context as { tag?: unknown; values?: unknown[] };
+    return typed.tag === "CallContract" && typeof typed.values?.[0] === "string"
+      ? typed.values[0]
+      : null;
+  }
+  return null;
+}
+
+function nativeCallContractTarget(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    return value[0] === "CallContract" && typeof value[1] === "string"
+      ? value[1]
+      : null;
+  }
+  if (value && typeof value === "object") {
+    const typed = value as { tag?: unknown; values?: unknown[] };
+    return typed.tag === "CallContract" && typeof typed.values?.[0] === "string"
+      ? typed.values[0]
+      : null;
+  }
+  return null;
+}
+
+function ruleContainsExternalSigner(
+  rule: Record<string, unknown>,
+  verifier: string,
+  publicKeyHex: string,
+): boolean {
+  return (
+    Array.isArray(rule.signers) &&
+    rule.signers.some((signer) => isExternalSigner(signer, verifier, publicKeyHex))
+  );
+}
+
+function isExternalSigner(
+  signer: unknown,
+  verifier: string,
+  publicKeyHex?: string,
+): boolean {
+  const parts = signerParts(signer);
+  if (!parts || parts.verifier !== verifier) return false;
+  return publicKeyHex === undefined || bytesToHex(parts.keyData) === publicKeyHex.toLowerCase();
+}
+
+function sameNativeSigner(left: unknown, right: unknown): boolean {
+  const leftParts = signerParts(left);
+  const rightParts = signerParts(right);
+  return Boolean(
+    leftParts &&
+      rightParts &&
+      leftParts.verifier === rightParts.verifier &&
+      bytesToHex(leftParts.keyData) === bytesToHex(rightParts.keyData),
+  );
+}
+
+function signerParts(
+  signer: unknown,
+): { verifier: string; keyData: Uint8Array } | null {
+  let tag: unknown;
+  let verifier: unknown;
+  let keyData: unknown;
+  if (Array.isArray(signer)) {
+    [tag, verifier, keyData] = signer;
+  } else if (signer && typeof signer === "object") {
+    const typed = signer as { tag?: unknown; values?: unknown[] };
+    tag = typed.tag;
+    verifier = typed.values?.[0];
+    keyData = typed.values?.[1];
+  }
+  const bytes = toUint8Array(keyData);
+  if (tag !== "External" || typeof verifier !== "string" || !bytes) return null;
+  return { verifier, keyData: bytes };
+}
+
+function toUint8Array(value: unknown): Uint8Array | null {
+  if (value instanceof Uint8Array) return value;
+  if (Array.isArray(value) && value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
+    return Uint8Array.from(value as number[]);
+  }
+  if (value && typeof value === "object") {
+    const numericEntries = Object.entries(value)
+      .filter(([key]) => /^\d+$/.test(key))
+      .sort(([left], [right]) => Number(left) - Number(right));
+    if (numericEntries.length > 0 && numericEntries.every(([, byte]) => Number.isInteger(byte))) {
+      return Uint8Array.from(numericEntries.map(([, byte]) => Number(byte)));
+    }
+  }
+  return null;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function isEmptyCollection(value: unknown): boolean {
+  if (value instanceof Map) return value.size === 0;
+  if (Array.isArray(value)) return value.length === 0;
+  if (value && typeof value === "object") return Object.keys(value).length === 0;
+  return value === null || value === undefined;
 }

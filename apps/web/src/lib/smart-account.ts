@@ -5,6 +5,8 @@ import {
   LocalStorageAdapter,
   SmartAccountKit,
   createEd25519Signer,
+  createCallContractContext,
+  createWebAuthnSigner,
 } from "smart-account-kit";
 import type { WalletBirthProvenance } from "@d5markets/shared";
 import { API_BASE, d5Api } from "./api";
@@ -26,6 +28,12 @@ const ED25519_VERIFIER =
 const VAULT_ID =
   process.env.NEXT_PUBLIC_D5_VAULT_CONTRACT_ID ??
   "CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6";
+const USDC_ID =
+  process.env.NEXT_PUBLIC_USDC_CONTRACT_ID ??
+  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+const MARKET_SETTLEMENT_ID =
+  process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID ??
+  "CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6";
 const RELAYER_URL =
   process.env.NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL ?? `${API_BASE}/trade-api/v1/relayer`;
 
@@ -243,12 +251,137 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
   }
   const prepared = await d5Api.prepareSessionKey(token);
   const signer = createEd25519Signer(prepared.verifier, hexToBytes(prepared.public_key));
-  const tx = await kit.signers.addBatch(0, [signer]);
-  const submitted = await kit.signAndSubmitAdmin(tx);
-  if (!submitted.success) {
-    throw new Error(submitted.error.message);
+
+  const rules = await kit.rules.list();
+  const defaultRule = rules.find((rule) => rule.id === 0);
+  if (!defaultRule) {
+    throw new Error("The smart account default authorization rule could not be read.");
   }
+  const credentialId = kit.credentialId;
+  const credential = credentialId
+    ? await smartAccountStorage.get(credentialId)
+    : null;
+  if (!credentialId || !credential) {
+    throw new Error("The connected passkey signer could not be read from this device.");
+  }
+  const passkeySigner = createWebAuthnSigner(
+    WEBAUTHN_VERIFIER,
+    credential.publicKey,
+    credentialId,
+  );
+  if (!defaultRule.signers.some((existing) => sameExternalSigner(existing, passkeySigner))) {
+    throw new Error("The connected passkey is not authorized by the smart account default rule.");
+  }
+
+  const hasSessionKeyOnDefault = defaultRule.signers.some((existing) =>
+    sameExternalSigner(existing, signer),
+  );
+  const hasUnexpectedEd25519Signer = defaultRule.signers.some(
+    (existing) =>
+      existing.tag === "External" &&
+      existing.values[0] === prepared.verifier &&
+      !sameExternalSigner(existing, signer),
+  );
+  if (hasUnexpectedEd25519Signer) {
+    throw new Error(
+      "This smart account has a different session key on its default rule. Reconnect the account before enabling trading.",
+    );
+  }
+
+  // Contract-scoped rules let the passkey handle deposits while the backend
+  // session key is limited to MarketSettlement calls.
+  const ruleSpecs = [
+    {
+      target: VAULT_ID,
+      name: "D5 Vault passkey",
+      signers: [passkeySigner],
+    },
+    {
+      target: USDC_ID,
+      name: "D5 USDC passkey",
+      signers: [passkeySigner],
+    },
+    {
+      target: MARKET_SETTLEMENT_ID,
+      name: "D5 settlement session",
+      signers: [signer],
+    },
+  ];
+
+  for (const spec of ruleSpecs) {
+    const exists = rules.some(
+      (rule) =>
+        rule.context_type.tag === "CallContract" &&
+        rule.context_type.values[0] === spec.target &&
+        rule.signers.length === spec.signers.length &&
+        spec.signers.every((wanted) =>
+          rule.signers.some((existing) => sameExternalSigner(existing, wanted)),
+        ),
+    );
+    if (exists) continue;
+    if (spec.signers.length !== 1) {
+      throw new Error(
+        `The passkey signer for ${spec.name} could not be read from the default rule.`,
+      );
+    }
+
+    const tx = await kit.rules.add(
+      createCallContractContext(spec.target),
+      spec.name,
+      spec.signers,
+      new Map(),
+    );
+    if (hasSessionKeyOnDefault) {
+      await submitCoSignedSessionAdmin(token, tx);
+    } else {
+      const submitted = await kit.signAndSubmitAdmin(tx);
+      if (!submitted.success) {
+        throw new Error(submitted.error.message);
+      }
+    }
+  }
+
   await d5Api.confirmSessionKey(token, prepared.public_key);
+}
+
+async function submitCoSignedSessionAdmin(
+  token: string,
+  transaction: Awaited<ReturnType<SmartAccountKit["rules"]["add"]>>,
+): Promise<void> {
+  const kit = getSmartAccountKit();
+  const signed = await kit.signAdmin(transaction, {
+    resolveContextRuleIds: () => [0],
+  });
+  const operation = signed.built?.operations[0];
+  if (!operation || operation.type !== "invokeHostFunction") {
+    throw new Error("The smart-account repair call was not an invoke operation.");
+  }
+  const auth = operation.auth ?? [];
+  if (auth.length !== 1) {
+    throw new Error("The smart-account repair call did not contain one authorization.");
+  }
+  const submitted = await d5Api.submitSessionKeyAdminAction(token, {
+    func: operation.func.toXdr("base64"),
+    auth: auth.map((entry) => entry.toXdr("base64")),
+  });
+  if (!submitted.tx_hash) {
+    throw new Error("The smart-account repair transaction was not confirmed.");
+  }
+}
+
+function sameExternalSigner(
+  left: { tag: string; values: readonly unknown[] },
+  right: { tag: string; values: readonly unknown[] },
+): boolean {
+  if (left.tag !== "External" || right.tag !== "External") return false;
+  if (left.values[0] !== right.values[0]) return false;
+  const leftBytes = left.values[1];
+  const rightBytes = right.values[1];
+  if (!(leftBytes instanceof Uint8Array) || !(rightBytes instanceof Uint8Array)) {
+    return false;
+  }
+  if (leftBytes.length !== rightBytes.length) return false;
+  return leftBytes.every((byte, index) => byte === rightBytes[index]);
 }
 
 export async function depositVaultWithPasskey(amountDollars: number): Promise<string> {

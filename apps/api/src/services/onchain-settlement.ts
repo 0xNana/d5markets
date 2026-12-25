@@ -221,7 +221,11 @@ export class OnchainSettlementService {
       return null;
     }
     if (isContractAddress(user.stellarAddress) && user.sessionKeySecretEnc) {
-      return { address: user.stellarAddress, sessionSecretEnc: user.sessionKeySecretEnc };
+      return {
+        address: user.stellarAddress,
+        sessionSecretEnc: user.sessionKeySecretEnc,
+        sessionPublicKey: user.sessionKeyPublic,
+      };
     }
     return null;
   }

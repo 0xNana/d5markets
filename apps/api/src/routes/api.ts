@@ -68,6 +68,15 @@ export function createApiRouter(
     keyPrefix: "auth-passkey-verify",
     store: rateLimitStore,
   });
+  const sessionKeyAdminLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 12,
+    message: "Too many smart-account recovery transactions. Try again shortly.",
+    keyPrefix: "session-key-admin-action",
+    store: rateLimitStore,
+    keyFromRequest: (req) =>
+      (req as AuthedRequest).auth?.userId ?? req.ip ?? "unknown",
+  });
   const guestAuthLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     max: 10,
@@ -492,26 +501,120 @@ export function createApiRouter(
       });
       return;
     }
-    const generated = generateSessionKeypair();
-    engine.setSessionKey(user.userId, generated.publicKeyHex, encryptSecret(generated.secret));
+    let publicKey = user.sessionKeyPublic;
+    if (!publicKey || !user.sessionKeySecretEnc) {
+      const generated = generateSessionKeypair();
+      publicKey = generated.publicKeyHex;
+      engine.setSessionKey(user.userId, publicKey, encryptSecret(generated.secret));
+    }
     res.json({
-      public_key: generated.publicKeyHex,
+      public_key: publicKey,
       verifier: config.smartAccountEd25519Verifier,
-      note: "Add this Ed25519 public key as a signer on the smart account default rule, then confirm.",
+      note: "Use this Ed25519 signer only in the D5 MarketSettlement context rule, then confirm.",
     });
   });
 
-  router.post("/auth/session-key/confirm", requireAuth("trade"), (req: AuthedRequest, res) => {
+  router.post(
+    "/auth/session-key/admin-action",
+    requireAuth("trade"),
+    sessionKeyAdminLimiter,
+    async (req: AuthedRequest, res) => {
+      const user = engine.requireUser(req.auth!.userId);
+      if (
+        user.accountKind !== "smart-account" ||
+        !user.sessionKeyPublic ||
+        !user.sessionKeySecretEnc
+      ) {
+        res.status(400).json({
+          code: "SESSION_KEY_NOT_READY",
+          message: "The smart-account session key is not available for recovery.",
+        });
+        return;
+      }
+      const func = typeof req.body?.func === "string" ? req.body.func : null;
+      const auth = Array.isArray(req.body?.auth) ? req.body.auth : null;
+      if (
+        !func ||
+        func.length > 24_000 ||
+        !auth ||
+        auth.length !== 1 ||
+        typeof auth[0] !== "string" ||
+        auth[0].length > 12_000
+      ) {
+        res.status(400).json({
+          code: "BAD_REQUEST",
+          message: "A signed smart-account rule update is required.",
+        });
+        return;
+      }
+      try {
+        const confirmed = await stellar.submitSessionKeyRuleRepair({
+          account: user.stellarAddress,
+          sessionKeyPublic: user.sessionKeyPublic,
+          sessionSecretEnc: user.sessionKeySecretEnc,
+          func,
+          auth: auth as string[],
+        });
+        if (!confirmed) {
+          res.status(422).json({
+            code: "SESSION_KEY_RULE_REPAIR_REJECTED",
+            message: "The signed rule update did not match this account's D5 session-key repair.",
+          });
+          return;
+        }
+        res.json({ tx_hash: confirmed.hash, status: "confirmed" });
+      } catch {
+        res.status(502).json({
+          code: "SESSION_KEY_RULE_REPAIR_FAILED",
+          message: "Stellar did not confirm the smart-account rule update. Retry once the network is healthy.",
+        });
+      }
+    },
+  );
+
+  router.post("/auth/session-key/confirm", requireAuth("trade"), async (req: AuthedRequest, res) => {
     const parsed = ConfirmSessionKeySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
       return;
     }
     const user = engine.requireUser(req.auth!.userId);
+    if (user.accountKind !== "smart-account") {
+      res.status(400).json({
+        code: "SMART_ACCOUNT_REQUIRED",
+        message: "Session-key rules are only available to passkey smart accounts.",
+      });
+      return;
+    }
     if (user.sessionKeyPublic !== parsed.data.public_key) {
       res.status(400).json({
         code: "SESSION_KEY_MISMATCH",
         message: "Confirmed public key does not match the prepared session key.",
+      });
+      return;
+    }
+    const [vaultPasskeyRule, usdcPasskeyRule, settlementSessionRule] = await Promise.all([
+      stellar.hasSmartAccountContextSigner({
+        account: user.stellarAddress,
+        contextTarget: config.vaultContractId,
+        verifier: config.smartAccountWebauthnVerifier,
+      }),
+      stellar.hasSmartAccountContextSigner({
+        account: user.stellarAddress,
+        contextTarget: config.usdcSacContractId,
+        verifier: config.smartAccountWebauthnVerifier,
+      }),
+      stellar.hasSmartAccountContextSigner({
+        account: user.stellarAddress,
+        contextTarget: config.marketSettlementContractId,
+        verifier: config.smartAccountEd25519Verifier,
+        publicKeyHex: parsed.data.public_key,
+      }),
+    ]);
+    if (!vaultPasskeyRule || !usdcPasskeyRule || !settlementSessionRule) {
+      res.status(409).json({
+        code: "SESSION_KEY_RULES_INCOMPLETE",
+        message: "The D5 smart-account authorization rules are not installed yet.",
       });
       return;
     }

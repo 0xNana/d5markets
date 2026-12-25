@@ -371,6 +371,16 @@ export const d5Api = {
       token,
     ),
 
+  submitSessionKeyAdminAction: (
+    token: string,
+    payload: { func: string; auth: string[] },
+  ) =>
+    apiFetch<{ tx_hash: string; status: "confirmed" }>(
+      "/trade-api/v1/auth/session-key/admin-action",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    ),
+
   confirmSessionKey: (token: string, public_key: string) =>
     apiFetch<{ session_key_ready: boolean; user: UserSummary }>(
       "/trade-api/v1/auth/session-key/confirm",
