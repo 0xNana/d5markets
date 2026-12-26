@@ -144,6 +144,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     user?.account_kind === "passkey" ||
     user?.account_kind === "smart-account" ||
     user?.stellar_address.startsWith("C");
+  const hasSmartAccount = Boolean(
+    user &&
+      (user.account_kind === "smart-account" || user.stellar_address.startsWith("C")),
+  );
   const token = useD5Store((s) => s.token);
   const theme = useD5Store((s) => s.theme);
   const setTheme = useD5Store((s) => s.setTheme);
@@ -179,6 +183,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     queryKey: ["sidebar-leaderboard", boardMode],
     queryFn: () => d5Api.getLeaderboard(boardMode),
     enabled: !isStandalone && sideTab === "leaderboard",
+    refetchInterval: 15_000,
+  });
+
+  const { data: vaultInfo, isError: vaultInfoError } = useQuery({
+    queryKey: ["vault", user?.user_id],
+    queryFn: () => d5Api.getVault(token!),
+    enabled: Boolean(token && hasSmartAccount),
+    staleTime: 5_000,
     refetchInterval: 15_000,
   });
 
@@ -777,17 +789,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="px-2.5 py-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-xs flex items-center gap-2 transition"
                 title={
                   isLivePasskeyAccount
-                    ? "D5Vault USDC available to trade"
+                    ? "D5Vault USDC is available to trade. Wallet USDC must be deposited into D5Vault first."
                     : "Demo cash available to trade"
                 }
               >
                 <span className="flex flex-col items-start leading-none">
                   <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
-                    {isLivePasskeyAccount ? "USDC available" : "Demo cash"}
+                    {isLivePasskeyAccount ? "D5Vault · available" : "Demo cash"}
                   </span>
                   <span className="font-semibold text-[var(--ph-profit)] tabular-nums mt-0.5">
                     ${user.buying_power}
                   </span>
+                  {hasSmartAccount && (
+                    <span className="text-[9px] text-[var(--ph-muted)] mt-1">
+                      {vaultInfoError
+                        ? "Wallet unavailable"
+                        : vaultInfo
+                          ? `Wallet $${vaultInfo.wallet_usdc ?? "unavailable"}${vaultInfo.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0 ? " · not deposited" : ""}`
+                          : "Wallet checking…"}
+                    </span>
+                  )}
                 </span>
               </button>
 

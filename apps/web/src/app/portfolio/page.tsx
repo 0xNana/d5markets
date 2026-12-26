@@ -45,6 +45,18 @@ export default function PortfolioPage() {
     queryFn: () => d5Api.getX402Info(),
   });
 
+  const { data: vaultInfo, isError: vaultInfoError } = useQuery({
+    queryKey: ["vault", user?.user_id],
+    queryFn: () => d5Api.getVault(token!),
+    enabled: Boolean(
+      token &&
+        user &&
+        (user.account_kind === "smart-account" || user.stellar_address.startsWith("C")),
+    ),
+    staleTime: 5_000,
+    refetchInterval: 15_000,
+  });
+
   if (!user || !token) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
@@ -160,21 +172,33 @@ export default function PortfolioPage() {
               ${user.buying_power}
             </div>
             {hasSmartAccount && (
-              <div className="text-[11px] text-[var(--ph-accent)]">
-                D5Vault USDC ${user.vault_available ?? "0.00"}
-                {user.last_vault_tx && (
-                  <>
-                    {" · "}
-                    <a
-                      className="underline"
-                      href={`https://stellar.expert/explorer/testnet/tx/${user.last_vault_tx}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      vault tx
-                    </a>
-                  </>
-                )}
+              <div className="space-y-0.5 text-[11px]">
+                <div className="text-[var(--ph-accent)]">
+                  D5Vault total ${vaultInfo?.vault_available ?? user.vault_available ?? "0.00"}
+                  {user.last_vault_tx && (
+                    <>
+                      {" · "}
+                      <a
+                        className="underline"
+                        href={`https://stellar.expert/explorer/testnet/tx/${user.last_vault_tx}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        vault tx
+                      </a>
+                    </>
+                  )}
+                </div>
+                <div className="text-[var(--ph-muted)]">
+                  Wallet USDC {vaultInfoError
+                    ? "unavailable"
+                    : vaultInfo
+                      ? `$${vaultInfo.wallet_usdc ?? "unavailable"}`
+                      : "checking…"}
+                  {vaultInfo?.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0
+                    ? " · not deposited in D5Vault"
+                    : ""}
+                </div>
               </div>
             )}
             {Number(user.trade_credit) > 0 && (

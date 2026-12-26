@@ -7,7 +7,7 @@ Built for **Stellar Hacks: Full Orbit**.
 | Live surface | URL |
 | :--- | :--- |
 | Web app | [https://d5markets.vercel.app](https://d5markets.vercel.app) |
-| API health | [https://api-production-b5b77b52.up.railway.app/health](https://api-production-b5b77b52.up.railway.app/health) |
+| API process liveness | [https://api-production-b5b77b52.up.railway.app/health](https://api-production-b5b77b52.up.railway.app/health) |
 | Exchange status | [https://api-production-b5b77b52.up.railway.app/trade-api/v1/exchange/status](https://api-production-b5b77b52.up.railway.app/trade-api/v1/exchange/status) |
 | Trading terminal | [https://d5markets.vercel.app/trade](https://d5markets.vercel.app/trade) |
 | Product docs | [https://d5markets.vercel.app/docs](https://d5markets.vercel.app/docs) |
@@ -219,19 +219,10 @@ On boot the API seeds labeled demo takes and fills with stable IDs. Restarts do 
 ### Run
 
 ```bash
-pnpm build
-
-# Terminal 1 — matching engine, scheduler, WS, x402, relayer (port 4000)
-pnpm --filter api dev
-
-# Terminal 2 — market maker
-pnpm --filter mm-bot dev
-
-# Terminal 3 — Next.js terminal (port 3000)
-pnpm --filter web dev
+pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+From the repository root, this starts the API, market maker, and Next.js terminal together through Turborepo. Open [http://localhost:3000](http://localhost:3000). Use `pnpm build` separately when you need production builds for all workspaces.
 
 ### Test and typecheck
 
@@ -313,7 +304,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 
 **Web (`apps/web`)** deploys to Vercel with `apps/web/vercel.json`. Production: [https://d5markets.vercel.app](https://d5markets.vercel.app).
 
-**API (`apps/api`)** deploys to Railway from `apps/api/Dockerfile`. After attaching Railway Postgres, set `DATABASE_URL`. The start command runs `prisma migrate deploy` and hydrates the matching engine. A failed migration stops startup instead of applying an unreviewed `prisma db push`; Railway checks `/ready`, which also verifies Postgres connectivity.
+**API (`apps/api`)** deploys to Railway from `apps/api/Dockerfile`. After attaching Railway Postgres, set `DATABASE_URL`. The start command runs `prisma migrate deploy` and hydrates the matching engine. A failed migration stops startup instead of applying an unreviewed `prisma db push`. The source config targets `/ready` for Postgres readiness; `/health` reports process liveness only.
 
 **Market maker (`apps/mm-bot`)** is a second Railway service:
 
