@@ -921,6 +921,7 @@ export class MatchingEngine {
           settlementFailed = true;
           break;
         }
+        this.discardTerminalMarketMakerOrder(maker);
       } catch (err) {
         settlementError = err;
         settlementFailed = true;
@@ -960,6 +961,7 @@ export class MatchingEngine {
     }
 
     const record = this.toOrderRecord(order);
+    this.discardTerminalMarketMakerOrder(order);
     this.wsHub.sendUserEvent(userId, "user_orders", "user_order", record);
     this.refreshWindowBBO(window.ticker);
     this.broadcastBookSnapshot(window);
@@ -1121,8 +1123,20 @@ export class MatchingEngine {
       this.refreshWindowBBO(window.ticker);
       this.broadcastBookSnapshot(window);
     }
+    this.discardTerminalMarketMakerOrder(order);
     this.notifyPersist();
     return rec;
+  }
+
+  private discardTerminalMarketMakerOrder(order: InternalOrder): void {
+    if (!ONCHAIN_MARKET_MAKER_USER_IDS.has(order.userId) || order.status === "resting") {
+      return;
+    }
+    this.orders.delete(order.orderId);
+    const clientOrderKey = `${order.userId}:${order.clientOrderId}`;
+    if (this.ordersByClientId.get(clientOrderKey) === order.orderId) {
+      this.ordersByClientId.delete(clientOrderKey);
+    }
   }
 
   cancelAllOrders(

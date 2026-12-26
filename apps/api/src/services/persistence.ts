@@ -34,6 +34,15 @@ export class PersistenceService {
     // Session bearer tokens are ephemeral and hash-only in memory. Revoke legacy
     // plaintext rows left by older versions before loading the remaining state.
     await this.prisma.session.deleteMany();
+    // Resting maker quotes are needed after restart; canceled and filled quote
+    // orders are already represented by Fill rows when a trade occurred.
+    // Discard the maker's churn history so it cannot grow without bound.
+    const removedMarketMakerOrders = await this.prisma.order.deleteMany({
+      where: { userId: "usr_mm_quoter", status: { not: "resting" } },
+    });
+    if (removedMarketMakerOrders.count > 0) {
+      console.log(`[db] Pruned ${removedMarketMakerOrders.count} terminal market-maker orders`);
+    }
     const [
       users,
       credentials,
@@ -420,6 +429,12 @@ export class PersistenceService {
         // cleans up any stale rows written by a previous application version.
         await tx.session.deleteMany();
 
+        // The maker replaces its resting ladder as prices move. Keep its live
+        // orders and all fills, but remove canceled/filled quote-order churn.
+        await tx.order.deleteMany({
+          where: { userId: "usr_mm_quoter", status: { not: "resting" } },
+        });
+
         for (const key of snapshot.apiKeys) {
           await tx.apiKey.upsert({
             where: { id: key.keyId },
@@ -486,9 +501,12 @@ export class PersistenceService {
           });
         }
 
+        const persistedOrders = snapshot.orders.filter(
+          (order) => order.userId !== "usr_mm_quoter" || order.status === "resting",
+        );
         const orderBatchSize = 250;
-        for (let start = 0; start < snapshot.orders.length; start += orderBatchSize) {
-          const batch = snapshot.orders.slice(start, start + orderBatchSize);
+        for (let start = 0; start < persistedOrders.length; start += orderBatchSize) {
+          const batch = persistedOrders.slice(start, start + orderBatchSize);
           const values = Prisma.join(
             batch.map((order) => Prisma.sql`(
               ${order.orderId},

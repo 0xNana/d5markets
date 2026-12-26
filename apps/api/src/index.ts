@@ -185,6 +185,26 @@ async function main(): Promise<void> {
     });
   });
 
+  app.use("/trade-api/v1", async (req, res, next) => {
+    if (
+      !persistence ||
+      req.method === "GET" ||
+      req.method === "HEAD" ||
+      req.method === "OPTIONS"
+    ) {
+      next();
+      return;
+    }
+    if (!(await persistence.isHealthy())) {
+      res.status(503).json({
+        code: "PERSISTENCE_UNAVAILABLE",
+        message: "The database is unavailable. No account or trade change was accepted.",
+      });
+      return;
+    }
+    next();
+  });
+
   app.use("/trade-api/v1/x402", createX402Router(engine, stellar));
   app.use("/trade-api/v1/relayer", createRelayerRouter(stellar, engine, rateLimitStore));
   app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn, rateLimitStore));
