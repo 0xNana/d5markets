@@ -397,6 +397,7 @@ export const d5Api = {
       last_vault_tx: string | null;
       demo_cash: string;
       session_key_ready: boolean;
+      session_key_recovery_required: boolean;
       vault_deposit_rules_ready: boolean;
       onchain_rules_ready: boolean;
     }>("/trade-api/v1/portfolio/vault", {}, token),

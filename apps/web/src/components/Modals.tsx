@@ -524,6 +524,11 @@ export function DepositModal() {
     try {
       setDepositStep("checking");
       const wallet = await d5Api.getVault(token);
+      if (wallet.session_key_recovery_required) {
+        throw new Error(
+          "This smart account still requires an older D5 settlement signer that this session cannot access. The deposit was not submitted. Restore that signer before attempting account authorization again.",
+        );
+      }
       if (!wallet.vault_deposit_rules_ready) {
         throw new Error(
           "D5 deposit authorization is not ready. Set up the D5Vault and USDC contract rules with this passkey.",
@@ -566,6 +571,12 @@ export function DepositModal() {
     setBusy(true);
     setNotice(null);
     try {
+      const current = await d5Api.getVault(token);
+      if (current.session_key_recovery_required) {
+        throw new Error(
+          "This smart account still requires an older D5 settlement signer that this session cannot access. No authorization was submitted. Restore that signer before continuing.",
+        );
+      }
       const { enableSmartAccountSessionKey } = await import("@/lib/smart-account");
       await enableSmartAccountSessionKey(token);
       const refreshed = await d5Api.getVault(token);
@@ -753,6 +764,14 @@ export function DepositModal() {
                       Retry
                     </button>
                   </div>
+                ) : vaultInfo?.session_key_recovery_required ? (
+                  <div
+                    id="vault-deposit-readiness"
+                    role="alert"
+                    className="rounded-lg border border-[var(--ph-down)]/35 bg-[var(--ph-down)]/10 px-3 py-2 text-xs text-[var(--ph-secondary)]"
+                  >
+                    This account still requires an older D5 settlement signer that this session cannot access. No deposit or authorization has been submitted. Restore the original signer before continuing.
+                  </div>
                 ) : (vaultInfo && !vaultInfo.vault_deposit_rules_ready) || authorizationRecoveryNeeded ? (
                   <div
                     id="vault-deposit-readiness"
@@ -783,12 +802,12 @@ export function DepositModal() {
                   <input
                     value={depositAmount}
                     onChange={(e) => setDepositAmount(e.target.value)}
-                    disabled={busy || !vaultInfo?.vault_deposit_rules_ready || authorizationRecoveryNeeded || vaultInfoError}
+                    disabled={busy || !vaultInfo?.vault_deposit_rules_ready || vaultInfo.session_key_recovery_required || authorizationRecoveryNeeded || vaultInfoError}
                     className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums"
                   />
                   <button
                     type="button"
-                    disabled={busy || !vaultInfo?.vault_deposit_rules_ready || authorizationRecoveryNeeded || vaultInfoError}
+                    disabled={busy || !vaultInfo?.vault_deposit_rules_ready || vaultInfo.session_key_recovery_required || authorizationRecoveryNeeded || vaultInfoError}
                     onClick={() => void handleVaultDeposit()}
                     className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
                   >

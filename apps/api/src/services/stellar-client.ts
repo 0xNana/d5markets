@@ -1074,6 +1074,34 @@ export class StellarClient {
     );
   }
 
+  async hasUnrecoverableDefaultSessionSigner(params: {
+    account: string;
+    sessionKeyPublic: string | null;
+    sessionKeySecretAvailable: boolean;
+  }): Promise<boolean> {
+    if (!isContractAddress(params.account)) return false;
+    const defaultRule = await this.readSmartAccountContextRule(params.account, 0);
+    if (
+      !defaultRule ||
+      !isDefaultContextRule(defaultRule) ||
+      !isEmptyCollection(defaultRule.policies) ||
+      !Array.isArray(defaultRule.signers)
+    ) {
+      return false;
+    }
+    return defaultRule.signers.some(
+      (signer) =>
+        isExternalSigner(signer, config.smartAccountEd25519Verifier) &&
+        (!params.sessionKeySecretAvailable ||
+          !params.sessionKeyPublic ||
+          !isExternalSigner(
+            signer,
+            config.smartAccountEd25519Verifier,
+            params.sessionKeyPublic,
+          )),
+    );
+  }
+
   private async resolveSessionContextRuleIds(
     entry: xdr.SorobanAuthorizationEntry,
     signer: AuthSigner,

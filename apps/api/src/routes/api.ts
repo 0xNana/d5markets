@@ -806,7 +806,7 @@ export function createApiRouter(
       user.accountKind === "guest"
         ? null
         : await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
-    const [vaultDepositRulesReady, settlementRuleReady] = await Promise.all([
+    const [vaultDepositRulesReady, settlementRuleReady, sessionKeyRecoveryRequired] = await Promise.all([
       user.accountKind === "smart-account"
         ? stellar.hasSmartAccountContextSigners({
             account: user.stellarAddress,
@@ -834,6 +834,13 @@ export function createApiRouter(
             ],
           })
         : Promise.resolve(false),
+      user.accountKind === "smart-account"
+        ? stellar.hasUnrecoverableDefaultSessionSigner({
+            account: user.stellarAddress,
+            sessionKeyPublic: user.sessionKeyPublic,
+            sessionKeySecretAvailable: Boolean(user.sessionKeySecretEnc),
+          })
+        : Promise.resolve(false),
     ]);
     const onchainRulesReady = vaultDepositRulesReady && settlementRuleReady;
     if (vault !== null) {
@@ -854,7 +861,8 @@ export function createApiRouter(
           ? 0n
           : user.cashStroops,
       ),
-      session_key_ready: Boolean(user.sessionKeyPublic),
+      session_key_ready: Boolean(user.sessionKeyPublic && user.sessionKeySecretEnc),
+      session_key_recovery_required: sessionKeyRecoveryRequired,
       vault_deposit_rules_ready: vaultDepositRulesReady,
       onchain_rules_ready: onchainRulesReady,
     });
