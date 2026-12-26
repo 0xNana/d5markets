@@ -789,13 +789,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="px-2.5 py-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-xs flex items-center gap-2 transition"
                 title={
                   isLivePasskeyAccount
-                    ? "D5Vault USDC is available to trade. Wallet USDC must be deposited into D5Vault first."
+                    ? "Only USDC deposited into D5Vault is available to trade. Wallet USDC is shown separately."
                     : "Demo cash available to trade"
                 }
               >
                 <span className="flex flex-col items-start leading-none">
                   <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
-                    {isLivePasskeyAccount ? "D5Vault · available" : "Demo cash"}
+                    {isLivePasskeyAccount ? "D5Vault · to trade" : "Demo cash"}
                   </span>
                   <span className="font-semibold text-[var(--ph-profit)] tabular-nums mt-0.5">
                     ${user.buying_power}
@@ -805,7 +805,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       {vaultInfoError
                         ? "Wallet unavailable"
                         : vaultInfo
-                          ? `Wallet $${vaultInfo.wallet_usdc ?? "unavailable"}${vaultInfo.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0 ? " · not deposited" : ""}`
+                          ? `Wallet $${vaultInfo.wallet_usdc ?? "unavailable"}${vaultInfo.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0 ? " · outside D5Vault" : ""}`
                           : "Wallet checking…"}
                     </span>
                   )}

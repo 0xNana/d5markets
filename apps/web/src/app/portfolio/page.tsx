@@ -166,7 +166,7 @@ export default function PortfolioPage() {
         <div className="flex items-center gap-2.5">
           <div className="text-right mr-2">
             <div className="text-[11px] text-[var(--ph-dim)]">
-              {isLivePasskeyAccount ? "Available D5Vault USDC" : "Available demo cash"}
+              {isLivePasskeyAccount ? "Available to trade · D5Vault" : "Available demo cash"}
             </div>
             <div className="text-xl font-bold text-[var(--ph-profit)] tabular-nums">
               ${user.buying_power}
@@ -196,7 +196,7 @@ export default function PortfolioPage() {
                       ? `$${vaultInfo.wallet_usdc ?? "unavailable"}`
                       : "checking…"}
                   {vaultInfo?.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0
-                    ? " · not deposited in D5Vault"
+                    ? " · in wallet, outside D5Vault"
                     : ""}
                 </div>
               </div>
@@ -212,7 +212,7 @@ export default function PortfolioPage() {
           onClick={() => setDepositModalOpen(true)}
           className="px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold"
         >
-          {hasSmartAccount ? "D5Vault USDC" : isLivePasskeyAccount ? "Set up wallet" : "Demo cash"}
+          {hasSmartAccount ? "Deposit wallet USDC" : isLivePasskeyAccount ? "Set up wallet" : "Demo cash"}
         </button>
         </div>
       </div>
@@ -232,7 +232,7 @@ export default function PortfolioPage() {
               </div>
             </div>
             <div className="text-xs text-[var(--ph-dim)] tabular-nums">
-              {isLivePasskeyAccount ? "D5Vault available" : "Portfolio"}: {" "}
+              {isLivePasskeyAccount ? "D5Vault to trade" : "Portfolio"}: {" "}
               <strong className="text-[var(--ph-text)]">${user.cash}</strong>
             </div>
           </div>

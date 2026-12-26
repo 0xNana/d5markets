@@ -374,7 +374,7 @@ export default function ExplorePage() {
                 {user && (
                   <div className="flex justify-between">
                   <span className="text-[var(--ph-dim)]">
-                    {isLivePasskeyAccount ? "D5Vault USDC available" : "Demo cash available"}
+                    {isLivePasskeyAccount ? "D5Vault to trade" : "Demo cash available"}
                   </span>
                     <span className="tabular-nums">${user.buying_power}</span>
                   </div>

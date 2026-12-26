@@ -76,6 +76,14 @@ export function OrderTicket({
     staleTime: 30_000,
   });
 
+  const { data: vaultInfo, isError: vaultInfoError } = useQuery({
+    queryKey: ["vault", user?.user_id],
+    queryFn: () => d5Api.getVault(token!),
+    enabled: Boolean(token && hasSmartAccount),
+    staleTime: 5_000,
+    refetchInterval: 15_000,
+  });
+
   const secsLeft = Math.max(0, Math.floor((market.close_ts_ms - nowMs) / 1000));
   const boostLastMinuteClosed = secsLeft <= 60;
   const stakeNum = Number(amountStr) || 0;
@@ -542,8 +550,32 @@ export function OrderTicket({
                         {boostOn ? "Stake ($1–$100)" : "Amount"}
                       </div>
                       {user && (
-                        <div className="text-[10px] text-[var(--ph-dim)] tabular-nums mt-0.5">
-                          ${user.buying_power} {isLivePasskeyAccount ? "USDC available" : "demo cash"}
+                        <div className="mt-0.5 space-y-0.5 text-[10px] tabular-nums">
+                          <div className="text-[var(--ph-dim)]">
+                            {isLivePasskeyAccount
+                              ? `D5Vault to trade: $${user.buying_power}`
+                              : `Demo cash: $${user.buying_power}`}
+                          </div>
+                          {hasSmartAccount && (
+                            <div className="flex items-center gap-1.5 text-[var(--ph-muted)]">
+                              <span>
+                                Wallet USDC: {vaultInfoError
+                                  ? "unavailable"
+                                  : vaultInfo
+                                    ? `$${vaultInfo.wallet_usdc ?? "unavailable"}`
+                                    : "checking…"}
+                              </span>
+                              {vaultInfo?.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDepositModalOpen(true)}
+                                  className="font-semibold text-[var(--ph-accent)] underline underline-offset-2"
+                                >
+                                  Deposit to trade
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -767,7 +799,7 @@ export function OrderTicket({
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold">Live Positions</span>
             <span className="text-[var(--ph-dim)] tabular-nums">
-              {isLivePasskeyAccount ? "USDC available" : "Demo buying power"} ${user.buying_power}
+              {isLivePasskeyAccount ? "D5Vault to trade" : "Demo buying power"} ${user.buying_power}
             </span>
           </div>
 

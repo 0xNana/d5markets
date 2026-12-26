@@ -222,7 +222,7 @@ On boot the API seeds labeled demo takes and fills with stable IDs. Restarts do 
 pnpm dev
 ```
 
-From the repository root, this starts the API, market maker, and Next.js terminal together through Turborepo. Open [http://localhost:3000](http://localhost:3000). Use `pnpm build` separately when you need production builds for all workspaces.
+From the repository root, this builds the shared package first, then starts the API, market maker, and Next.js terminal together through Turborepo. Open [http://localhost:3000](http://localhost:3000). Use `pnpm build` separately when you need production builds for all workspaces.
 
 ### Test and typecheck
 
