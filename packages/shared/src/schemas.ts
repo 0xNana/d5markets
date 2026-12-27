@@ -166,6 +166,10 @@ export const ConfirmVaultDepositSchema = z.object({
   amount_dollars: z.number().positive().max(10_000).optional(),
 });
 
+export const ConfirmVaultWithdrawalSchema = z.object({
+  tx_hash: z.string().regex(/^[a-fA-F0-9]{64}$/, "tx_hash must be a 64-character hex hash"),
+});
+
 export const ConfirmSessionKeySchema = z.object({
   public_key: z.string().regex(/^[a-fA-F0-9]{64}$/, "public_key must be 32-byte hex"),
 });

@@ -398,6 +398,7 @@ export const d5Api = {
       demo_cash: string;
       session_key_ready: boolean;
       session_key_recovery_required: boolean;
+      vault_withdraw_rules_ready: boolean;
       vault_deposit_rules_ready: boolean;
       onchain_rules_ready: boolean;
     }>("/trade-api/v1/portfolio/vault", {}, token),
@@ -411,6 +412,19 @@ export const d5Api = {
     }>(
       "/trade-api/v1/portfolio/vault/deposit/confirm",
       { method: "POST", body: JSON.stringify({ tx_hash, amount_dollars }) },
+      token,
+    ),
+
+  confirmVaultWithdrawal: (token: string, tx_hash: string) =>
+    apiFetch<{
+      tx_hash: string;
+      explorer_url: string;
+      vault_available: string;
+      wallet_usdc: string;
+      account: UserSummary;
+    }>(
+      "/trade-api/v1/portfolio/vault/withdraw/confirm",
+      { method: "POST", body: JSON.stringify({ tx_hash }) },
       token,
     ),
 

@@ -20,6 +20,7 @@ import {
   BindSmartAccountSchema,
   ConfirmSessionKeySchema,
   ConfirmVaultDepositSchema,
+  ConfirmVaultWithdrawalSchema,
   getEloTier,
   stroopsToDollarsStr,
 } from "@d5markets/shared";
@@ -832,7 +833,18 @@ export function createApiRouter(
       user.accountKind === "guest"
         ? null
         : await stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress);
-    const [vaultDepositRulesReady, settlementRuleReady, sessionKeyRecoveryRequired] = await Promise.all([
+    const [vaultWithdrawRulesReady, vaultDepositRulesReady, settlementRuleReady, sessionKeyRecoveryRequired] = await Promise.all([
+      user.accountKind === "smart-account"
+        ? stellar.hasSmartAccountContextSigners({
+            account: user.stellarAddress,
+            requirements: [
+              {
+                contextTarget: config.vaultContractId,
+                verifier: config.smartAccountWebauthnVerifier,
+              },
+            ],
+          })
+        : Promise.resolve(false),
       user.accountKind === "smart-account"
         ? stellar.hasSmartAccountContextSigners({
             account: user.stellarAddress,
@@ -889,6 +901,7 @@ export function createApiRouter(
       ),
       session_key_ready: Boolean(user.sessionKeyPublic && user.sessionKeySecretEnc),
       session_key_recovery_required: sessionKeyRecoveryRequired,
+      vault_withdraw_rules_ready: vaultWithdrawRulesReady,
       vault_deposit_rules_ready: vaultDepositRulesReady,
       onchain_rules_ready: onchainRulesReady,
     });
@@ -933,6 +946,52 @@ export function createApiRouter(
       tx_hash: confirmed.hash,
       explorer_url: `https://stellar.expert/explorer/testnet/tx/${confirmed.hash}`,
       vault_available: stroopsToDollarsStr(vault),
+      account: formatUserSummary(engine.requireUser(user.userId), engine),
+    });
+  });
+
+  router.post("/portfolio/vault/withdraw/confirm", requireAuth("trade"), async (req: AuthedRequest, res) => {
+    const parsed = ConfirmVaultWithdrawalSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "BAD_REQUEST", message: parsed.error.message });
+      return;
+    }
+    const user = engine.requireUser(req.auth!.userId);
+    if (user.accountKind !== "smart-account") {
+      res.status(400).json({
+        code: "SMART_ACCOUNT_REQUIRED",
+        message: "D5Vault withdrawals require a passkey smart account.",
+      });
+      return;
+    }
+    const confirmed = await stellar.confirmTransaction(parsed.data.tx_hash);
+    if (!confirmed) {
+      res.status(400).json({
+        code: "TX_NOT_CONFIRMED",
+        message: "Withdrawal transaction was not confirmed on Stellar Testnet.",
+      });
+      return;
+    }
+    const [vault, walletUsdc] = await Promise.all([
+      stellar.readVaultBalance(user.stellarAddress),
+      stellar.readTokenBalance(config.usdcSacContractId, user.stellarAddress),
+    ]);
+    if (vault === null || walletUsdc === null) {
+      throw new ApiError(
+        503,
+        "VAULT_WITHDRAWAL_BALANCE_UNAVAILABLE",
+        "Withdrawal was confirmed, but the updated USDC balances could not be read. Refresh the account shortly.",
+      );
+    }
+    engine.updateVaultState(user.userId, {
+      vaultAvailableStroops: vault,
+      lastVaultTx: confirmed.hash,
+    });
+    res.json({
+      tx_hash: confirmed.hash,
+      explorer_url: `https://stellar.expert/explorer/testnet/tx/${confirmed.hash}`,
+      vault_available: stroopsToDollarsStr(vault),
+      wallet_usdc: stroopsToDollarsStr(walletUsdc),
       account: formatUserSummary(engine.requireUser(user.userId), engine),
     });
   });

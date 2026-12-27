@@ -469,8 +469,11 @@ export function DepositModal() {
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [depositAmount, setDepositAmount] = useState("10");
+  const [withdrawAmount, setWithdrawAmount] = useState("10");
   const [depositStep, setDepositStep] = useState<DepositStep>("idle");
+  const [withdrawStep, setWithdrawStep] = useState<DepositStep>("idle");
   const [lastTx, setLastTx] = useState<string | null>(null);
+  const [lastWithdrawalTx, setLastWithdrawalTx] = useState<string | null>(null);
   const [authorizationRecoveryAddress, setAuthorizationRecoveryAddress] = useState<string | null>(null);
   const activeTab = isLivePasskeyAccount ? "crypto" : (tab ?? "faucet");
   const authorizationRecoveryNeeded = authorizationRecoveryAddress === user?.stellar_address;
@@ -521,6 +524,8 @@ export function DepositModal() {
     setBusy(true);
     setNotice(null);
     setLastTx(null);
+    setLastWithdrawalTx(null);
+    setWithdrawStep("idle");
     try {
       setDepositStep("checking");
       const wallet = await d5Api.getVault(token);
@@ -559,6 +564,55 @@ export function DepositModal() {
         setNotice(
           "Stellar rejected this passkey authorization during simulation. No USDC moved. Set up deposit authorization, then retry.",
         );
+      } else {
+        setNotice(message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVaultWithdrawal = async () => {
+    const amount = Number(withdrawAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setNotice("Enter a withdrawal amount greater than zero.");
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    setLastTx(null);
+    setLastWithdrawalTx(null);
+    setDepositStep("idle");
+    try {
+      setWithdrawStep("checking");
+      const wallet = await d5Api.getVault(token);
+      if (!wallet.vault_withdraw_rules_ready) {
+        throw new Error(
+          "D5Vault withdrawal authorization is not ready. Set up the D5Vault rule with this passkey.",
+        );
+      }
+      if (wallet.vault_available === null) {
+        throw new Error("Could not read your D5Vault balance. Try again shortly.");
+      }
+      if (Number(wallet.vault_available) < amount) {
+        throw new Error("The withdrawal amount is greater than your available D5Vault balance.");
+      }
+      setWithdrawStep("signing");
+      const { withdrawVaultWithPasskey } = await import("@/lib/smart-account");
+      const hash = await withdrawVaultWithPasskey(amount, user.stellar_address);
+      setLastWithdrawalTx(hash);
+      setWithdrawStep("confirming");
+      const confirmed = await d5Api.confirmVaultWithdrawal(token, hash);
+      setAuth(token, confirmed.account, passkeyMethod);
+      setWithdrawStep("confirmed");
+      setNotice(`Withdrew $${amount.toFixed(2)} USDC to your passkey wallet.`);
+      await refetchVault().catch(() => undefined);
+    } catch (err) {
+      setWithdrawStep("idle");
+      const message = (err as Error).message;
+      if (message.includes("Error(Auth, InvalidAction)")) {
+        setAuthorizationRecoveryAddress(user.stellar_address);
+        setNotice("Stellar rejected the withdrawal authorization. No USDC moved. Set up D5Vault authorization, then retry.");
       } else {
         setNotice(message);
       }
@@ -615,7 +669,7 @@ export function DepositModal() {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const confirmedTx = lastTx ?? vaultInfo?.last_vault_tx ?? user.last_vault_tx ?? null;
+  const confirmedTx = lastWithdrawalTx ?? lastTx ?? vaultInfo?.last_vault_tx ?? user.last_vault_tx ?? null;
   const depositStepLabel =
     depositStep === "checking"
       ? "Checking smart-account USDC…"
@@ -625,6 +679,16 @@ export function DepositModal() {
           ? "Confirming vault deposit with the API…"
           : depositStep === "confirmed"
             ? "Deposit confirmed"
+            : null;
+  const withdrawStepLabel =
+    withdrawStep === "checking"
+      ? "Checking D5Vault balance…"
+      : withdrawStep === "signing"
+        ? "Waiting for passkey signature on D5Vault.withdraw…"
+        : withdrawStep === "confirming"
+          ? "Confirming withdrawal with Stellar…"
+          : withdrawStep === "confirmed"
+            ? "Withdrawal confirmed"
             : null;
 
   return (
@@ -775,7 +839,9 @@ export function DepositModal() {
                   </div>
                 ) : (
                   (vaultInfo &&
-                    (!vaultInfo.vault_deposit_rules_ready || !vaultInfo.onchain_rules_ready)) ||
+                    (!vaultInfo.vault_withdraw_rules_ready ||
+                      !vaultInfo.vault_deposit_rules_ready ||
+                      !vaultInfo.onchain_rules_ready)) ||
                   authorizationRecoveryNeeded
                 ) ? (
                   <div
@@ -783,9 +849,13 @@ export function DepositModal() {
                     role="status"
                     className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]"
                   >
-                    {!vaultInfo?.vault_deposit_rules_ready
-                      ? "D5 deposit authorization needs setup. Approve the D5Vault and USDC rule prompts with this passkey. Your wallet USDC stays in your account until you deposit."
-                      : "D5 settlement authorization needs setup. Approve the MarketSettlement session rule with this passkey before trading."}
+                    {!vaultInfo?.vault_withdraw_rules_ready ? (
+                      "D5Vault wallet authorization needs setup. Approve the D5Vault rule with this passkey."
+                    ) : !vaultInfo.vault_deposit_rules_ready ? (
+                      "D5 deposit authorization needs setup. Approve the D5Vault and USDC rule prompts with this passkey. Your wallet USDC stays in your account until you deposit."
+                    ) : (
+                      "D5 settlement authorization needs setup. Approve the MarketSettlement session rule with this passkey before trading."
+                    )}
                     <button
                       type="button"
                       disabled={busy}
@@ -828,6 +898,58 @@ export function DepositModal() {
                             ? "Deposit"
                             : "Setup needed"}
                   </button>
+                </div>
+                <div className="space-y-2 border-t border-[var(--ph-border)] pt-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold">Withdraw to wallet</div>
+                      <div className="text-[11px] text-[var(--ph-muted)]">
+                        Available: ${vaultInfo?.vault_available ?? "0.00"} USDC
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
+                    Moves USDC from D5Vault back to this passkey wallet. You can withdraw only available funds, not collateral locked in open positions.
+                  </p>
+                  <div className="flex gap-2">
+                    <label className="sr-only" htmlFor="vault-withdraw-amount">USDC withdrawal amount</label>
+                    <input
+                      id="vault-withdraw-amount"
+                      inputMode="decimal"
+                      value={withdrawAmount}
+                      onChange={(e) => setWithdrawAmount(e.target.value)}
+                      disabled={busy || !vaultInfo?.vault_withdraw_rules_ready || vaultInfoError}
+                      className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        busy ||
+                        !vaultInfo ||
+                        !vaultInfo.vault_withdraw_rules_ready ||
+                        vaultInfoError ||
+                        !vaultInfo.vault_available ||
+                        Number(vaultInfo.vault_available) <= 0
+                      }
+                      onClick={() => void handleVaultWithdrawal()}
+                      className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
+                    >
+                      {busy && withdrawStep !== "idle"
+                        ? "Working…"
+                        : vaultInfoError
+                          ? "Unavailable"
+                          : !vaultInfo
+                            ? "Checking…"
+                            : !vaultInfo.vault_withdraw_rules_ready
+                              ? "Setup needed"
+                              : "Withdraw"}
+                    </button>
+                  </div>
+                  {withdrawStepLabel && (
+                    <div className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
+                      {withdrawStepLabel}
+                    </div>
+                  )}
                 </div>
                 {depositStepLabel && (
                   <div className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]">

@@ -406,3 +406,31 @@ export async function depositVaultWithPasskey(amountDollars: number): Promise<st
   }
   return submitted.hash;
 }
+
+export async function withdrawVaultWithPasskey(
+  amountDollars: number,
+  recipientAddress: string,
+): Promise<string> {
+  const kit = getSmartAccountKit();
+  if (!kit.contractId) throw new Error("Smart account is not connected.");
+  if (!VAULT_ID.startsWith("C")) throw new Error("D5Vault contract id is not configured.");
+  if (!recipientAddress.trim()) throw new Error("Enter a Stellar wallet address.");
+  const amountStroops = BigInt(Math.round(amountDollars * 10_000_000));
+  const assembled = await contract.AssembledTransaction.build({
+    method: "withdraw",
+    args: [
+      nativeToScVal(kit.contractId, { type: "address" }),
+      nativeToScVal(recipientAddress.trim(), { type: "address" }),
+      nativeToScVal(amountStroops, { type: "i128" }),
+    ],
+    contractId: VAULT_ID,
+    networkPassphrase: NETWORK_PASSPHRASE,
+    rpcUrl: RPC_URL,
+    parseResultXdr: () => undefined,
+  });
+  const submitted = await kit.signAndSubmit(assembled);
+  if (!submitted.success) {
+    throw new Error(submitted.error.message);
+  }
+  return submitted.hash;
+}
