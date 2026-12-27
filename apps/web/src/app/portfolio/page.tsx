@@ -212,7 +212,7 @@ export default function PortfolioPage() {
           onClick={() => setDepositModalOpen(true)}
           className="px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold"
         >
-          {hasSmartAccount ? "Deposit wallet USDC" : isLivePasskeyAccount ? "Set up wallet" : "Demo cash"}
+          {hasSmartAccount ? "Deposit / withdraw USDC" : isLivePasskeyAccount ? "Set up wallet" : "Demo cash"}
         </button>
         </div>
       </div>
@@ -285,7 +285,14 @@ export default function PortfolioPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Positions */}
         <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 space-y-3">
-          <h2 className="text-sm font-bold">Positions</h2>
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold">Positions</h2>
+            {hasSmartAccount && (
+              <p className="text-xs text-[var(--ph-dim)]">
+                Winning payouts credit D5Vault. Use Deposit / withdraw USDC above to move available funds to your passkey wallet.
+              </p>
+            )}
+          </div>
           {(posData?.positions ?? []).length === 0 ? (
             <p className="text-xs text-[var(--ph-dim)] py-4">No positions yet. Fills from the terminal appear here.</p>
           ) : (
@@ -303,7 +310,13 @@ export default function PortfolioPage() {
                   </div>
                   <div className="text-right tabular-nums">
                     <div className="font-semibold">
-                      {p.settled_payout !== null ? `Paid $${p.settled_payout}` : "Open"}
+                      {p.settled_payout !== null
+                        ? hasSmartAccount
+                          ? `Paid $${p.settled_payout} to D5Vault`
+                          : isLivePasskeyAccount
+                            ? `Paid $${p.settled_payout}`
+                            : `Paid $${p.settled_payout} demo cash`
+                        : "Open"}
                     </div>
                     {p.onchain_payout_tx && (
                       <a
