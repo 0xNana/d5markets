@@ -125,7 +125,9 @@ export class WindowScheduler {
             win.current_price = twapStr;
           }
         }
-        this.engine.markDirty();
+        // Spot price is volatile feed state. Persisting it every second flushes
+        // the entire engine snapshot to Postgres and produces unbounded WAL
+        // churn; lifecycle and user mutations persist the latest window state.
       }
     } finally {
       this.runningTick = false;
