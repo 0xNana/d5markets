@@ -289,7 +289,7 @@ export default function PortfolioPage() {
             <h2 className="text-sm font-bold">Positions</h2>
             {hasSmartAccount && (
               <p className="text-xs text-[var(--ph-dim)]">
-                Winning payouts credit D5Vault. Use Deposit / withdraw USDC above to move available funds to your passkey wallet.
+                Winning payouts credit D5Vault after Stellar confirms settlement. Use Deposit / withdraw USDC above to move available funds to your passkey wallet.
               </p>
             )}
           </div>
@@ -312,7 +312,9 @@ export default function PortfolioPage() {
                     <div className="font-semibold">
                       {p.settled_payout !== null
                         ? hasSmartAccount
-                          ? `Paid $${p.settled_payout} to D5Vault`
+                          ? p.onchain_payout_tx
+                            ? `Paid $${p.settled_payout} to D5Vault`
+                            : `Result $${p.settled_payout} · payout pending`
                           : isLivePasskeyAccount
                             ? `Paid $${p.settled_payout}`
                             : `Paid $${p.settled_payout} demo cash`
