@@ -194,6 +194,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     refetchInterval: 15_000,
   });
 
+  const vaultBalanceText = vaultInfoError
+    ? "Unavailable"
+    : vaultInfo
+      ? `$${vaultInfo.vault_available ?? "Unavailable"}`
+      : "Checking…";
+  const walletBalanceText = vaultInfoError
+    ? "Unavailable"
+    : vaultInfo
+      ? `$${vaultInfo.wallet_usdc ?? "Unavailable"}`
+      : "Checking…";
+
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -787,29 +798,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setDepositModalOpen(true)}
                 className="px-2.5 py-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-xs flex items-center gap-2 transition"
+                aria-label={
+                  hasSmartAccount
+                    ? `D5Vault balance ${vaultBalanceText}. Wallet balance ${walletBalanceText}. Open deposit options.`
+                    : "Open balance and deposit options"
+                }
                 title={
                   isLivePasskeyAccount
-                    ? "Only USDC deposited into D5Vault is available to trade. Wallet USDC is shown separately."
+                    ? "D5Vault USDC is used for trading. Wallet USDC must be deposited into D5Vault first."
                     : "Demo cash available to trade"
                 }
               >
-                <span className="flex flex-col items-start leading-none">
-                  <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
-                    {isLivePasskeyAccount ? "D5Vault · to trade" : "Demo cash"}
-                  </span>
-                  <span className="font-semibold text-[var(--ph-profit)] tabular-nums mt-0.5">
-                    ${user.buying_power}
-                  </span>
-                  {hasSmartAccount && (
-                    <span className="text-[9px] text-[var(--ph-muted)] mt-1">
-                      {vaultInfoError
-                        ? "Wallet unavailable"
-                        : vaultInfo
-                          ? `Wallet $${vaultInfo.wallet_usdc ?? "unavailable"}${vaultInfo.wallet_usdc && Number(vaultInfo.wallet_usdc) > 0 ? " · outside D5Vault" : ""}`
-                          : "Wallet checking…"}
+                {hasSmartAccount ? (
+                  <span className="grid grid-cols-[auto_auto] items-center gap-x-2 gap-y-1 leading-none">
+                    <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
+                      D5Vault balance
                     </span>
-                  )}
-                </span>
+                    <span className="text-[10px] font-semibold text-[var(--ph-profit)] tabular-nums">
+                      {vaultBalanceText}
+                    </span>
+                    <span className="text-[9px] uppercase tracking-wider text-[var(--ph-muted)]">
+                      Wallet balance
+                    </span>
+                    <span className="text-[10px] font-semibold text-[var(--ph-muted)] tabular-nums">
+                      {walletBalanceText}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="flex flex-col items-start leading-none">
+                    <span className="text-[9px] uppercase tracking-wider text-[var(--ph-dim)]">
+                      {isLivePasskeyAccount ? "D5Vault · to trade" : "Demo cash"}
+                    </span>
+                    <span className="font-semibold text-[var(--ph-profit)] tabular-nums mt-0.5">
+                      ${user.buying_power}
+                    </span>
+                  </span>
+                )}
               </button>
 
               {Number(user.trade_credit) > 0 && (
@@ -825,15 +849,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Link>
               )}
 
-              <Link
-                href="/portfolio"
-                className="hidden md:flex px-2.5 py-1.5 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] text-xs items-center gap-1.5 hover:border-[var(--ph-border-button)]"
-              >
-                <span className="text-[var(--ph-dim)]">
-                  {isLivePasskeyAccount ? "USDC" : "Portfolio"}
-                </span>
-                <span className="font-semibold tabular-nums">${user.cash}</span>
-              </Link>
+              {!isLivePasskeyAccount && (
+                <Link
+                  href="/portfolio"
+                  className="hidden md:flex px-2.5 py-1.5 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] text-xs items-center gap-1.5 hover:border-[var(--ph-border-button)]"
+                >
+                  <span className="text-[var(--ph-dim)]">Portfolio</span>
+                  <span className="font-semibold tabular-nums">${user.cash}</span>
+                </Link>
+              )}
 
               <div className="relative">
                 <button
