@@ -126,6 +126,32 @@ export function createApiRouter(
     ) {
       return;
     }
+    if (user.accountKind === "smart-account") {
+      if (!user.sessionKeyPublic || !user.sessionKeySecretEnc) {
+        throw new ApiError(
+          409,
+          "SETTLEMENT_SESSION_NOT_READY",
+          "Your smart-account trading session is not ready. Open your balance panel and set up D5 settlement authorization with your passkey, then retry.",
+        );
+      }
+      const settlementRuleReady = await stellar.hasSmartAccountContextSigners({
+        account: user.stellarAddress,
+        requirements: [
+          {
+            contextTarget: config.marketSettlementContractId,
+            verifier: config.smartAccountEd25519Verifier,
+            publicKeyHex: user.sessionKeyPublic,
+          },
+        ],
+      });
+      if (!settlementRuleReady) {
+        throw new ApiError(
+          409,
+          "SETTLEMENT_AUTHORIZATION_NOT_READY",
+          "Your passkey account has not authorized D5 settlement yet. Open your balance panel and set up D5 settlement authorization with your passkey, then retry.",
+        );
+      }
+    }
     const available = await stellar.readVaultBalance(user.stellarAddress);
     if (available === null) {
       engine.updateVaultState(userId, { vaultAvailableStroops: 0n });

@@ -586,12 +586,13 @@ export function DepositModal() {
           "D5 deposit authorization is still incomplete. Approve the D5Vault and USDC rule prompts, then retry.",
         );
       }
+      if (!refreshed.onchain_rules_ready) {
+        throw new Error(
+          "D5 settlement authorization is still incomplete. Approve the MarketSettlement session rule with your passkey, then retry.",
+        );
+      }
       setAuthorizationRecoveryAddress(null);
-      setNotice(
-        refreshed.onchain_rules_ready
-          ? "D5 deposit authorization is ready. Your wallet USDC is unchanged."
-          : "D5 deposit authorization is ready. Trading session setup can finish separately. Your wallet USDC is unchanged.",
-      );
+      setNotice("D5 deposit and settlement authorization are ready. Your wallet USDC is unchanged.");
     } catch (err) {
       try {
         const refreshed = await d5Api.getVault(token);
@@ -772,13 +773,19 @@ export function DepositModal() {
                   >
                     This account still requires an older D5 settlement signer that this session cannot access. No deposit or authorization has been submitted. Restore the original signer before continuing.
                   </div>
-                ) : (vaultInfo && !vaultInfo.vault_deposit_rules_ready) || authorizationRecoveryNeeded ? (
+                ) : (
+                  (vaultInfo &&
+                    (!vaultInfo.vault_deposit_rules_ready || !vaultInfo.onchain_rules_ready)) ||
+                  authorizationRecoveryNeeded
+                ) ? (
                   <div
                     id="vault-deposit-readiness"
                     role="status"
                     className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]"
                   >
-                    D5 deposit authorization needs setup. Approve the D5Vault and USDC rule prompts with this passkey. Your wallet USDC stays in your account until you deposit. Trading session authorization is separate.
+                    {!vaultInfo?.vault_deposit_rules_ready
+                      ? "D5 deposit authorization needs setup. Approve the D5Vault and USDC rule prompts with this passkey. Your wallet USDC stays in your account until you deposit."
+                      : "D5 settlement authorization needs setup. Approve the MarketSettlement session rule with this passkey before trading."}
                     <button
                       type="button"
                       disabled={busy}
