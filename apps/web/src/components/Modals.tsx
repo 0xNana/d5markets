@@ -465,11 +465,12 @@ export function DepositModal() {
     user && (user.account_kind === "smart-account" || user.stellar_address.startsWith("C")),
   );
   const [tab, setTab] = useState<"faucet" | "crypto" | null>(null);
+  const [vaultAction, setVaultAction] = useState<"deposit" | "withdraw">("deposit");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [depositAmount, setDepositAmount] = useState("10");
-  const [withdrawAmount, setWithdrawAmount] = useState("10");
+  const [withdrawAmount, setWithdrawAmount] = useState("");
   const [depositStep, setDepositStep] = useState<DepositStep>("idle");
   const [withdrawStep, setWithdrawStep] = useState<DepositStep>("idle");
   const [lastTx, setLastTx] = useState<string | null>(null);
@@ -791,7 +792,7 @@ export function DepositModal() {
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3">
-                    <div className="text-[11px] text-[var(--ph-dim)]">D5Vault USDC</div>
+                    <div className="text-[11px] text-[var(--ph-dim)]">Available in D5Vault</div>
                     <div className="font-semibold tabular-nums">
                       ${vaultInfo
                         ? vaultInfo.vault_available ?? "Unavailable"
@@ -811,9 +812,26 @@ export function DepositModal() {
                     </div>
                   </div>
                 </div>
-                <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
-                  Get Circle Testnet USDC, send it to this passkey smart-account address, then sign <code className="font-mono">D5Vault.deposit</code> with your passkey. Smart-account crypto orders reserve this D5Vault balance; demo cash does not fund them.
-                </p>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)]" role="group" aria-label="D5Vault action">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={vaultAction === "deposit"}
+                    onClick={() => { setVaultAction("deposit"); setNotice(null); }}
+                    className={`py-2 text-xs font-semibold rounded-md transition ${vaultAction === "deposit" ? "bg-[var(--ph-active)] text-[var(--ph-text)]" : "text-[var(--ph-dim)]"}`}
+                  >
+                    Deposit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={vaultAction === "withdraw"}
+                    onClick={() => { setVaultAction("withdraw"); setNotice(null); }}
+                    className={`py-2 text-xs font-semibold rounded-md transition ${vaultAction === "withdraw" ? "bg-[var(--ph-active)] text-[var(--ph-text)]" : "text-[var(--ph-dim)]"}`}
+                  >
+                    Withdraw
+                  </button>
+                </div>
                 {vaultInfoError ? (
                   <div
                     id="vault-deposit-readiness"
@@ -866,91 +884,107 @@ export function DepositModal() {
                     </button>
                   </div>
                 ) : null}
-                <a
-                  href="https://faucet.circle.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ph-accent)]/35 bg-[var(--ph-accent)]/10 px-3 py-2.5 text-xs font-semibold text-[var(--ph-accent)] hover:border-[var(--ph-accent)]/60"
-                >
-                  <span>Get Circle Testnet USDC · choose Stellar Testnet</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                </a>
-                <div className="flex gap-2">
-                  <input
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
-                    disabled={busy || !vaultInfo?.vault_deposit_rules_ready || vaultInfo.session_key_recovery_required || authorizationRecoveryNeeded || vaultInfoError}
-                    className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy || !vaultInfo?.vault_deposit_rules_ready || vaultInfo.session_key_recovery_required || authorizationRecoveryNeeded || vaultInfoError}
-                    onClick={() => void handleVaultDeposit()}
-                    className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
-                  >
-                    {busy
-                      ? "Working…"
-                      : vaultInfoError
-                        ? "Unavailable"
-                        : !vaultInfo
-                          ? "Checking…"
-                          : vaultInfo.vault_deposit_rules_ready && !authorizationRecoveryNeeded
-                            ? "Deposit"
-                            : "Setup needed"}
-                  </button>
-                </div>
-                <div className="space-y-2 border-t border-[var(--ph-border)] pt-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-semibold">Withdraw to wallet</div>
-                      <div className="text-[11px] text-[var(--ph-muted)]">
-                        Available: ${vaultInfo?.vault_available ?? "0.00"} USDC
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
-                    Moves USDC from D5Vault back to this passkey wallet. You can withdraw only available funds, not collateral locked in open positions.
-                  </p>
-                  <div className="flex gap-2">
-                    <label className="sr-only" htmlFor="vault-withdraw-amount">USDC withdrawal amount</label>
-                    <input
-                      id="vault-withdraw-amount"
-                      inputMode="decimal"
-                      value={withdrawAmount}
-                      onChange={(e) => setWithdrawAmount(e.target.value)}
-                      disabled={busy || !vaultInfo?.vault_withdraw_rules_ready || vaultInfoError}
-                      className="flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums disabled:opacity-50"
-                    />
-                    <button
-                      type="button"
-                      disabled={
-                        busy ||
-                        !vaultInfo ||
-                        !vaultInfo.vault_withdraw_rules_ready ||
-                        vaultInfoError ||
-                        !vaultInfo.vault_available ||
-                        Number(vaultInfo.vault_available) <= 0
-                      }
-                      onClick={() => void handleVaultWithdrawal()}
-                      className="px-3 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
+                {vaultAction === "deposit" ? (
+                  <div className="space-y-3">
+                    <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
+                      Add Circle Testnet USDC to this passkey wallet, then deposit it into D5Vault to trade. Demo cash is separate.
+                    </p>
+                    <a
+                      href="https://faucet.circle.com/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ph-accent)]/35 bg-[var(--ph-accent)]/10 px-3 py-2.5 text-xs font-semibold text-[var(--ph-accent)] hover:border-[var(--ph-accent)]/60"
                     >
-                      {busy && withdrawStep !== "idle"
-                        ? "Working…"
-                        : vaultInfoError
-                          ? "Unavailable"
-                          : !vaultInfo
-                            ? "Checking…"
-                            : !vaultInfo.vault_withdraw_rules_ready
-                              ? "Setup needed"
-                              : "Withdraw"}
-                    </button>
-                  </div>
-                  {withdrawStepLabel && (
-                    <div className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
-                      {withdrawStepLabel}
+                      <span>Get Circle Testnet USDC · choose Stellar Testnet</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    </a>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[var(--ph-dim)]" htmlFor="vault-deposit-amount">Amount to deposit</label>
+                      <div className="flex gap-2">
+                        <input
+                          id="vault-deposit-amount"
+                          type="number"
+                          inputMode="decimal"
+                          min="0.01"
+                          step="0.01"
+                          value={depositAmount}
+                          onChange={(e) => setDepositAmount(e.target.value)}
+                          disabled={busy || !vaultInfo?.vault_deposit_rules_ready || vaultInfo.session_key_recovery_required || authorizationRecoveryNeeded || vaultInfoError}
+                          className="min-w-0 flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums disabled:opacity-50"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !vaultInfo?.vault_deposit_rules_ready || vaultInfo.session_key_recovery_required || authorizationRecoveryNeeded || vaultInfoError || vaultInfo?.wallet_usdc === null || !vaultInfo?.wallet_usdc || !Number.isFinite(Number(depositAmount)) || Number(depositAmount) <= 0 || Number(depositAmount) > Number(vaultInfo?.wallet_usdc)}
+                          onClick={() => void handleVaultDeposit()}
+                          className="px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
+                        >
+                          {busy && depositStep !== "idle"
+                            ? "Working…"
+                            : vaultInfoError
+                              ? "Unavailable"
+                              : !vaultInfo
+                                ? "Checking…"
+                                : vaultInfo.vault_deposit_rules_ready && !authorizationRecoveryNeeded
+                                  ? "Deposit"
+                                  : "Setup needed"}
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-[var(--ph-muted)]">Wallet available: ${vaultInfo?.wallet_usdc ?? "checking…"} USDC</div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-xs text-[var(--ph-muted)] leading-relaxed">
+                      Send available D5Vault USDC back to this passkey wallet. Funds reserved by open positions stay in the vault until they settle.
+                    </p>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[var(--ph-dim)]" htmlFor="vault-withdraw-amount">Amount to withdraw</label>
+                      <div className="flex gap-2">
+                        <input
+                          id="vault-withdraw-amount"
+                          type="number"
+                          inputMode="decimal"
+                          min="0.01"
+                          step="0.01"
+                          value={withdrawAmount}
+                          onChange={(e) => setWithdrawAmount(e.target.value)}
+                          disabled={busy || !vaultInfo?.vault_withdraw_rules_ready || vaultInfoError || !vaultInfo?.vault_available || Number(vaultInfo.vault_available) <= 0}
+                          className="min-w-0 flex-1 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border-input)] px-3 py-2 text-sm outline-none tabular-nums disabled:opacity-50"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !vaultInfo?.vault_available || Number(vaultInfo.vault_available) <= 0 || vaultInfoError}
+                          onClick={() => setWithdrawAmount(vaultInfo?.vault_available ?? "0")}
+                          className="px-3 py-2 rounded-lg bg-[var(--ph-raised)] border border-[var(--ph-border)] text-xs font-semibold disabled:opacity-50"
+                        >
+                          Max
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || !vaultInfo || !vaultInfo.vault_withdraw_rules_ready || vaultInfoError || !vaultInfo.vault_available || Number(vaultInfo.vault_available) <= 0 || !Number.isFinite(Number(withdrawAmount)) || Number(withdrawAmount) <= 0 || Number(withdrawAmount) > Number(vaultInfo.vault_available)}
+                          onClick={() => void handleVaultWithdrawal()}
+                          className="px-4 py-2 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold disabled:opacity-50"
+                        >
+                          {busy && withdrawStep !== "idle"
+                            ? "Working…"
+                            : vaultInfoError
+                              ? "Unavailable"
+                              : !vaultInfo
+                                ? "Checking…"
+                                : !vaultInfo.vault_withdraw_rules_ready
+                                  ? "Setup needed"
+                                  : "Withdraw"}
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-[var(--ph-muted)]">Available to withdraw: ${vaultInfo?.vault_available ?? "checking…"} USDC</div>
+                    </div>
+                  </div>
+                )}
+                {vaultAction === "withdraw" && withdrawStepLabel && (
+                  <div className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
+                    {withdrawStepLabel}
+                  </div>
+                )}
                 {depositStepLabel && (
                   <div className="rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-3 py-2 text-xs text-[var(--ph-secondary)]">
                     {depositStepLabel}
