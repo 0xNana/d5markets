@@ -2,6 +2,10 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@prisma/client";
 import type { WebAuthnCredential } from "@simplewebauthn/server";
 import type { MatchingEngine, EngineSnapshot } from "./matching-engine.js";
+import {
+  curveDumpFromPrisma,
+  type CurveMarketService,
+} from "./curve-market.js";
 import type { StoredPasskey, WebAuthnService } from "./webauthn.js";
 
 export class PersistenceService {
@@ -12,6 +16,12 @@ export class PersistenceService {
   private flushRetryDelayMs = 0;
 
   constructor(private readonly prisma: PrismaClient) {}
+
+  private curveMarket: CurveMarketService | null = null;
+
+  setCurveMarket(curveMarket: CurveMarketService | null): void {
+    this.curveMarket = curveMarket;
+  }
 
   static async connect(databaseUrl: string): Promise<PersistenceService> {
     const adapter = new PrismaPg({ connectionString: databaseUrl });
@@ -56,6 +66,8 @@ export class PersistenceService {
       takes,
       likes,
       copies,
+      curvePools,
+      curvePositions,
     ] = await Promise.all([
       this.prisma.user.findMany(),
       this.prisma.webAuthnCredential.findMany(),
@@ -69,6 +81,8 @@ export class PersistenceService {
       this.prisma.socialTake.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
       this.prisma.takeLike.findMany(),
       this.prisma.takeCopy.findMany(),
+      this.prisma.curvePool.findMany(),
+      this.prisma.curvePosition.findMany(),
     ]);
 
     const snapshot: EngineSnapshot = {
@@ -280,6 +294,16 @@ export class PersistenceService {
     };
 
     engine.loadSnapshot(snapshot);
+    this.curveMarket?.load(
+      curveDumpFromPrisma({
+        pools: curvePools,
+        positions: curvePositions,
+      }),
+    );
+    const releasedHolds = engine.releaseUntradableOrderHolds();
+    if (releasedHolds > 0) {
+      console.warn(`[db] Released ${releasedHolds} stale resting order hold(s) after hydrate`);
+    }
 
     const stored: StoredPasskey[] = credentials.map((c) => ({
       userId: c.userId,
@@ -713,6 +737,65 @@ export class PersistenceService {
             create: { takeId, userId },
             update: {},
           });
+        }
+
+        const curveDump = this.curveMarket?.dump();
+        if (curveDump) {
+          for (const pool of curveDump.pools) {
+            await tx.curvePool.upsert({
+              where: { marketTicker: pool.marketTicker },
+              create: {
+                marketTicker: pool.marketTicker,
+                seriesTicker: pool.seriesTicker,
+                openPrice: pool.openPrice,
+                liquidityB: pool.liquidityB,
+                quantities: pool.quantities,
+                consensusWeights: pool.consensusWeights,
+              },
+              update: {
+                openPrice: pool.openPrice,
+                liquidityB: pool.liquidityB,
+                quantities: pool.quantities,
+                consensusWeights: pool.consensusWeights,
+              },
+            });
+          }
+          for (const position of curveDump.positions) {
+            await tx.curvePosition.upsert({
+              where: { id: position.positionId },
+              create: {
+                id: position.positionId,
+                clientOrderId: position.clientOrderId,
+                userId: position.userId,
+                marketTicker: position.marketTicker,
+                seriesTicker: position.seriesTicker,
+                meanPrice: position.meanPrice,
+                sigmaPrice: position.sigmaPrice,
+                stakeStroops: position.stakeStroops,
+                maxPayoutStroops: position.maxPayoutStroops,
+                multiplier: position.multiplier,
+                shares: position.shares,
+                weights: position.weights,
+                status: position.status,
+                payoutStroops: position.payoutStroops,
+                realizedPnlStroops: position.realizedPnlStroops,
+                settlementPrice: position.settlementPrice,
+                settlementSource: position.settlementSource,
+                winningBucket: position.winningBucket,
+                vaultBacked: position.vaultBacked,
+                createdTsMs: BigInt(position.createdTsMs),
+                closeTsMs: BigInt(position.closeTsMs),
+              },
+              update: {
+                status: position.status,
+                payoutStroops: position.payoutStroops,
+                realizedPnlStroops: position.realizedPnlStroops,
+                settlementPrice: position.settlementPrice,
+                settlementSource: position.settlementSource,
+                winningBucket: position.winningBucket,
+              },
+            });
+          }
         }
       }, { maxWait: 10_000, timeout: 30_000 });
       this.flushRetryDelayMs = 0;

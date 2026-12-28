@@ -15,6 +15,7 @@ import { createApiRouter } from "./routes/api.js";
 import { createX402Router } from "./routes/x402.js";
 import { createRelayerRouter } from "./routes/relayer.js";
 import { OnchainSettlementService } from "./services/onchain-settlement.js";
+import { CurveMarketService } from "./services/curve-market.js";
 import type { RateLimitStore } from "./middleware/rate-limit.js";
 
 async function main(): Promise<void> {
@@ -71,6 +72,7 @@ async function main(): Promise<void> {
   const wsHub = new WsHub();
   const stellar = new StellarClient();
   const engine = new MatchingEngine(wsHub);
+  const curves = new CurveMarketService(engine);
   const webauthn = new WebAuthnService();
 
   let persistence: PersistenceService | null = null;
@@ -80,11 +82,17 @@ async function main(): Promise<void> {
   } else {
     try {
       persistence = await PersistenceService.connect(config.databaseUrl);
+      persistence.setCurveMarket(curves);
       await persistence.hydrate(engine, webauthn);
+      const releasedHolds = engine.releaseUntradableOrderHolds();
+      if (releasedHolds > 0) {
+        console.warn(`[startup] released ${releasedHolds} stale resting order hold(s) on untradable windows`);
+      }
       persistenceMode = "postgres";
       const schedule = () => persistence?.scheduleFlush(engine, webauthn);
       engine.setPersistHook(schedule);
       webauthn.setPersistHook(schedule);
+      curves.setPersistHook(schedule);
       persistence.scheduleFlush(engine, webauthn);
       console.log("[db] Postgres persistence enabled");
     } catch (err) {
@@ -140,6 +148,10 @@ async function main(): Promise<void> {
   if (canceledLiveOrders > 0) {
     console.warn(`[startup] canceled ${canceledLiveOrders} resting order(s) incompatible with settlement mode`);
   }
+  const releasedStartupHolds = engine.releaseUntradableOrderHolds();
+  if (releasedStartupHolds > 0) {
+    console.warn(`[startup] released ${releasedStartupHolds} stale resting order hold(s) on untradable windows`);
+  }
   engine.ensureUser({
     userId: "usr_mm_quoter",
     username: "D5_MarketMaker",
@@ -156,7 +168,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const scheduler = new WindowScheduler(engine, stellar, wsHub, onchain);
+  const scheduler = new WindowScheduler(engine, stellar, wsHub, onchain, curves);
 
   app.get("/health", (_req, res) => {
     res.json({
@@ -207,7 +219,7 @@ async function main(): Promise<void> {
 
   app.use("/trade-api/v1/x402", createX402Router(engine, stellar));
   app.use("/trade-api/v1/relayer", createRelayerRouter(stellar, engine, rateLimitStore));
-  app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn, rateLimitStore));
+  app.use("/trade-api/v1", createApiRouter(engine, stellar, webauthn, rateLimitStore, curves));
 
   const server = http.createServer(app);
   server.on("upgrade", (req, socket, head) => {

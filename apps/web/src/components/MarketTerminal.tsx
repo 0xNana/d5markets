@@ -9,6 +9,7 @@ import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 import { PriceChart } from "./PriceChart";
 import { OrderTicket } from "./OrderTicket";
+import { CurveMarketPanel } from "./CurveMarketPanel";
 
 function formatCountdown(msLeft: number): string {
   const totalSec = Math.max(0, Math.floor(msLeft / 1000));
@@ -266,6 +267,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     nonce: number;
   } | null>(null);
   const [mobileSheetOutcome, setMobileSheetOutcome] = useState<Outcome | null>(null);
+  const [tradeMode, setTradeMode] = useState<"curve" | "binary">("curve");
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 500);
@@ -461,7 +463,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-28 lg:pb-3.5">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Center Column: Clean Header -> Interval Cards -> Performance Chart -> Quick Outcome -> Collapsible Order Book -> Details */}
-        <div className="lg:col-span-8 space-y-3.5">
+        <div className={`${tradeMode === "curve" ? "lg:col-span-12" : "lg:col-span-8"} space-y-3.5`}>
           {/* Market Header (clean, borderless updown.fast hierarchy) */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
             <div className="flex items-center gap-3.5">
@@ -481,7 +483,9 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                   )}
                 </div>
                 <h1 className="text-lg sm:text-xl font-bold tracking-tight leading-snug">
-                  {currentSeries.name} ({currentSeries.symbol}) Up or Down
+                  {tradeMode === "curve"
+                    ? `${currentSeries.name} (${currentSeries.symbol}) Curve`
+                    : `${currentSeries.name} (${currentSeries.symbol}) Up or Down`}
                 </h1>
                 <div className="text-xs text-[var(--ph-dim)] flex items-center gap-2">
                   <span>
@@ -550,6 +554,40 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             </div>
           </div>
 
+          <div className="inline-flex rounded-xl border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] p-1">
+            <button
+              type="button"
+              onClick={() => setTradeMode("curve")}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+                tradeMode === "curve"
+                  ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
+                  : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
+              }`}
+            >
+              Curve
+            </button>
+            <button
+              type="button"
+              onClick={() => setTradeMode("binary")}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+                tradeMode === "binary"
+                  ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
+                  : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
+              }`}
+            >
+              Binary
+            </button>
+          </div>
+
+          {tradeMode === "curve" ? (
+            <CurveMarketPanel
+              market={activeWindow}
+              series={currentSeries}
+              livePrice={currentNum}
+              oracleExplorerUrl={exchangeStatus?.oracle_guard?.explorer_url}
+            />
+          ) : (
+          <>
           {/* Interval Switcher Row (side-by-side equal cards with progress indicator) */}
           {sameAssetSeries.length > 1 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1118,9 +1156,12 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               )}
             </div>
           </div>
+          </>
+          )}
         </div>
 
         {/* Right Rail: Order Ticket + Related Markets */}
+        {tradeMode === "binary" && (
         <div className="lg:col-span-4 space-y-4">
           <OrderTicket
             key={ticketKey}
@@ -1162,10 +1203,11 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Mobile Docked Quick-Buy Bar */}
-      {activeWindow.status === "open" && (
+      {tradeMode === "binary" && activeWindow.status === "open" && (
         <div className="lg:hidden fixed bottom-16 inset-x-4 z-30 grid grid-cols-2 gap-2">
           <button
             type="button"

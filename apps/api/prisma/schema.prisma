@@ -36,14 +36,15 @@ model User {
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  orders       Order[]
-  takes        SocialTake[]
-  apiKeys      ApiKey[]
-  credentials  WebAuthnCredential[]
-  sessions     Session[]
-  positions    Position[]
-  boosts       BoostPosition[]
-  fills        Fill[]
+  orders         Order[]
+  takes          SocialTake[]
+  apiKeys        ApiKey[]
+  credentials    WebAuthnCredential[]
+  sessions       Session[]
+  positions      Position[]
+  boosts         BoostPosition[]
+  fills          Fill[]
+  curvePositions CurvePosition[]
 }
 
 model WebAuthnCredential {
@@ -106,11 +107,13 @@ model MarketWindow {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  orders    Order[]
-  positions Position[]
-  boosts    BoostPosition[]
-  fills     Fill[]
-  trades    Trade[]
+  orders         Order[]
+  positions      Position[]
+  boosts         BoostPosition[]
+  fills          Fill[]
+  trades         Trade[]
+  curvePositions CurvePosition[]
+  curvePool      CurvePool?
 }
 
 model Order {
@@ -221,6 +224,46 @@ model BoostPosition {
   closeTsMs            BigInt
 
   @@unique([userId, clientOrderId])
+}
+
+model CurvePool {
+  marketTicker      String       @id
+  window            MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  seriesTicker      String
+  openPrice         Float
+  liquidityB        Float
+  quantities        Json
+  consensusWeights  Json
+  updatedAt         DateTime     @updatedAt
+}
+
+model CurvePosition {
+  id                   String       @id
+  clientOrderId        String
+  userId               String
+  user                 User         @relation(fields: [userId], references: [id])
+  marketTicker         String
+  window               MarketWindow @relation(fields: [marketTicker], references: [ticker])
+  seriesTicker         String
+  meanPrice            Float
+  sigmaPrice           Float
+  stakeStroops         BigInt
+  maxPayoutStroops     BigInt
+  multiplier           Float
+  shares               Json
+  weights              Json
+  status               String
+  payoutStroops        BigInt?
+  realizedPnlStroops   BigInt?
+  settlementPrice      String?
+  settlementSource     String?
+  winningBucket        Int?
+  vaultBacked          Boolean      @default(false)
+  createdTsMs          BigInt
+  closeTsMs            BigInt
+
+  @@unique([userId, clientOrderId])
+  @@index([marketTicker, status])
 }
 
 model SocialTake {
