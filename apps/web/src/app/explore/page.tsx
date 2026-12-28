@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/SiteLink";
 import { useSearchParams } from "next/navigation";
 import { Layers, Trash2, X } from "lucide-react";
 import { d5Api } from "@/lib/api";

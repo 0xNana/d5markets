@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { getProductionConfigIssues } from "./config.js";
+import { getProductionConfigIssues, parseOriginList } from "./config.js";
 
 describe("production configuration guard", () => {
   it("allows local development defaults", () => {
@@ -122,6 +122,44 @@ describe("production configuration guard", () => {
     assert.deepEqual(issues, [
       "ENABLE_ONCHAIN_FILL_MIRROR is only allowed on Stellar Testnet",
     ]);
+  });
+
+  it("parses comma-separated CORS and WebAuthn origins", () => {
+    assert.deepEqual(
+      parseOriginList(
+        " https://d5markets.xyz, https://app.d5markets.xyz, ,https://docs.d5markets.xyz,https://d5markets.vercel.app, ",
+      ),
+      [
+        "https://d5markets.xyz",
+        "https://app.d5markets.xyz",
+        "https://docs.d5markets.xyz",
+        "https://d5markets.vercel.app",
+      ],
+    );
+    assert.deepEqual(parseOriginList(""), []);
+    assert.deepEqual(parseOriginList(" , , "), []);
+  });
+
+  it("accepts comma-separated production CORS and WebAuthn origins for d5markets.xyz", () => {
+    assert.deepEqual(
+      getProductionConfigIssues({
+        nodeEnv: "production",
+        stellarNetwork: "testnet",
+        jwtSecret: "a".repeat(48),
+        mmBotAuthSecret: "b".repeat(48),
+        corsOrigin:
+          "https://d5markets.xyz, https://app.d5markets.xyz, https://docs.d5markets.xyz, https://d5markets.vercel.app",
+        webauthnRpId: "d5markets.xyz",
+        webauthnOrigins: parseOriginList(
+          "https://d5markets.xyz, https://app.d5markets.xyz, https://docs.d5markets.xyz",
+        ),
+        databaseUrl: "postgresql://db.example/d5markets",
+        enableOnchainFillMirror: false,
+        trustProxyHops: 1,
+        relayerMaxFeeStroops: 10_000_000,
+      }),
+      [],
+    );
   });
 
   it("rejects unsafe proxy depth and fee ceilings in every environment", () => {

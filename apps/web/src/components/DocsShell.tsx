@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/SiteLink";
 import {
   ArrowLeft,
   ArrowRight,

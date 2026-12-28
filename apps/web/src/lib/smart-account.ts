@@ -26,6 +26,7 @@ import {
   type SmartAccountReconnectDeps,
 } from "./smart-account-session";
 import { hexToBytes } from "./webauthn-pubkey";
+import { resolveWebAuthnRpId } from "./webauthn-rp";
 
 const RPC_URL =
   process.env.NEXT_PUBLIC_STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -193,7 +194,9 @@ export function getSmartAccountKit(): SmartAccountKit {
       webauthnVerifierAddress: WEBAUTHN_VERIFIER,
       ed25519VerifierAddress: ED25519_VERIFIER,
       relayerUrl: RELAYER_URL,
-      rpId: typeof window !== "undefined" ? window.location.hostname : "localhost",
+      rpId: resolveWebAuthnRpId(
+        typeof window !== "undefined" ? window.location.hostname : "localhost",
+      ),
       rpName: "d5markets",
       storage: smartAccountStorage,
       contextRuleProbe: { maxRuleId: 128 },

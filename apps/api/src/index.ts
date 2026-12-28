@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { Redis } from "ioredis";
-import { assertProductionConfig, config } from "./config.js";
+import { assertProductionConfig, config, parseOriginList } from "./config.js";
 import { WsHub } from "./services/ws-hub.js";
 import { StellarClient } from "./services/stellar-client.js";
 import { MatchingEngine } from "./services/matching-engine.js";
@@ -26,10 +26,7 @@ async function main(): Promise<void> {
   const corsOrigins = Array.from(
     new Set([
       "https://d5markets.vercel.app",
-      ...config.corsOrigin
-        .split(",")
-        .map((origin) => origin.trim())
-        .filter((origin) => origin && origin !== "*"),
+      ...parseOriginList(config.corsOrigin).filter((origin) => origin !== "*"),
     ]),
   );
   app.use(cors({ origin: corsOrigins }));

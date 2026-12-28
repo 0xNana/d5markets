@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/SiteLink";
 import { AlertTriangle, ArrowRight, ExternalLink, Info, Sparkles } from "lucide-react";
 import { slugifyHeading } from "@/lib/docs";
 
