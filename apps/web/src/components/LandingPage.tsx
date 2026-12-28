@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { SiteLink as Link } from "@/components/SiteLink";
 import {
-  Activity,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -11,15 +10,9 @@ import {
   ChevronDown,
   Copy,
   ExternalLink,
-  Fingerprint,
-  Layers,
-  Lock,
   Moon,
   ShieldCheck,
   Sun,
-  Terminal,
-  Trophy,
-  Wallet,
 } from "lucide-react";
 import type { CadenceSeconds, MarketWindow } from "@d5markets/shared";
 import { API_BASE } from "@/lib/api";
@@ -28,26 +21,56 @@ import { useD5Store } from "@/lib/store";
 const CONTRACTS = [
   {
     name: "D5Vault",
-    role: "USDC SAC collateral, deposits, and withdrawals",
+    role: "USDC collateral, deposits, and withdrawals",
     id:
       process.env.NEXT_PUBLIC_D5_VAULT_CONTRACT_ID ||
       "CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6",
   },
   {
     name: "OracleGuard",
-    role: "Reflector + Pyth boundary price and deviation guard",
+    role: "Window open and settle prices on-chain",
     id:
       process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID ||
       "CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ",
   },
   {
     name: "MarketSettlement",
-    role: "Windows, binary pairs, Boost, and batch payouts",
+    role: "Windows, binary books, and batch payouts",
     id:
       process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID ||
       "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW",
   },
+  {
+    name: "Reflector Oracle",
+    role: "SEP-40 price feed for window boundaries",
+    id:
+      process.env.NEXT_PUBLIC_REFLECTOR_CEX_ORACLE_ID ||
+      "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+  },
 ];
+
+const FEATURED_SERIES = ["btc-5m", "btc-15m", "eth-5m", "sol-5m", "xlm-5m"] as const;
+
+const PILLARS = [
+  {
+    step: "1",
+    title: "One curve, one ticket",
+    body: "Drag your target price and conviction across 21 price levels instead of guessing a single strike.",
+  },
+  {
+    step: "2",
+    title: "Live Up/Down books",
+    body: "Prefer simple binary odds? Tap Up or Down on 5- and 15-minute windows with instant fills.",
+  },
+  {
+    step: "3",
+    title: "Passkey in, USDC settled",
+    body: "No wallet extension or seed phrase. Sign in with a passkey; every window opens and settles on Stellar.",
+  },
+] as const;
+
+const GITHUB_URL = "https://github.com/0xNana/d5markets";
+const X_URL = "https://x.com/0xNana";
 
 const TAPE_SYMBOLS = ["BTC", "ETH", "SOL", "XLM"];
 
@@ -75,23 +98,27 @@ const PREVIEW_SERIES_DEFS: Array<{
 const FAQS = [
   {
     q: "What is a Curve Market?",
-    a: "A Curve Market is a distribution trade on the same 5- or 15-minute window. Drag the peak for the expected close and the width for conviction. The ticket prices a 21-bucket Gaussian LMSR pool. Max loss equals the stake. Settlement uses the window close.",
+    a: "Instead of picking one strike, you drag where you think price will land and how wide your conviction is. One ticket prices 21 buckets on the same 5- or 15-minute window. Your max loss is the stake you enter with.",
   },
   {
-    q: "How does OracleGuard settle a window?",
-    a: "Crypto opens and closes prefer on-chain OracleGuard. Reflector is the primary SEP-40 feed. BTC, ETH, and SOL are cross-checked against Pyth for staleness and deviation. XLM remains Reflector-backed. Confirmed hashes are visible on Stellar Expert. If a guarded boundary is unavailable, the window is labeled with the local TWAP fallback.",
+    q: "How do 5m and 15m Up/Down windows work?",
+    a: "Each window opens at a strike price. If spot finishes above that strike, Up pays $1 per contract; otherwise Down pays. Books refresh every five or fifteen minutes on BTC, ETH, SOL, and XLM.",
   },
   {
-    q: "Who uses demo cash, and who uses D5Vault USDC?",
-    a: "Guest sessions trade demo cash. Passkey smart accounts deposit Circle Testnet USDC into D5Vault, trade vault-backed crypto windows, and withdraw available USDC back to the passkey wallet after Stellar confirms the transfer.",
+    q: "Do I need a wallet extension?",
+    a: "No seed phrase or browser extension. Sign in with a passkey; your smart account on Stellar handles deposits, trades, and withdrawals.",
   },
   {
-    q: "How does Boost cap risk at the stake?",
-    a: "Boost stakes $1–$100 for linear upside per series price step past the entry strike (BTC $100, ETH $10, SOL $1, XLM $0.01). Max loss is the stake. Max payoff is 100×. Early cash-out closes before the final 60 seconds. Guest sessions can use Boost; passkey Boost is not D5Vault-backed.",
+    q: "Where is my USDC held?",
+    a: "Passkey accounts deposit Circle Testnet USDC into D5Vault—a Soroban contract you can read on Stellar Expert. Guest mode uses demo cash only and never touches the vault.",
   },
   {
-    q: "How do agents pay and trade over x402?",
-    a: "Agents call /trade-api/v1/x402, receive HTTP 402, sign an exact Stellar Testnet USDC authorization, and retry with the payment header. Paid orders execute on the off-chain book and bind to the verified payer address.",
+    q: "How are prices settled?",
+    a: "OracleGuard snapshots Reflector SEP-40 at each window boundary and records the result on-chain. When the clock hits zero, winners are paid automatically from the settlement contract.",
+  },
+  {
+    q: "What does it cost?",
+    a: "Maker fees on the CLOB are 0%. Taker fees apply on crossed orders; curve tickets include spread in the LMSR quote. See Docs for the full fee schedule on Testnet.",
   },
 ];
 
@@ -129,6 +156,27 @@ function computeDynamicAskCents(
   const u = Math.max(20, Math.min(82, 52 + skew));
   const d = Math.max(20, Math.min(82, 104 - u));
   return { upAskCents: u, downAskCents: d };
+}
+
+function WalkthroughCard({
+  step,
+  title,
+  preview,
+}: {
+  step: string;
+  title: string;
+  preview: ReactNode;
+}) {
+  return (
+    <Link
+      href="/trade"
+      className="rounded-2xl border border-[var(--ph-border-panel)] bg-[var(--ph-bg)] p-5 space-y-4 hover:border-[var(--ph-border-button)] transition block"
+    >
+      <span className="text-xs font-mono font-bold text-[var(--ph-dim)]">{step}</span>
+      <div className="text-base font-semibold tracking-tight">{title}</div>
+      {preview}
+    </Link>
+  );
 }
 
 function MiniCurve({
@@ -253,8 +301,13 @@ export function LandingPage() {
     openWindows: number | null;
     exchangeActive: boolean | null;
   } | null>(null);
-  const [selectedHeroSeries, setSelectedHeroSeries] = useState<string>("btc-5m");
-  const [marketFilter, setMarketFilter] = useState<"all" | "crypto">("all");
+  const [exchangeStatus, setExchangeStatus] = useState<{
+    network: string;
+    exchange_active: boolean;
+    contracts: Record<string, string | null>;
+    oracle_health_ok: boolean | null;
+    oracle_note: string | null;
+  } | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const [fallbackSpot, setFallbackSpot] = useState<Record<string, number>>(() => ({
@@ -293,6 +346,12 @@ export function LandingPage() {
         };
         const statusJson = (await statusRes.json().catch(() => ({}))) as {
           exchange_active?: boolean;
+          network?: string;
+          contracts?: Record<string, string | null>;
+          oracle_guard?: {
+            health_ok?: boolean;
+            note?: string;
+          };
         };
         if (!cancelled) {
           setHealth({
@@ -303,6 +362,16 @@ export function LandingPage() {
               typeof statusJson.exchange_active === "boolean"
                 ? statusJson.exchange_active
                 : null,
+          });
+          setExchangeStatus({
+            network: statusJson.network ?? "testnet",
+            exchange_active: Boolean(statusJson.exchange_active),
+            contracts: statusJson.contracts ?? {},
+            oracle_health_ok:
+              typeof statusJson.oracle_guard?.health_ok === "boolean"
+                ? statusJson.oracle_guard.health_ok
+                : null,
+            oracle_note: statusJson.oracle_guard?.note ?? null,
           });
         }
       } catch {
@@ -408,45 +477,39 @@ export function LandingPage() {
     return live.length >= 4 ? live : (fallbackHistory[symbol] ?? []);
   };
 
-  const heroTabs = openMarkets.slice(0, 4);
-  const flagship =
-    openMarkets.find((m) => m.series_ticker === selectedHeroSeries) ??
-    openMarkets.find((m) => m.series_ticker === "btc-5m") ??
-    openMarkets[0];
+  const featuredMarkets = FEATURED_SERIES.map(
+    (seriesTicker) =>
+      openMarkets.find((m) => m.series_ticker === seriesTicker) ??
+      previewOpenMarkets.find((m) => m.series_ticker === seriesTicker),
+  ).filter((m): m is MarketWindow => Boolean(m));
 
-  const heroSymbol = flagship?.symbol ?? "BTC";
-  const heroTick = livePrices[heroSymbol];
-  const targetNum = Number(flagship?.price_to_beat ?? BASE_SPOT[heroSymbol] ?? 0);
-  const currNum = getSpotNum(heroSymbol, flagship?.current_price);
-  const twapNum = Number(heroTick?.twap_60s ?? currNum);
-  const isUp = currNum >= targetNum;
-  const diffPct =
-    targetNum > 0 ? ((currNum - targetNum) / targetNum) * 100 : 0;
+  const tickerMarkets = TAPE_SYMBOLS.map((sym) => {
+    const mkt =
+      openMarkets.find((m) => m.symbol === sym && m.cadence_secs === 300) ??
+      openMarkets.find((m) => m.symbol === sym);
+    const val = getSpotNum(sym, mkt?.current_price ?? mkt?.price_to_beat);
+    const target = Number(mkt?.price_to_beat ?? BASE_SPOT[sym] ?? val);
+    const { upAskCents: uC, downAskCents: dC } = computeDynamicAskCents(
+      mkt?.up_ask ?? null,
+      mkt?.down_ask ?? null,
+      target,
+      val,
+    );
+    return { sym, mkt, val, uC, dC };
+  });
 
-  const { upAskCents, downAskCents } = computeDynamicAskCents(
-    flagship?.up_ask ?? null,
-    flagship?.down_ask ?? null,
-    targetNum,
-    currNum,
-  );
-  const totalProb = Math.max(1, upAskCents + downAskCents);
-  const upPct = Math.round((upAskCents / totalProb) * 100);
-  const downPct = 100 - upPct;
-
-  const windowDurationMs = flagship ? flagship.cadence_secs * 1000 : 300_000;
-  const windowRemainingMs = flagship
-    ? Math.max(0, flagship.close_ts_ms - nowMs)
-    : 0;
-  const progressPct = flagship
-    ? Math.min(
-        100,
-        Math.max(0, ((windowDurationMs - windowRemainingMs) / windowDurationMs) * 100),
-      )
-    : 45;
-
-  const filteredMarkets = openMarkets.filter(
-    (m) => marketFilter === "all" || m.category === marketFilter,
-  );
+  const onChainContracts = CONTRACTS.map((c) => {
+    const key =
+      c.name === "D5Vault"
+        ? "vault"
+        : c.name === "OracleGuard"
+          ? "oracle_guard"
+          : c.name === "MarketSettlement"
+            ? "market_settlement"
+            : "reflector_oracle";
+    const liveId = exchangeStatus?.contracts?.[key];
+    return { ...c, id: liveId || c.id };
+  });
 
   const copyContract = (id: string) => {
     navigator.clipboard.writeText(id);
@@ -492,51 +555,8 @@ export function LandingPage() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--ph-bg)] text-[var(--ph-text)] transition-colors duration-200">
-      {/* Live Market Ticker Strip */}
-      <div className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)] text-[11px] py-1.5 px-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 overflow-x-auto">
-          <div className="flex items-center gap-2 shrink-0">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                wsOnline || health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
-              }`}
-            />
-            <span className="font-semibold text-[var(--ph-secondary)] tracking-wide">
-              {wsOnline ? "Live · Stellar Testnet" : health?.ok ? "API healthy · preview marks" : "Oracle stream preview"}
-            </span>
-          </div>
-          <div className="flex items-center gap-5 shrink-0 tabular-nums">
-            {TAPE_SYMBOLS.map((sym) => {
-              const mkt = openMarkets.find((m) => m.symbol === sym);
-              const val = getSpotNum(sym, mkt?.current_price ?? mkt?.price_to_beat);
-              const target = Number(mkt?.price_to_beat ?? BASE_SPOT[sym] ?? val);
-              const upDir = val >= target;
-              const { upAskCents: uC } = computeDynamicAskCents(
-                mkt?.up_ask ?? null,
-                mkt?.down_ask ?? null,
-                target,
-                val,
-              );
-              return (
-                <Link
-                  key={sym}
-                  href={mkt ? `/trade/${mkt.series_ticker}` : "/trade"}
-                  className="flex items-center gap-1.5 text-[var(--ph-muted)] hover:text-[var(--ph-text)] transition"
-                >
-                  <span className="font-bold text-[var(--ph-text)]">{sym}</span>
-                  <span className={upDir ? "text-[var(--ph-profit)]" : "text-[var(--ph-loss)]"}>
-                    ${formatPrice(val, sym)}
-                  </span>
-                  <span className="text-[10px] text-[var(--ph-dim)]">▲{uC}¢</span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Institutional Sticky Header */}
+    <div className="min-h-screen flex flex-col overflow-x-hidden bg-[var(--ph-bg)] text-[var(--ph-text)] transition-colors duration-200">
+      {/* Sticky Header */}
       <header className="sticky top-0 z-40 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/92 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 shrink-0 min-w-0">
@@ -558,14 +578,11 @@ export function LandingPage() {
             <a href="#markets" className="hover:text-[var(--ph-text)] transition">
               Markets
             </a>
-            <a href="#contracts" className="hover:text-[var(--ph-text)] transition">
-              Contracts
-            </a>
-            <a href="#lifecycle" className="hover:text-[var(--ph-text)] transition">
+            <a href="#how-it-works" className="hover:text-[var(--ph-text)] transition">
               How it works
             </a>
-            <a href="#agents" className="hover:text-[var(--ph-text)] transition">
-              For agents
+            <a href="#on-chain" className="hover:text-[var(--ph-text)] transition">
+              On-chain
             </a>
             <Link href="/docs" className="hover:text-[var(--ph-text)] transition">
               Docs
@@ -602,402 +619,190 @@ export function LandingPage() {
               href="/trade"
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold hover:opacity-90 transition"
             >
-              <span className="sm:hidden">Trade</span>
-              <span className="hidden sm:inline">Launch Terminal</span>
+              Launch App
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="flex-1">
-        {/* Clean Institutional Hero (zero background glow gradients or green boxes) */}
-        <section className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-            <div className="lg:col-span-6 space-y-5">
-              <h1 className="text-[2.15rem] sm:text-5xl lg:text-[3.15rem] font-semibold tracking-[-0.03em] leading-[1.05] text-[var(--ph-text)]">
+      <main className="flex-1 min-w-0">
+        <section className="bg-[var(--ph-bg)]">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 sm:py-20 text-center lg:text-left lg:max-w-7xl lg:grid lg:grid-cols-12 lg:gap-10 lg:items-end">
+            <div className="lg:col-span-7 space-y-5">
+              <h1 className="text-[2.25rem] sm:text-5xl lg:text-[3.25rem] font-semibold tracking-[-0.03em] leading-[1.06] text-[var(--ph-text)]">
                 Trade the whole curve
-                <span className="block text-[var(--ph-muted)] font-medium text-[1.65rem] sm:text-[2.35rem] lg:text-[2.45rem] mt-1">
-                  Express where price lands—and how sure you are.
-                </span>
               </h1>
-
-              <p className="text-[15px] sm:text-base text-[var(--ph-secondary)] max-w-xl leading-relaxed">
-                On 5- and 15-minute BTC, ETH, SOL, and XLM windows, drag your target and conviction into one ticket—or
-                trade live Up/Down books with a single tap. Sign in with a passkey; every window settles on Stellar
-                automatically.
+              <p className="text-xl sm:text-2xl text-[var(--ph-muted)] font-medium tracking-tight">
+                Express where price lands—and how sure you are.
               </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <p className="text-[15px] sm:text-base text-[var(--ph-secondary)] max-w-xl mx-auto lg:mx-0 leading-relaxed">
+                On 5- and 15-minute BTC, ETH, SOL, and XLM windows, drag your target and conviction into one
+                ticket—or trade live Up/Down books with a single tap. Sign in with a passkey; every window
+                settles on Stellar automatically.
+              </p>
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1">
                 <Link
                   href="/trade"
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] font-bold text-sm hover:opacity-90 transition"
                 >
-                  Launch Terminal <ArrowRight className="h-4 w-4" />
+                  Launch App <ArrowRight className="h-4 w-4" />
                 </Link>
-                <a
-                  href="#contracts"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
-                >
-                  <Lock className="h-4 w-4 text-[var(--ph-muted)]" /> Explore Contracts
-                </a>
                 <Link
                   href="/docs"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-sm font-semibold text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition"
                 >
-                  <BookOpen className="h-4 w-4 text-[var(--ph-muted)]" /> Docs
+                  <BookOpen className="h-4 w-4 text-[var(--ph-muted)]" /> Read Docs
                 </Link>
               </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-[var(--ph-border)] max-w-xl">
-                <div>
-                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
-                    21
-                  </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">Price levels per curve trade</div>
-                </div>
-                <div>
-                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
-                    5m / 15m
-                  </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">Fresh windows, nonstop</div>
-                </div>
-                <div>
-                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
-                    On-chain
-                  </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">Open &amp; settle prices</div>
-                </div>
-                <div>
-                  <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
-                    {health?.openWindows ?? openMarkets.length}
-                  </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">Live windows</div>
-                </div>
-              </div>
             </div>
-
-            {/* Flagship Live Terminal Preview Card */}
-            <div className="lg:col-span-6">
-              <div
-                className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 sm:p-5 space-y-4"
-                style={{ boxShadow: "var(--ph-shadow-card)" }}
+            <div className="hidden lg:block lg:col-span-5 text-right text-sm text-[var(--ph-dim)] tabular-nums">
+              <span
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--ph-border)] bg-[var(--ph-surface)] ${
+                  wsOnline || health?.ok ? "text-[var(--ph-secondary)]" : ""
+                }`}
               >
-                {heroTabs.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--ph-border)]">
-                    <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1 pr-1">
-                      {heroTabs.map((m) => {
-                        const active = flagship?.ticker === m.ticker;
-                        return (
-                          <button
-                            key={m.ticker}
-                            type="button"
-                            onClick={() => setSelectedHeroSeries(m.series_ticker)}
-                            className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition shrink-0 ${
-                              active
-                                ? "bg-[var(--ph-active)] text-[var(--ph-text)]"
-                                : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
-                            }`}
-                          >
-                            {m.symbol} {m.cadence_secs / 60}m
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[var(--ph-text)] tabular-nums shrink-0">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-up)]" />
-                      {flagship ? formatTimer(windowRemainingMs, nowMs > 0) : "LIVE"}
-                    </span>
-                  </div>
-                )}
-
-                {/* Terminal-Consistent 3-Column Metrics Row */}
-                <div className="grid grid-cols-3 gap-2.5 items-start">
-                  <div className="pr-2 border-r border-[var(--ph-border)]">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)]">
-                      To beat
-                    </div>
-                    <div className="text-base sm:text-lg font-bold tabular-nums mt-0.5">
-                      ${formatPrice(targetNum, heroSymbol)}
-                    </div>
-                  </div>
-                  <div className="px-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)]">
-                      Live Spot
-                    </div>
-                    <div
-                      className={`text-base sm:text-lg font-bold tabular-nums mt-0.5 ${
-                        isUp ? "text-[var(--ph-profit)]" : "text-[var(--ph-loss)]"
-                      }`}
-                    >
-                      ${formatPrice(currNum, heroSymbol)}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ph-dim)]">
-                      60s TWAP
-                    </div>
-                    <div className="text-sm sm:text-base font-bold tabular-nums mt-0.5">
-                      ${formatPrice(twapNum, heroSymbol)}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Subtle Window Progress Bar */}
-                <div className="h-1 w-full rounded-full bg-[var(--ph-raised)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--ph-text)]/45 transition-all duration-500"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-
-                <MiniCurve
-                  id={`hero-${heroSymbol}`}
-                  points={getCurvePoints(heroSymbol)}
-                  targetPrice={targetNum}
-                  currentPrice={currNum}
-                  isUp={isUp}
-                  heightClass="h-24"
-                  showFooter
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    wsOnline || health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
+                  }`}
                 />
+                {health?.openWindows ?? openMarkets.length} windows live · Stellar Testnet
+              </span>
+            </div>
+          </div>
 
-                {/* Polymarket Probability Split */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-semibold tabular-nums">
-                    <span className="text-[var(--ph-profit)]">
-                      ▲ Up {upPct}% ({diffPct >= 0 ? "+" : ""}
-                      {diffPct.toFixed(3)}%)
+          {/* Live horizontal market ticker */}
+          <div className="border-y border-[var(--ph-border)] bg-[var(--ph-surface)] py-2.5 overflow-hidden">
+            <div className="animate-ticker gap-8 sm:gap-12 px-4 text-[12px] tabular-nums">
+              {[...tickerMarkets, ...tickerMarkets].map((row, idx) => (
+                <Link
+                  key={`${row.sym}-${idx}`}
+                  href={row.mkt ? `/trade/${row.mkt.series_ticker}` : "/trade"}
+                  className="inline-flex items-center gap-2 shrink-0 text-[var(--ph-muted)] hover:text-[var(--ph-text)] transition"
+                >
+                  <span className="font-bold text-[var(--ph-text)]">{row.sym}</span>
+                  <span>${formatPrice(row.val, row.sym)}</span>
+                  <span className="text-[var(--ph-profit)]">▲ {row.uC}¢</span>
+                  <span className="text-[var(--ph-dim)]">/</span>
+                  <span className="text-[var(--ph-loss)]">▼ {row.dC}¢</span>
+                  {row.mkt && (
+                    <span className="text-[10px] text-[var(--ph-dim)] font-mono">
+                      {formatTimer(row.mkt.close_ts_ms - nowMs, nowMs > 0)}
                     </span>
-                    <span className="text-[var(--ph-loss)]">Down {downPct}% ▼</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full overflow-hidden bg-[var(--ph-down)]/80 flex">
-                    <div
-                      className="h-full bg-[var(--ph-up)] transition-all duration-300"
-                      style={{ width: `${upPct}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Neutral Surface Execution Buttons (consistent with Light & Dark tokens) */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Link
-                    href={flagship ? `/trade/${flagship.series_ticker}` : "/trade"}
-                    className="py-2.5 px-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] hover:border-[var(--ph-border-button)] text-center transition"
-                  >
-                    <div className="text-xs font-bold text-[var(--ph-profit)]">
-                      ▲ Buy Up · {upAskCents}¢
-                    </div>
-                    <div className="text-[10px] text-[var(--ph-dim)] mt-0.5 tabular-nums">
-                      Pays {(100 / Math.max(1, upAskCents)).toFixed(2)}× if Up wins
-                    </div>
-                  </Link>
-                  <Link
-                    href={flagship ? `/trade/${flagship.series_ticker}` : "/trade"}
-                    className="py-2.5 px-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] hover:border-[var(--ph-border-button)] text-center transition"
-                  >
-                    <div className="text-xs font-bold text-[var(--ph-loss)]">
-                      ▼ Buy Down · {downAskCents}¢
-                    </div>
-                    <div className="text-[10px] text-[var(--ph-dim)] mt-0.5 tabular-nums">
-                      Pays {(100 / Math.max(1, downAskCents)).toFixed(2)}× if Down wins
-                    </div>
-                  </Link>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-[var(--ph-border)] text-[11px] text-[var(--ph-dim)]">
-                  <span>Curve is the default ticket. Binary stays one tap away.</span>
-                  <Link
-                    href={flagship ? `/trade/${flagship.series_ticker}` : "/trade"}
-                    className="inline-flex items-center gap-1 text-[var(--ph-text)] font-semibold hover:underline"
-                  >
-                    Open terminal <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                </div>
-              </div>
+                  )}
+                </Link>
+              ))}
             </div>
           </div>
         </section>
 
-        {/* Verifiable on Stellar Testnet */}
-        <section
-          id="contracts"
-          className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)]"
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--ph-dim)]">
-                  Verifiable on Stellar Testnet
-                </div>
-                <h2 className="text-lg sm:text-xl font-semibold tracking-tight mt-1">
-                  On-chain settlement. Six ways to trade.
-                </h2>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                    health?.ok
-                      ? "border-[var(--ph-up)]/30 bg-[var(--ph-up)]/10 text-[var(--ph-profit)]"
-                      : "border-[var(--ph-border-panel)] bg-[var(--ph-raised)] text-[var(--ph-muted)]"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
-                    }`}
-                  />
-                  {health == null
-                    ? "Checking /health"
-                    : health.ok
-                      ? `API healthy${health.openWindows != null ? ` · ${health.openWindows} windows` : ""}`
-                      : "API unreachable from this session"}
-                </span>
-                <span className="text-[11px] text-[var(--ph-muted)]">
-                  USDC SAC{" "}
-                  <code className="font-mono text-[var(--ph-text)]">CBIELTK6…MXQDAMA</code>
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {CONTRACTS.map((c) => (
+        {/* Three pillars — Simple first. Detail on demand. */}
+        <section className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-14">
+            <p className="text-center text-sm text-[var(--ph-muted)] mb-8 max-w-lg mx-auto">
+              Simple first. Detail on demand.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
+              {PILLARS.map((pillar) => (
                 <div
-                  key={c.name}
-                  className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3.5 flex items-start justify-between gap-2"
+                  key={pillar.step}
+                  className="rounded-2xl border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] p-6 space-y-3"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ph-up)]" />
-                      <span className="text-xs font-semibold text-[var(--ph-text)]">
-                        {c.name}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[var(--ph-dim)] mt-0.5">
-                      {c.role}
-                    </div>
-                    <code className="text-[11px] font-mono text-[var(--ph-secondary)] block truncate mt-1.5">
-                      {c.id}
-                    </code>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => copyContract(c.id)}
-                      className="p-1.5 rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
-                      title="Copy contract ID"
-                    >
-                      {copiedId === c.id ? (
-                        <Check className="h-3.5 w-3.5 text-[var(--ph-profit)]" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5 text-[var(--ph-dim)]" />
-                      )}
-                    </button>
-                    <a
-                      href={`https://stellar.expert/explorer/testnet/contract/${c.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-1.5 rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
-                      title="View on Stellar Expert Testnet"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5 text-[var(--ph-dim)]" />
-                    </a>
-                  </div>
+                  <span className="text-xs font-mono font-bold text-[var(--ph-dim)]">
+                    {pillar.step}
+                  </span>
+                  <h3 className="text-lg font-semibold tracking-tight">{pillar.title}</h3>
+                  <p className="text-sm text-[var(--ph-muted)] leading-relaxed">{pillar.body}</p>
                 </div>
               ))}
             </div>
+          </div>
+        </section>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {[
-                {
-                  icon: Layers,
-                  title: "Curve Markets",
-                  desc: "Drag a curve for the expected close and your conviction. One ticket prices a 21-bucket Gaussian LMSR pool. Max loss equals the stake.",
-                },
-                {
-                  icon: Activity,
-                  title: "Binary CLOB",
-                  desc: "Two-sided 5- and 15-minute books on BTC, ETH, SOL, and XLM. Resting liquidity comes from the automated market maker. Maker fee is 0%.",
-                },
-                {
-                  icon: ShieldCheck,
-                  title: "OracleGuard",
-                  desc: "Windows open and settle against on-chain OracleGuard. Reflector is primary. Pyth cross-checks BTC, ETH, and SOL for staleness and deviation. Proofs sit on Stellar Expert.",
-                },
-                {
-                  icon: Wallet,
-                  title: "D5Vault",
-                  desc: "Non-custodial Circle USDC SAC collateral on Stellar Testnet. Passkeys deposit, trade vault-backed windows, and withdraw available USDC after confirmation.",
-                },
-                {
-                  icon: Fingerprint,
-                  title: "Passkey + Ed25519",
-                  desc: "WebAuthn onboarding with no seed phrase. The browser deploys a secp256r1 smart account. An Ed25519 session key then signs eligible contract calls.",
-                },
-                {
-                  icon: Terminal,
-                  title: "x402 API",
-                  desc: "Machine-payable HTTP 402 access for agents and systematic strategies. Pay Testnet USDC per request. Orders bind to the verified payer.",
-                },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div
-                    key={item.title}
-                    className="rounded-xl border border-[var(--ph-border)] bg-[var(--ph-bg)] p-4"
-                  >
-                    <div className="flex items-center gap-2 text-sm font-semibold">
-                      <Icon className="h-4 w-4 text-[var(--ph-muted)]" />
-                      {item.title}
-                    </div>
-                    <p className="text-[12px] text-[var(--ph-muted)] leading-relaxed mt-2">
-                      {item.desc}
-                    </p>
+        {/* Trade in three taps */}
+        <section id="how-it-works" className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 space-y-8">
+            <div className="max-w-xl">
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight">Trade in three taps</h2>
+              <p className="text-sm text-[var(--ph-muted)] mt-2 leading-relaxed">
+                Pick a window, express your view on the curve or the book, and let Stellar settle USDC when the clock
+                runs out.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <WalkthroughCard
+                step="1"
+                title="Pick a window"
+                preview={
+                  <div className="flex flex-wrap gap-1.5">
+                    {["BTC 5m", "ETH 5m", "SOL 5m"].map((label) => (
+                      <span
+                        key={label}
+                        className="px-2 py-1 rounded-lg bg-[var(--ph-active)] text-[10px] font-semibold"
+                      >
+                        {label}
+                      </span>
+                    ))}
                   </div>
-                );
-              })}
+                }
+              />
+              <WalkthroughCard
+                step="2"
+                title="Drag your curve or tap Up/Down"
+                preview={
+                  <div className="space-y-2">
+                    <MiniCurve
+                      id="walkthrough"
+                      points={getCurvePoints("BTC")}
+                      targetPrice={BASE_SPOT.BTC ?? 96000}
+                      currentPrice={getSpotNum("BTC")}
+                      isUp
+                      heightClass="h-14"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px] font-bold">
+                      <span className="py-1.5 rounded-lg bg-[var(--ph-up)]/15 text-[var(--ph-profit)] text-center">
+                        ▲ Up
+                      </span>
+                      <span className="py-1.5 rounded-lg bg-[var(--ph-down)]/15 text-[var(--ph-loss)] text-center">
+                        ▼ Down
+                      </span>
+                    </div>
+                  </div>
+                }
+              />
+              <WalkthroughCard
+                step="3"
+                title="Auto-settle to USDC on Stellar"
+                preview={
+                  <div className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3 space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--ph-dim)]">Window closed</span>
+                      <span className="text-[var(--ph-profit)] font-semibold">+ $42.00 USDC</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[var(--ph-dim)]">
+                      <ShieldCheck className="h-3.5 w-3.5" /> Confirmed on Stellar Testnet
+                    </div>
+                  </div>
+                }
+              />
             </div>
           </div>
         </section>
 
-        {/* Live Interval Markets Matrix */}
-        <section id="markets" className="bg-[var(--ph-bg)]">
+        <section id="markets" className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-14 space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
-                  Markets open now
-                </h2>
-                <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
-                  BTC on 5- and 15-minute cadences; ETH, SOL, and XLM on 5 minutes. Curve tickets or Up/Down books—your
-                  pick.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {(["all", "crypto"] as const).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setMarketFilter(cat)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
-                      marketFilter === cat
-                        ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
-                        : "bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] text-[var(--ph-muted)] hover:text-[var(--ph-text)]"
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-                <Link
-                  href="/explore"
-                  className="ml-2 text-xs font-semibold text-[var(--ph-text)] hover:underline"
-                >
-                  Explore all &amp; Bundles →
-                </Link>
-              </div>
+            <div className="max-w-xl">
+              <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
+                Pick a market
+              </h2>
+              <p className="text-sm text-[var(--ph-muted)] mt-1 leading-relaxed">
+                Live 5- and 15-minute windows. Tap a card to open that book in the app.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {filteredMarkets.slice(0, 8).map((m) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
+              {featuredMarkets.map((m) => {
                 const target = Number(m.price_to_beat ?? BASE_SPOT[m.symbol] ?? 0);
                 const curr = getSpotNum(m.symbol, m.current_price);
                 const green = curr >= target;
@@ -1077,142 +882,112 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Institutional Window Lifecycle */}
         <section
-          id="lifecycle"
-          className="border-t border-[var(--ph-border)] bg-[var(--ph-surface)]"
+          id="on-chain"
+          className="border-b border-[var(--ph-border)] bg-[var(--ph-surface)]"
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-8">
-            <div className="max-w-2xl">
-              <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
-                How each window works
-              </h2>
-              <p className="text-sm text-[var(--ph-muted)] mt-1">
-                Orders match in real time. When the clock hits zero, settlement runs on Stellar so payouts are automatic
-                and auditable.
-              </p>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-14 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+              <div className="max-w-xl">
+                <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
+                  Check every window on Stellar
+                </h2>
+                <p className="text-sm text-[var(--ph-muted)] mt-2 leading-relaxed">
+                  Live contract addresses from the exchange API. Open any row on Stellar Expert.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${
+                    exchangeStatus?.exchange_active
+                      ? "border-[var(--ph-up)]/30 bg-[var(--ph-up)]/10 text-[var(--ph-profit)]"
+                      : "border-[var(--ph-border-panel)] bg-[var(--ph-raised)] text-[var(--ph-muted)]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      exchangeStatus?.exchange_active ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
+                    }`}
+                  />
+                  {exchangeStatus == null
+                    ? "Reading exchange status…"
+                    : exchangeStatus.exchange_active
+                      ? "Exchange active"
+                      : "Exchange paused"}
+                </span>
+                <span className="inline-flex items-center rounded-full border border-[var(--ph-border-panel)] bg-[var(--ph-raised)] px-2.5 py-1 font-mono text-[var(--ph-secondary)]">
+                  {exchangeStatus?.network ?? "stellar testnet"}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${
+                    exchangeStatus?.oracle_health_ok
+                      ? "border-[var(--ph-up)]/30 text-[var(--ph-profit)]"
+                      : "border-[var(--ph-border-panel)] text-[var(--ph-muted)]"
+                  }`}
+                >
+                  OracleGuard{" "}
+                  {exchangeStatus?.oracle_health_ok == null
+                    ? "—"
+                    : exchangeStatus.oracle_health_ok
+                      ? "healthy"
+                      : "check"}
+                </span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {[
-                {
-                  step: "01",
-                  icon: ShieldCheck,
-                  title: "Open on OracleGuard",
-                  desc: "At each 5m or 15m boundary, OracleGuard snapshots the SEP-40 print. BTC, ETH, and SOL are cross-checked against Pyth. MarketSettlement records the window when confirmation succeeds.",
-                },
-                {
-                  step: "02",
-                  icon: Activity,
-                  title: "Trade the curve or the book",
-                  desc: "Drag a Curve Market ticket, post 1¢–99¢ CLOB limits at 0% maker fee, or use capped Boost on a guest session.",
-                },
-                {
-                  step: "03",
-                  icon: Lock,
-                  title: "Settle and credit",
-                  desc: "The same OracleGuard close settles Curve and Binary. Vault-backed positions credit D5Vault after Stellar confirmation. Guest sessions remain on demo cash.",
-                },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div
-                    key={item.step}
-                    className="rounded-2xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] p-6 space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-mono font-bold text-[var(--ph-dim)]">
-                        STEP {item.step}
-                      </span>
-                      <span className="h-8 w-8 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] flex items-center justify-center">
-                        <Icon className="h-4 w-4 text-[var(--ph-text)]" />
-                      </span>
-                    </div>
-                    <h3 className="text-base font-bold text-[var(--ph-text)]">{item.title}</h3>
-                    <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
-                      {item.desc}
-                    </p>
+            {exchangeStatus?.oracle_note && (
+              <p className="text-xs text-[var(--ph-muted)] leading-relaxed max-w-3xl">
+                {exchangeStatus.oracle_note}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {onChainContracts.map((c) => (
+                <div
+                  key={c.name}
+                  className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-4 flex items-start justify-between gap-3 min-w-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[var(--ph-text)]">{c.name}</div>
+                    <p className="text-[11px] text-[var(--ph-dim)] mt-0.5">{c.role}</p>
+                    <code className="text-[11px] font-mono text-[var(--ph-secondary)] block mt-2 break-all">
+                      {c.id}
+                    </code>
                   </div>
-                );
-              })}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => copyContract(c.id)}
+                      className="p-1.5 rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] transition"
+                      title="Copy contract ID"
+                    >
+                      {copiedId === c.id ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--ph-profit)]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-[var(--ph-dim)]" />
+                      )}
+                    </button>
+                    <a
+                      href={`https://stellar.expert/explorer/testnet/contract/${c.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 p-1.5 rounded-md bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-[11px] font-semibold text-[var(--ph-text)] transition"
+                    >
+                      Expert <ExternalLink className="h-3.5 w-3.5 text-[var(--ph-dim)]" />
+                    </a>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </section>
 
-        {/* Dual-Track Ecosystem: Human Traders vs @x402/stellar AI Agents */}
-        <section id="agents" className="border-t border-[var(--ph-border)] bg-[var(--ph-bg)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 space-y-4">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ph-dim)] uppercase tracking-wider">
-                <Fingerprint className="h-4 w-4 text-[var(--ph-text)]" /> Human Trading Terminal
-              </div>
-              <h3 className="text-xl font-bold">
-                Sign in with a passkey. Fund with USDC.
-              </h3>
-              <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
-                No seed phrase—your browser unlocks a smart wallet. Deposit Circle Testnet USDC to trade for real, try a
-                guest demo first, and withdraw when you are done.
-              </p>
-              <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-                <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
-                  <Layers className="h-4 w-4 text-[var(--ph-text)] mb-1.5" />
-                  <div className="font-bold">Curve or CLOB</div>
-                  <div className="text-[var(--ph-dim)] mt-0.5">Distribution ticket or depth book</div>
-                </div>
-                <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
-                  <Trophy className="h-4 w-4 text-[var(--ph-text)] mb-1.5" />
-                  <div className="font-bold">Bronze → Prophet Elo</div>
-                  <div className="text-[var(--ph-dim)] mt-0.5">Ranked live settlement stats</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-6 space-y-4">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ph-dim)] uppercase tracking-wider">
-                <Terminal className="h-4 w-4 text-[var(--ph-text)]" /> @x402/stellar AI Agent Rails
-              </div>
-              <h3 className="text-xl font-bold">
-                HTTP 402. Pay per call. Then trade.
-              </h3>
-              <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
-                Agents discover price through HTTP{" "}
-                <code className="font-mono">402</code>{" "}
-                <code className="font-mono">PAYMENT-REQUIRED</code> headers, sign Stellar USDC
-                authorizations, and consume live TWAP alpha or place orders.
-              </p>
-              <pre className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3.5 text-[11px] font-mono text-[var(--ph-secondary)] overflow-x-auto leading-relaxed">
-{`GET /trade-api/v1/x402/alpha-signal
-← HTTP/1.1 402 Payment Required
-← PAYMENT-REQUIRED: stellar:testnet · 0.01 USDC
-→ Retry with X-PAYMENT → 200 OK { twap_60s, edge_bps }`}
-              </pre>
-              <div className="flex flex-wrap items-center gap-4">
-                <Link
-                  href="/portfolio"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ph-text)] hover:underline"
-                >
-                  Probe live HTTP 402 in Portfolio <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-                <Link
-                  href="/docs/x402-ai-agents"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ph-muted)] hover:text-[var(--ph-text)] transition"
-                >
-                  x402 Docs <ArrowUpRight className="h-3 w-3" />
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Protocol FAQ Accordion */}
-        <section id="faq" className="border-t border-[var(--ph-border)] bg-[var(--ph-surface)]">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-6">
-            <div className="text-center space-y-1.5">
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                Settlement rules
-              </h2>
-              <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                Curve trades, settlement, demo vs real USDC, and programmatic access.
+        <section id="faq" className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 lg:py-16 space-y-6">
+            <div className="space-y-1.5">
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight">Before you start</h2>
+              <p className="text-sm text-[var(--ph-muted)]">
+                Plain answers to the questions traders ask first.
               </p>
             </div>
 
@@ -1257,24 +1032,24 @@ export function LandingPage() {
                   Stellar Testnet · Open Access
                 </div>
                 <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
-                  Trade the whole curve
+                  Ready to trade the curve?
                 </h2>
-                <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                  Open the terminal. Drag a curve, or take the binary book. Passkey or guest demo.
+                <p className="text-sm text-[var(--ph-muted)]">
+                  Passkey or guest demo. Drag a curve or tap Up/Down—settlement runs on Stellar.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <Link
-                  href="/docs/quickstart"
-                  className="px-5 py-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] text-xs sm:text-sm font-semibold hover:border-[var(--ph-border-button)] transition"
+                  href="/docs"
+                  className="px-5 py-3 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border-panel)] text-sm font-semibold hover:border-[var(--ph-border-button)] transition"
                 >
                   Read Docs
                 </Link>
                 <Link
                   href="/trade"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs sm:text-sm font-bold hover:opacity-90 transition"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-sm font-bold hover:opacity-90 transition"
                 >
-                  Launch Terminal <ArrowRight className="h-4 w-4" />
+                  Launch App <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
             </div>
@@ -1379,7 +1154,29 @@ export function LandingPage() {
               <span>•</span>
               <span>Running on Stellar Testnet USDC — not financial advice.</span>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Link href="/trade" className="font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)]">
+                App
+              </Link>
+              <Link href="/docs" className="font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)]">
+                Docs
+              </Link>
+              <a
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] inline-flex items-center gap-1"
+              >
+                GitHub <ArrowUpRight className="h-3 w-3 opacity-60" />
+              </a>
+              <a
+                href={X_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] inline-flex items-center gap-1"
+              >
+                X <ArrowUpRight className="h-3 w-3 opacity-60" />
+              </a>
               {renderThemeToggle()}
             </div>
           </div>

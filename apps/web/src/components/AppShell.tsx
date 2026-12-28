@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import {
   Bell,
   Compass,
+  ExternalLink,
   Flame,
   Gift,
   Home,
@@ -22,6 +23,8 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { resolveSiteHref } from "@/lib/host-routing";
+import { useSiteHost } from "@/components/HostProvider";
 import { useQuery } from "@tanstack/react-query";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
@@ -139,6 +142,9 @@ function SidebarSparkline({
 function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const siteHost = useSiteHost();
+  const landingHref = resolveSiteHref("/", siteHost);
+  const landingIsExternal = landingHref.startsWith("http");
   const tradeMode = parseTradeMode(searchParams.get("mode"));
   const isStandalone = pathname === "/" || pathname.startsWith("/docs");
 
@@ -328,6 +334,18 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
   const renderSidebarBody = (onNavigate?: () => void, showCollapseBtn = false) => (
     <>
+      <Link
+        href={landingHref}
+        onClick={onNavigate}
+        className="mx-2.5 mt-2.5 flex items-center gap-2 px-2.5 py-2 rounded-xl border border-[var(--ph-border-panel)] bg-[var(--ph-raised)]/50 text-[11px] font-semibold text-[var(--ph-secondary)] hover:text-[var(--ph-text)] hover:border-[var(--ph-border-button)] transition shrink-0"
+      >
+        <Home className="h-3.5 w-3.5 shrink-0" />
+        <span>Home</span>
+        {landingIsExternal && (
+          <ExternalLink className="h-3 w-3 ml-auto shrink-0 opacity-50" aria-hidden />
+        )}
+      </Link>
+
       {/* Sidebar Shell Tab Bar + Collapse Toggle */}
       <div className="flex items-center justify-between px-2.5 h-11 border-b border-[var(--ph-border)] shrink-0">
         <div className="flex items-center gap-1">
@@ -660,7 +678,11 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             </button>
           )}
 
-          <Link href={buildTradeHref("btc-5m", tradeMode)} className="flex items-center gap-2 font-bold tracking-tight text-base min-w-0">
+          <Link
+            href={landingHref}
+            className="flex items-center gap-2 font-bold tracking-tight text-base min-w-0 hover:opacity-90 transition"
+            title="Back to d5markets home"
+          >
             <span className="h-7 w-7 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-xs font-black">
               d5
             </span>
@@ -889,11 +911,14 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                       <User className="h-3.5 w-3.5" /> Profile &amp; API Keys
                     </Link>
                     <Link
-                      href="/"
+                      href={landingHref}
                       onClick={() => setAvatarOpen(false)}
                       className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs hover:bg-[var(--ph-hover)]"
                     >
-                      <Home className="h-3.5 w-3.5" /> Overview Landing
+                      <Home className="h-3.5 w-3.5" /> Home / Landing
+                      {landingIsExternal && (
+                        <ExternalLink className="h-3 w-3 ml-auto opacity-50" aria-hidden />
+                      )}
                     </Link>
                     <button
                       type="button"
@@ -986,8 +1011,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="flex items-center gap-3.5 shrink-0 pl-4">
-          <Link href="/" className="hover:text-[var(--ph-text)]">
-            Overview
+          <Link href={landingHref} className="hover:text-[var(--ph-text)] inline-flex items-center gap-1">
+            Home
+            {landingIsExternal && <ExternalLink className="h-3 w-3 opacity-50" aria-hidden />}
           </Link>
           <Link href="/docs" className="hover:text-[var(--ph-text)]">
             Docs
