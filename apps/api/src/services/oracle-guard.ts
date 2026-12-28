@@ -36,10 +36,15 @@ export interface OracleGuardHealth {
 export function resolveOracleGuardSecondaryOracle(
   onchainConfig: Pick<OracleGuardOnchainConfig, "secondaryOracle"> | null,
   configuredSecondaryOracle: string | null,
+  reflectorOnly: boolean,
 ): string | null {
-  return onchainConfig
-    ? onchainConfig.secondaryOracle
-    : configuredSecondaryOracle;
+  if (onchainConfig) {
+    return onchainConfig.secondaryOracle;
+  }
+  if (reflectorOnly) {
+    return null;
+  }
+  return configuredSecondaryOracle;
 }
 
 export function decodeContractErrorCode(error: unknown): number | null {
