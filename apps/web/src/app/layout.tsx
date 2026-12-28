@@ -6,11 +6,11 @@ import { AppShell } from "@/components/AppShell";
 import { HostProvider } from "@/components/HostProvider";
 import { resolveSiteUrl } from "@/lib/host-routing";
 
-const SITE_TITLE = "d5markets | Trade the whole curve on Stellar";
+const SITE_TITLE = "d5markets | Gaussian and directional prediction markets on Stellar";
 const SITE_DESCRIPTION =
-  "5- and 15-minute BTC, ETH, SOL, and XLM markets. Express your price view with a curve ticket or trade live Up/Down books. Passkey sign-in and automatic on-chain settlement on Stellar Testnet.";
+  "The first Gaussian and directional prediction market on Stellar. Call Up or Down on 5-minute windows, or drag a live bell curve over where price lands—settled in USDC on Soroban with one-tap passkey auth.";
 const SOCIAL_DESCRIPTION =
-  "Short-horizon crypto markets on Stellar Testnet. Curve convictions, Up/Down books, passkeys, and USDC settlement.";
+  "Call Up or Down on 5-minute windows, or drag a live Gaussian curve. Settled in USDC on Soroban with passkey auth.";
 
 async function requestHost(): Promise<string> {
   const headerStore = await headers();
