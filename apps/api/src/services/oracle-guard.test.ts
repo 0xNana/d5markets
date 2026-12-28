@@ -5,9 +5,21 @@ import {
   describeOracleGuardError,
   evaluateOracleGuardHealth,
   isPreflightQueueFull,
+  resolveOracleGuardSecondaryOracle,
 } from "./oracle-guard.js";
 
 describe("OracleGuard diagnostics", () => {
+  it("honors a cleared on-chain secondary instead of configured fallback", () => {
+    assert.equal(
+      resolveOracleGuardSecondaryOracle({ secondaryOracle: null }, "GSECONDARY"),
+      null,
+    );
+    assert.equal(
+      resolveOracleGuardSecondaryOracle(null, "GSECONDARY"),
+      "GSECONDARY",
+    );
+  });
+
   it("maps contract error #4 to PriceUnavailable", () => {
     assert.equal(decodeContractErrorCode("HostError: Error(Contract, #4)"), 4);
     assert.equal(

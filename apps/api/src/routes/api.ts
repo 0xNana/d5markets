@@ -32,6 +32,7 @@ import type {
 } from "@simplewebauthn/server";
 import { config } from "../config.js";
 import { createRateLimiter, type RateLimitStore } from "../middleware/rate-limit.js";
+import { resolveOracleGuardSecondaryOracle } from "../services/oracle-guard.js";
 import {
   ApiError,
   hasOnchainTradingSigner,
@@ -190,8 +191,10 @@ export function createApiRouter(
 
   router.get("/exchange/status", async (_req, res) => {
     const onchain = await stellar.readOracleGuardStatus();
-    const onchainSecondary =
-      onchain.config?.secondaryOracle ?? config.secondaryOracleId;
+    const onchainSecondary = resolveOracleGuardSecondaryOracle(
+      onchain.config,
+      config.secondaryOracleId,
+    );
     const deviationGuardEnabled = Boolean(onchainSecondary);
     const reflectorOnly = config.oracleReflectorOnly;
     const pythRefreshEnabled =

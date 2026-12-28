@@ -33,6 +33,15 @@ export interface OracleGuardHealth {
   issues: string[];
 }
 
+export function resolveOracleGuardSecondaryOracle(
+  onchainConfig: Pick<OracleGuardOnchainConfig, "secondaryOracle"> | null,
+  configuredSecondaryOracle: string | null,
+): string | null {
+  return onchainConfig
+    ? onchainConfig.secondaryOracle
+    : configuredSecondaryOracle;
+}
+
 export function decodeContractErrorCode(error: unknown): number | null {
   const text = error instanceof Error ? error.message : String(error ?? "");
   const match = text.match(/Error\(Contract,\s*#(\d+)\)/);
