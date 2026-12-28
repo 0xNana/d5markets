@@ -11,6 +11,7 @@ import {
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 import {
+  isSettlementAuthorizationError,
   isTradingAuthorizationReady,
   runTradeWithTradingAuthorization,
 } from "@/lib/trading-authorization";
@@ -250,9 +251,12 @@ export function CurveMarketPanel({
       await queryClient.invalidateQueries({ queryKey: ["curve-market", market.ticker] });
       await queryClient.invalidateQueries({ queryKey: ["curve-positions"] });
     } catch (err) {
+      const message = err instanceof Error ? err.message : "Curve trade failed.";
       pushToast({
-        title: "Curve trade rejected",
-        detail: (err as Error).message,
+        title: isSettlementAuthorizationError(err) || message.includes("Instant trading was not enabled")
+          ? "Instant trading was not enabled"
+          : "Curve trade rejected",
+        detail: message,
         tone: "down",
       });
     } finally {

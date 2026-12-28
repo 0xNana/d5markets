@@ -39,6 +39,7 @@ import {
   type MatchingEngine,
 } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
+import { buildSessionKeyPrepareResponse } from "../services/session-key-prepare.js";
 import type { CurveMarketService } from "../services/curve-market.js";
 import { UnknownPasskeyCredentialError, WebAuthnService } from "../services/webauthn.js";
 import {
@@ -703,11 +704,22 @@ export function createApiRouter(
       publicKey = generated.publicKeyHex;
       engine.setSessionKey(user.userId, publicKey, encryptSecret(generated.secret));
     }
-    res.json({
-      public_key: publicKey,
-      verifier: config.smartAccountEd25519Verifier,
-      note: "Use this Ed25519 signer only in the D5 MarketSettlement context rule, then confirm.",
-    });
+    try {
+      res.json(
+        buildSessionKeyPrepareResponse({
+          publicKey,
+          verifier: config.smartAccountEd25519Verifier,
+          vaultContractId: config.vaultContractId,
+          marketSettlementContractId: config.marketSettlementContractId,
+          usdcContractId: config.usdcSacContractId,
+        }),
+      );
+    } catch (err) {
+      res.status(500).json({
+        code: "SETTLEMENT_CONTRACT_MISCONFIGURED",
+        message: (err as Error).message,
+      });
+    }
   });
 
   router.post(

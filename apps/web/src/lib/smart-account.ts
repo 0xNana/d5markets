@@ -8,16 +8,13 @@ import {
   createCallContractContext,
   createWebAuthnSigner,
 } from "smart-account-kit";
-import {
-  SMART_ACCOUNT_CONTEXT_RULE_NAMES,
-  type WalletBirthProvenance,
-} from "@d5markets/shared";
+import type { WalletBirthProvenance } from "@d5markets/shared";
 import { API_BASE, d5Api } from "./api";
+import { sameExternalSigner, signerParts } from "./context-rules";
 import {
-  contextRuleHasSigners,
-  sameExternalSigner,
-  signerParts,
-} from "./context-rules";
+  resolveTradingRuleContracts,
+  selectContextRulesToInstall,
+} from "./settlement-session-rules";
 import { readPersistedSession } from "./session";
 import {
   ensureSmartAccountConnected as ensureSmartAccountConnectedWithDeps,
@@ -49,7 +46,7 @@ const USDC_ID =
   "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 const MARKET_SETTLEMENT_ID =
   process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID ??
-  "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW";
+  "CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6";
 const RELAYER_URL =
   process.env.NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL ?? `${API_BASE}/trade-api/v1/relayer`;
 const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
@@ -392,6 +389,14 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
     // Continue with on-chain rule installation when the readiness read fails.
   }
   const prepared = await d5Api.prepareSessionKey(token);
+  const contracts = resolveTradingRuleContracts({
+    prepared,
+    fallback: {
+      vault: VAULT_ID,
+      usdc: USDC_ID,
+      marketSettlement: MARKET_SETTLEMENT_ID,
+    },
+  });
   const signer = createEd25519Signer(prepared.verifier, hexToBytes(prepared.public_key));
 
   const rules = await listAllContextRules();
@@ -433,38 +438,25 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
   }
 
   // Contract-scoped rules let the passkey handle deposits while the backend
-  // session key is limited to MarketSettlement calls.
-  const ruleSpecs = [
-    {
-      target: VAULT_ID,
-      name: SMART_ACCOUNT_CONTEXT_RULE_NAMES.vaultPasskey,
-      signers: [passkeySigner],
-    },
-    {
-      target: USDC_ID,
-      name: SMART_ACCOUNT_CONTEXT_RULE_NAMES.usdcPasskey,
-      signers: [passkeySigner],
-    },
-    {
-      target: MARKET_SETTLEMENT_ID,
-      name: SMART_ACCOUNT_CONTEXT_RULE_NAMES.settlementSession,
-      signers: [signer],
-    },
-  ];
+  // session key is limited to the MarketSettlement contract the API will verify.
+  const pending = selectContextRulesToInstall({
+    existing: rules,
+    contracts,
+    passkeySigner,
+    sessionSigner: signer,
+  });
 
-  for (const spec of ruleSpecs) {
-    const exists = rules.some((rule) => contextRuleHasSigners(rule, spec.target, spec.signers));
-    if (exists) continue;
+  for (const spec of pending) {
     if (spec.signers.length !== 1) {
       throw new Error(
-        `The passkey signer for ${spec.name} could not be read from the default rule.`,
+        `The signer for ${spec.name} could not be read from the default rule.`,
       );
     }
 
     const tx = await kit.rules.add(
       createCallContractContext(spec.target),
       spec.name,
-      spec.signers,
+      spec.signers as Parameters<SmartAccountKit["rules"]["add"]>[2],
       new Map(),
     );
     if (hasSessionKeyOnDefault) {
@@ -472,12 +464,25 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
     } else {
       const submitted = await kit.signAndSubmitAdmin(tx);
       if (!submitted.success) {
-        throw new Error(submitted.error.message);
+        throw new Error(
+          submitted.error?.message ||
+            `Passkey signing failed while installing ${spec.name}.`,
+        );
       }
     }
   }
 
-  await d5Api.confirmSessionKey(token, prepared.public_key);
+  try {
+    await d5Api.confirmSessionKey(token, prepared.public_key);
+  } catch (err) {
+    const detail =
+      err instanceof Error
+        ? err.message
+        : "The D5 settlement session rule is not installed yet.";
+    throw new Error(
+      `Instant trading was not enabled for MarketSettlement ${contracts.marketSettlement}. ${detail}`,
+    );
+  }
 }
 
 async function submitCoSignedSessionAdmin(
