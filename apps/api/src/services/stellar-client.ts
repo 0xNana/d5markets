@@ -10,7 +10,11 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { Server as RpcServer, Api } from "@stellar/stellar-sdk/rpc";
-import type { PriceSource, SettlementSource } from "@d5markets/shared";
+import {
+  SMART_ACCOUNT_CONTEXT_RULE_NAMES,
+  type PriceSource,
+  type SettlementSource,
+} from "@d5markets/shared";
 import {
   Ed25519Signer,
   KNOWN_AUTH_DIGEST_SCHEMES,
@@ -1349,11 +1353,11 @@ export class StellarClient {
     const contextTarget = nativeCallContractTarget(args[0]);
     const expectedName =
       contextTarget === config.vaultContractId
-        ? "D5 Vault passkey"
+        ? SMART_ACCOUNT_CONTEXT_RULE_NAMES.vaultPasskey
         : contextTarget === config.usdcSacContractId
-          ? "D5 USDC passkey"
+          ? SMART_ACCOUNT_CONTEXT_RULE_NAMES.usdcPasskey
           : contextTarget === config.marketSettlementContractId
-            ? "D5 settlement session"
+            ? SMART_ACCOUNT_CONTEXT_RULE_NAMES.settlementSession
             : null;
     if (
       !expectedName ||

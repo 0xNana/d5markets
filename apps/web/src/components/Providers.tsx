@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { d5Api, WS_BASE } from "@/lib/api";
+import { readPersistedSession, restoreAndRevalidateSession } from "@/lib/session";
 import { useD5Store } from "@/lib/store";
 import type { OrderbookSnapshot, PriceTick, PublicTradeRecord, SocialTakeRecord } from "@d5markets/shared";
 
@@ -15,6 +16,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   const setTheme = useD5Store((s) => s.setTheme);
+  const setAuth = useD5Store((s) => s.setAuth);
+  const setAuthReady = useD5Store((s) => s.setAuthReady);
   const setSeries = useD5Store((s) => s.setSeries);
   const setMarkets = useD5Store((s) => s.setMarkets);
   const setFeed = useD5Store((s) => s.setFeed);
@@ -27,7 +30,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const addNotification = useD5Store((s) => s.addNotification);
   const pushToast = useD5Store((s) => s.pushToast);
 
-  // Restore the theme. Bearer tokens stay in memory and are never persisted in browser storage.
+  // Restore the theme and any persisted bearer session after a reload.
   useEffect(() => {
     const savedTheme = localStorage.getItem("d5_theme");
     if (savedTheme === "light" || savedTheme === "dark") {
@@ -35,8 +38,35 @@ export function Providers({ children }: { children: React.ReactNode }) {
     } else if (document.documentElement.classList.contains("light")) {
       setTheme("light");
     }
-    localStorage.removeItem("d5_token");
   }, [setTheme]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const restore = async () => {
+      const cached = readPersistedSession();
+      if (cached) {
+        setAuth(cached.token, cached.user, cached.method);
+        setAuthReady(true);
+      }
+      const persisted = await restoreAndRevalidateSession({
+        getAccount: async (token) => {
+          const response = await d5Api.getAccount(token);
+          return response.account;
+        },
+      });
+      if (cancelled) return;
+      if (persisted) {
+        setAuth(persisted.token, persisted.user, persisted.method);
+      } else if (!cached || useD5Store.getState().token === cached.token) {
+        setAuth(null, null);
+      }
+      setAuthReady(true);
+    };
+    void restore();
+    return () => {
+      cancelled = true;
+    };
+  }, [setAuth, setAuthReady]);
 
   // Initial data load + periodic market refresh
   useEffect(() => {

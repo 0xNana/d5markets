@@ -243,6 +243,8 @@ export function LandingPage() {
   const theme = useD5Store((s) => s.theme);
   const setTheme = useD5Store((s) => s.setTheme);
   const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
+  const user = useD5Store((s) => s.user);
+  const authReady = useD5Store((s) => s.authReady);
 
   const [nowMs, setNowMs] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -575,13 +577,27 @@ export function LandingPage() {
 
           <div className="flex items-center gap-2 shrink-0">
             <div className="hidden sm:block">{renderThemeToggle()}</div>
-            <button
-              type="button"
-              onClick={() => setLoginModalOpen(true)}
-              className="inline-flex px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-xs font-semibold hover:border-[var(--ph-border-button)] transition"
-            >
-              Sign in
-            </button>
+            {!authReady ? (
+              <div
+                className="h-8 w-16 rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-surface)]"
+                aria-hidden="true"
+              />
+            ) : user ? (
+              <Link
+                href="/portfolio"
+                className="inline-flex px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-xs font-semibold hover:border-[var(--ph-border-button)] transition"
+              >
+                {user.username}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setLoginModalOpen(true)}
+                className="inline-flex px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-xs font-semibold hover:border-[var(--ph-border-button)] transition"
+              >
+                Sign in
+              </button>
+            )}
             <Link
               href="/trade"
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-bold hover:opacity-90 transition"
