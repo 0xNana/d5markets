@@ -54,11 +54,13 @@ export interface ApiKeyInfo {
 
 export class ApiRequestError extends Error {
   readonly status: number;
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -84,6 +86,9 @@ async function apiFetch<T>(
     throw new ApiRequestError(
       res.status,
       (data as { message?: string }).message ?? `HTTP ${res.status}`,
+      typeof (data as { code?: unknown }).code === "string"
+        ? (data as { code: string }).code
+        : null,
     );
   }
   return data as T;

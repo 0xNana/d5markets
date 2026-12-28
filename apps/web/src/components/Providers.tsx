@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { d5Api, WS_BASE } from "@/lib/api";
 import { readPersistedSession, restoreAndRevalidateSession } from "@/lib/session";
+import { isPasskeySmartAccountSession } from "@/lib/smart-account-session";
 import { useD5Store } from "@/lib/store";
 import type { OrderbookSnapshot, PriceTick, PublicTradeRecord, SocialTakeRecord } from "@d5markets/shared";
 
@@ -57,6 +58,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       if (persisted) {
         setAuth(persisted.token, persisted.user, persisted.method);
+        if (isPasskeySmartAccountSession(persisted)) {
+          const { restoreSmartAccountConnection } = await import("@/lib/smart-account");
+          await restoreSmartAccountConnection({
+            prompt: false,
+            token: persisted.token,
+          }).catch(() => undefined);
+        }
       } else if (!cached || useD5Store.getState().token === cached.token) {
         setAuth(null, null);
       }

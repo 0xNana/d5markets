@@ -19,6 +19,10 @@ import {
   getSmartAccountKit,
   isSmartAccountConfigured,
 } from "./smart-account";
+import {
+  isPasskeyCancellation,
+  provisionPasskeyTradingAuthorization,
+} from "./trading-authorization";
 import { extractP256PublicKeyFromAttestation } from "./webauthn-pubkey";
 
 export type PasskeyProgressStep =
@@ -200,6 +204,7 @@ async function bindAndEnableSession(params: {
   username: string;
   publicKey?: Uint8Array;
   existingContractId?: string;
+  mode: "signup" | "login";
   onProgress?: (step: PasskeyProgressStep) => void;
 }): Promise<PasskeyWalletResult["user"] | null> {
   if (!isSmartAccountConfigured()) return null;
@@ -235,11 +240,19 @@ async function bindAndEnableSession(params: {
   });
   try {
     params.onProgress?.("session");
-    await enableSmartAccountSessionKey(params.token);
+    await provisionPasskeyTradingAuthorization({
+      mode: params.mode,
+      getVault: () => d5Api.getVault(params.token),
+      enableSession: () => enableSmartAccountSessionKey(params.token),
+    });
     const refreshed = await d5Api.getAccount(params.token);
     return refreshed.account;
   } catch (err) {
-    console.warn("[passkey] session key setup skipped:", (err as Error).message);
+    if (isPasskeyCancellation(err)) {
+      console.warn("[passkey] instant trading setup canceled during sign-in");
+    } else {
+      console.warn("[passkey] instant trading setup deferred:", (err as Error).message);
+    }
     return bound.user;
   }
 }
@@ -300,6 +313,7 @@ async function loginWithPasskey(
         existingContractId: verified.user.stellar_address.startsWith("C")
           ? verified.user.stellar_address
           : saved?.contractId,
+        mode: "login",
         onProgress,
       });
       if (boundUser) user = boundUser;
@@ -364,6 +378,7 @@ async function registerPasskey(
       credentialId: verified.credential_id,
       username: verified.user.username,
       publicKey,
+      mode: "signup",
       onProgress,
     });
     if (boundUser) user = boundUser;
@@ -385,11 +400,6 @@ function assertWebAuthnSupported(): void {
   }
 }
 
-function isPasskeyCancellation(err: unknown): boolean {
-  if (err instanceof Error && err.name === "AbortError") return true;
-  const message = err instanceof Error ? err.message.toLowerCase() : "";
-  return message.includes("cancel") || message.includes("not allowed") || message.includes("abort");
-}
 
 function isUnknownPasskeyCredential(err: unknown): boolean {
   const message = err instanceof Error ? err.message.toLowerCase() : "";
@@ -497,6 +507,7 @@ export async function recoverSmartAccountWithPasskey(
           username: verified.user.username,
           publicKey,
           existingContractId: normalizedContractId,
+          mode: "login",
           onProgress,
         });
         if (boundUser) user = boundUser;

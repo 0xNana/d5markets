@@ -6,6 +6,10 @@ import { Flame, Sparkles, Zap } from "lucide-react";
 import type { MarketWindow, Outcome, SeriesConfig } from "@d5markets/shared";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
+import {
+  INSTANT_TRADING_TRADE_PROMPT,
+  runTradeWithTradingAuthorization,
+} from "@/lib/trading-authorization";
 
 interface OrderTicketProps {
   market: MarketWindow;
@@ -148,6 +152,20 @@ export function OrderTicket({
     setAuth(token, acct.account, passkeyMethod);
   };
 
+  const submitTrade = async <T,>(trade: () => Promise<T>): Promise<T> => {
+    if (!token || !hasSmartAccount) return trade();
+    return runTradeWithTradingAuthorization({
+      trade,
+      onPrompt: (message) => setStatusMsg(message),
+      ensureReady: async () => {
+        setStatusMsg(INSTANT_TRADING_TRADE_PROMPT);
+        const { ensurePasskeyTradingAuthorization } = await import("@/lib/trading-authorization-client");
+        await ensurePasskeyTradingAuthorization(token);
+        await queryClient.invalidateQueries({ queryKey: ["vault", user?.user_id] });
+      },
+    });
+  };
+
   const handleQuickBuy = async (dollars: number) => {
     if (!token) {
       setLoginModalOpen(true);
@@ -161,11 +179,13 @@ export function OrderTicket({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const res = await d5Api.quickBuy(token, {
-        market_ticker: market.ticker,
-        outcome,
-        amount_dollars: dollars,
-      });
+      const res = await submitTrade(() =>
+        d5Api.quickBuy(token, {
+          market_ticker: market.ticker,
+          outcome,
+          amount_dollars: dollars,
+        }),
+      );
       setExecutedCard({
         title: `Bought $${res.spent_dollars} ${outcome === "up" ? "Up" : "Down"} @ ${Math.round(Number(res.avg_price) * 100)}¢`,
         subtitle: `Pays $${res.contracts} if ${outcome === "up" ? "Up" : "Down"} wins`,
@@ -200,12 +220,14 @@ export function OrderTicket({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await d5Api.placeBoost(token, {
-        market_ticker: market.ticker,
-        outcome,
-        stake: stakeNum.toFixed(2),
-        client_order_id: `bst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      });
+      const res = await submitTrade(() =>
+        d5Api.placeBoost(token, {
+          market_ticker: market.ticker,
+          outcome,
+          stake: stakeNum.toFixed(2),
+          client_order_id: `bst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        }),
+      );
       onBoostPlaced?.(Number(res.boost.strike_price));
       setExecutedCard({
         title: `Bought $${res.boost.stake} ${outcome === "up" ? "Up" : "Down"} Boosted`,
@@ -244,15 +266,17 @@ export function OrderTicket({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const res = await d5Api.placeLimitOrder(token, {
-        market_ticker: market.ticker,
-        outcome,
-        action: tab,
-        price: (cents / 100).toFixed(2),
-        count: countNum.toFixed(2),
-        post_only: postOnly,
-        client_order_id: `lmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      });
+      const res = await submitTrade(() =>
+        d5Api.placeLimitOrder(token, {
+          market_ticker: market.ticker,
+          outcome,
+          action: tab,
+          price: (cents / 100).toFixed(2),
+          count: countNum.toFixed(2),
+          post_only: postOnly,
+          client_order_id: `lmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        }),
+      );
       setStatusMsg(
         res.order.status === "executed"
           ? `Filled ${res.order.fill_count} @ ${cents}¢`
@@ -273,15 +297,17 @@ export function OrderTicket({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      await d5Api.placeLimitOrder(token, {
-        market_ticker: market.ticker,
-        outcome: side,
-        action: "sell",
-        price: sellPrice,
-        count: contractsStr,
-        post_only: false,
-        client_order_id: `sell-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      });
+      await submitTrade(() =>
+        d5Api.placeLimitOrder(token, {
+          market_ticker: market.ticker,
+          outcome: side,
+          action: "sell",
+          price: sellPrice,
+          count: contractsStr,
+          post_only: false,
+          client_order_id: `sell-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        }),
+      );
       await refreshAccount();
     } catch (err) {
       setErrorMsg((err as Error).message);

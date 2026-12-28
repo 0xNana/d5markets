@@ -13,6 +13,18 @@ import {
   type WalletBirthProvenance,
 } from "@d5markets/shared";
 import { API_BASE, d5Api } from "./api";
+import {
+  contextRuleHasSigners,
+  sameExternalSigner,
+  signerParts,
+} from "./context-rules";
+import { readPersistedSession } from "./session";
+import {
+  ensureSmartAccountConnected as ensureSmartAccountConnectedWithDeps,
+  restoreSmartAccountConnection as restoreSmartAccountConnectionWithDeps,
+  type SavedSmartAccountIdentity,
+  type SmartAccountReconnectDeps,
+} from "./smart-account-session";
 import { hexToBytes } from "./webauthn-pubkey";
 
 const RPC_URL =
@@ -39,6 +51,7 @@ const MARKET_SETTLEMENT_ID =
   "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW";
 const RELAYER_URL =
   process.env.NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL ?? `${API_BASE}/trade-api/v1/relayer`;
+const PASSKEY_STORAGE_KEY = "d5markets_passkey_wallet_v2";
 
 const smartAccountStorage = new LocalStorageAdapter();
 let kitSingleton: SmartAccountKit | null = null;
@@ -183,6 +196,7 @@ export function getSmartAccountKit(): SmartAccountKit {
       rpId: typeof window !== "undefined" ? window.location.hostname : "localhost",
       rpName: "d5markets",
       storage: smartAccountStorage,
+      contextRuleProbe: { maxRuleId: 128 },
     });
   }
   return kitSingleton;
@@ -219,12 +233,115 @@ export async function deploySmartAccountFromCredential(params: {
   };
 }
 
+function readSavedSmartAccountIdentity(): SavedSmartAccountIdentity | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(PASSKEY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { credentialId?: string; contractId?: string };
+      if (parsed.credentialId) {
+        return { credentialId: parsed.credentialId, contractId: parsed.contractId };
+      }
+    }
+  } catch {
+    // Fall through to the persisted D5 session when local passkey metadata is missing.
+  }
+  const session = readPersistedSession();
+  if (session?.user.stellar_address.startsWith("C")) {
+    return {
+      credentialId: "",
+      contractId: session.user.stellar_address,
+    };
+  }
+  return null;
+}
+
+async function hydrateSavedWalletIfNeeded(
+  token: string | null | undefined,
+  identity: SavedSmartAccountIdentity,
+): Promise<SavedSmartAccountIdentity> {
+  if (!identity.credentialId || !identity.contractId || !token) return identity;
+  const kit = getSmartAccountKit();
+  await bindLocalCredentialToContract(identity.credentialId, identity.contractId, false);
+  if (!(await getLocalWalletBirthProvenance(identity.credentialId, identity.contractId))) {
+    await hydrateLocalCredentialFromServer(
+      kit,
+      token,
+      identity.credentialId,
+      identity.contractId,
+    );
+  }
+  return identity;
+}
+
+function smartAccountReconnectDeps(token?: string | null): SmartAccountReconnectDeps {
+  return {
+    getConnection: () => {
+      const kit = getSmartAccountKit();
+      return { isConnected: kit.isConnected, contractId: kit.contractId };
+    },
+    silentRestore: async () => {
+      const kit = getSmartAccountKit();
+      const restored = await kit.connectWallet();
+      return restored?.contractId
+        ? { isConnected: true, contractId: restored.contractId }
+        : { isConnected: kit.isConnected, contractId: kit.contractId };
+    },
+    connectSavedWallet: async (identity, prompt) => {
+      if (!identity.credentialId) return null;
+      const sessionToken = token ?? readPersistedSession()?.token ?? null;
+      await hydrateSavedWalletIfNeeded(sessionToken, identity);
+      const kit = getSmartAccountKit();
+      const connected = await kit.connectWallet({
+        credentialId: identity.credentialId,
+        contractId: identity.contractId,
+        prompt,
+      });
+      return connected?.contractId
+        ? { isConnected: true, contractId: connected.contractId }
+        : null;
+    },
+    readSavedIdentity: readSavedSmartAccountIdentity,
+  };
+}
+
+export async function restoreSmartAccountConnection(options?: {
+  prompt?: boolean;
+  token?: string | null;
+}): Promise<string | null> {
+  if (!isSmartAccountConfigured()) return null;
+  return restoreSmartAccountConnectionWithDeps(
+    smartAccountReconnectDeps(options?.token),
+    { prompt: options?.prompt ?? false },
+  );
+}
+
+export async function ensureSmartAccountConnected(token?: string | null): Promise<string> {
+  if (!isSmartAccountConfigured()) {
+    throw new Error("Passkey smart accounts are not configured on this deployment.");
+  }
+  return ensureSmartAccountConnectedWithDeps(smartAccountReconnectDeps(token));
+}
+
+export async function disconnectSmartAccount(): Promise<void> {
+  if (!kitSingleton) return;
+  try {
+    await kitSingleton.disconnect();
+  } catch {
+    // Logout should still clear the D5 session if the kit disconnect fails.
+  }
+}
+
 export async function connectSmartAccount(params: {
   token: string;
   credentialId: string;
   contractId?: string;
+  prompt?: boolean;
 }): Promise<string> {
   const kit = getSmartAccountKit();
+  if (kit.isConnected && kit.contractId && (!params.contractId || kit.contractId === params.contractId)) {
+    return kit.contractId;
+  }
   if (params.contractId) {
     await bindLocalCredentialToContract(params.credentialId, params.contractId, false);
     if (!(await getLocalWalletBirthProvenance(params.credentialId, params.contractId))) {
@@ -236,10 +353,17 @@ export async function connectSmartAccount(params: {
       );
     }
   }
+  if (params.prompt === false) {
+    const restored = await restoreSmartAccountConnection({
+      prompt: false,
+      token: params.token,
+    });
+    if (restored) return restored;
+  }
   const connected = await kit.connectWallet({
     credentialId: params.credentialId,
     contractId: params.contractId,
-    prompt: true,
+    prompt: params.prompt ?? true,
   });
   if (!connected?.contractId) {
     throw new Error("Could not reconnect the passkey smart account.");
@@ -248,14 +372,26 @@ export async function connectSmartAccount(params: {
 }
 
 export async function enableSmartAccountSessionKey(token: string): Promise<void> {
+  await ensureSmartAccountConnected(token);
   const kit = getSmartAccountKit();
-  if (!kit.isConnected) {
-    throw new Error("Connect the passkey smart account before enabling a session key.");
+  try {
+    const vault = await d5Api.getVault(token);
+    if (
+      vault.session_key_ready &&
+      vault.vault_withdraw_rules_ready &&
+      vault.vault_deposit_rules_ready &&
+      vault.onchain_rules_ready &&
+      !vault.session_key_recovery_required
+    ) {
+      return;
+    }
+  } catch {
+    // Continue with on-chain rule installation when the readiness read fails.
   }
   const prepared = await d5Api.prepareSessionKey(token);
   const signer = createEd25519Signer(prepared.verifier, hexToBytes(prepared.public_key));
 
-  const rules = await kit.rules.list();
+  const rules = await listAllContextRules();
   const defaultRule = rules.find((rule) => rule.id === 0);
   if (!defaultRule) {
     throw new Error("The smart account default authorization rule could not be read.");
@@ -279,12 +415,14 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
   const hasSessionKeyOnDefault = defaultRule.signers.some((existing) =>
     sameExternalSigner(existing, signer),
   );
-  const hasUnexpectedEd25519Signer = defaultRule.signers.some(
-    (existing) =>
-      existing.tag === "External" &&
-      existing.values[0] === prepared.verifier &&
-      !sameExternalSigner(existing, signer),
-  );
+  const hasUnexpectedEd25519Signer = defaultRule.signers.some((existing) => {
+    const parts = signerParts(existing);
+    return Boolean(
+      parts &&
+        parts.verifier === prepared.verifier &&
+        !sameExternalSigner(existing, signer),
+    );
+  });
   if (hasUnexpectedEd25519Signer) {
     throw new Error(
       "This smart account has a different session key on its default rule. Reconnect the account before enabling trading.",
@@ -312,15 +450,7 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
   ];
 
   for (const spec of ruleSpecs) {
-    const exists = rules.some(
-      (rule) =>
-        rule.context_type.tag === "CallContract" &&
-        rule.context_type.values[0] === spec.target &&
-        rule.signers.length === spec.signers.length &&
-        spec.signers.every((wanted) =>
-          rule.signers.some((existing) => sameExternalSigner(existing, wanted)),
-        ),
-    );
+    const exists = rules.some((rule) => contextRuleHasSigners(rule, spec.target, spec.signers));
     if (exists) continue;
     if (spec.signers.length !== 1) {
       throw new Error(
@@ -372,30 +502,39 @@ async function submitCoSignedSessionAdmin(
   }
 }
 
-function sameExternalSigner(
-  left: { tag: string; values: readonly unknown[] },
-  right: { tag: string; values: readonly unknown[] },
-): boolean {
-  if (left.tag !== "External" || right.tag !== "External") return false;
-  if (left.values[0] !== right.values[0]) return false;
-  const leftBytes = left.values[1];
-  const rightBytes = right.values[1];
-  if (!(leftBytes instanceof Uint8Array) || !(rightBytes instanceof Uint8Array)) {
-    return false;
+async function listAllContextRules(): Promise<
+  Array<{
+    id: number;
+    context_type: unknown;
+    signers: unknown[];
+  }>
+> {
+  const kit = getSmartAccountKit();
+  const count = await kit.rules.count();
+  if (!Number.isSafeInteger(count) || count < 1 || count > 128) {
+    throw new Error("The smart account authorization rules could not be read.");
   }
-  if (leftBytes.length !== rightBytes.length) return false;
-  return leftBytes.every((byte, index) => byte === rightBytes[index]);
+  const rules = [];
+  for (let id = 0; id < count; id++) {
+    try {
+      const { result } = await kit.rules.get(id);
+      rules.push(result);
+    } catch {
+      // Deleted rule ids stay in the monotonic counter and should be skipped.
+    }
+  }
+  return rules;
 }
 
 export async function depositVaultWithPasskey(amountDollars: number): Promise<string> {
+  const contractId = await ensureSmartAccountConnected();
   const kit = getSmartAccountKit();
-  if (!kit.contractId) throw new Error("Smart account is not connected.");
   if (!VAULT_ID.startsWith("C")) throw new Error("D5Vault contract id is not configured.");
   const amountStroops = BigInt(Math.round(amountDollars * 10_000_000));
   const assembled = await contract.AssembledTransaction.build({
     method: "deposit",
     args: [
-      nativeToScVal(kit.contractId, { type: "address" }),
+      nativeToScVal(contractId, { type: "address" }),
       nativeToScVal(amountStroops, { type: "i128" }),
     ],
     contractId: VAULT_ID,
@@ -414,15 +553,15 @@ export async function withdrawVaultWithPasskey(
   amountDollars: number,
   recipientAddress: string,
 ): Promise<string> {
+  const contractId = await ensureSmartAccountConnected();
   const kit = getSmartAccountKit();
-  if (!kit.contractId) throw new Error("Smart account is not connected.");
   if (!VAULT_ID.startsWith("C")) throw new Error("D5Vault contract id is not configured.");
   if (!recipientAddress.trim()) throw new Error("Enter a Stellar wallet address.");
   const amountStroops = BigInt(Math.round(amountDollars * 10_000_000));
   const assembled = await contract.AssembledTransaction.build({
     method: "withdraw",
     args: [
-      nativeToScVal(kit.contractId, { type: "address" }),
+      nativeToScVal(contractId, { type: "address" }),
       nativeToScVal(recipientAddress.trim(), { type: "address" }),
       nativeToScVal(amountStroops, { type: "i128" }),
     ],
