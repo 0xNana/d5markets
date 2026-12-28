@@ -7,7 +7,7 @@ import type { MarketWindow, Outcome, SeriesConfig } from "@d5markets/shared";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 import {
-  INSTANT_TRADING_TRADE_PROMPT,
+  isTradingAuthorizationReady,
   runTradeWithTradingAuthorization,
 } from "@/lib/trading-authorization";
 
@@ -157,8 +157,9 @@ export function OrderTicket({
     return runTradeWithTradingAuthorization({
       trade,
       onPrompt: (message) => setStatusMsg(message),
+      isReady: () =>
+        Boolean(vaultInfo && isTradingAuthorizationReady(vaultInfo)),
       ensureReady: async () => {
-        setStatusMsg(INSTANT_TRADING_TRADE_PROMPT);
         const { ensurePasskeyTradingAuthorization } = await import("@/lib/trading-authorization-client");
         await ensurePasskeyTradingAuthorization(token);
         await queryClient.invalidateQueries({ queryKey: ["vault", user?.user_id] });

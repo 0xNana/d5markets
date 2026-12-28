@@ -98,6 +98,23 @@ describe("trading terminal authorization UX", () => {
     }
   });
 
+  it("enables instant trading before the first trade when vault readiness is known", async () => {
+    let trades = 0;
+    let ensured = 0;
+    await runTradeWithTradingAuthorization({
+      trade: async () => {
+        trades += 1;
+        return "filled";
+      },
+      isReady: () => false,
+      ensureReady: async () => {
+        ensured += 1;
+      },
+    });
+    assert.equal(trades, 1);
+    assert.equal(ensured, 1);
+  });
+
   it("retries a trade after one plain-English passkey confirmation", async () => {
     let trades = 0;
     let prompts: string[] = [];

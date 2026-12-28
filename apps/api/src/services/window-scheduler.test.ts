@@ -127,6 +127,35 @@ describe("WindowScheduler contract-authoritative settlement", () => {
     assert.equal(unsettled.winner, null);
   });
 
+  it("keeps a fresh window pending when OracleGuard is temporarily unavailable", async () => {
+    const engine = new MatchingEngine(new WsHub());
+    const series = DEFAULT_SERIES.find((item) => item.series_ticker === "btc-5m")!;
+    engine.series.clear();
+    engine.series.set(series.series_ticker, { ...series, status: "active" });
+    const closeTsMs = Date.now() + series.cadence_secs * 1000;
+    const win = makeWindow(closeTsMs);
+    win.open_ts_ms = closeTsMs - series.cadence_secs * 1000;
+    win.ticker = "btc-5m-pending-open-test";
+    win.onchain_open_status = "pending";
+    engine.upsertWindow(win);
+
+    const stellar = {
+      fetchSpotPrice: async () => ({ symbol: "BTC", price: 96_420, timestampMs: Date.now(), source: "reflector" }),
+      readMarketWindow: async () => null,
+      ensureOracleBoundaryPrice: async () => false,
+      openWindowOnchain: async () => {
+        throw new Error("should not open without oracle price");
+      },
+      getTwap60s: () => 96_420,
+    };
+    const scheduler = new WindowScheduler(engine, stellar as never, new WsHub());
+
+    await (scheduler as unknown as { retryUnconfirmedOnchainWindows(): Promise<void> }).retryUnconfirmedOnchainWindows();
+
+    const pending = engine.windows.get("btc-5m-pending-open-test")!;
+    assert.equal(pending.onchain_open_status, "pending");
+  });
+
   it("keeps failed on-chain opens on the local demo settlement path", async () => {
     const engine = new MatchingEngine(new WsHub());
     const series = DEFAULT_SERIES.find((item) => item.series_ticker === "btc-5m")!;

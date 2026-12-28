@@ -37,6 +37,12 @@ import {
   isPreflightQueueFull,
   type OracleGuardOnchainConfig,
 } from "./oracle-guard.js";
+import {
+  fetchPythSignedUpdateHex,
+  isPythSecondaryFreshEnough,
+  shouldThrottlePythAttempt,
+  shouldUseCachedPythSecondary,
+} from "./pyth-secondary-oracle.js";
 
 export interface ReflectorPriceResult {
   symbol: string;
@@ -703,6 +709,12 @@ export class StellarClient {
     });
   }
 
+  /** Refreshes BTC/ETH/SOL Pyth Lazer prices ahead of window boundaries. */
+  async prewarmPythSecondaryOracle(): Promise<void> {
+    if (!config.pythSecondaryOracleId || !config.pythApiKey) return;
+    await this.refreshPythSecondaryOracle();
+  }
+
   async ensureOracleBoundaryPrice(params: {
     symbol: string;
     boundaryTs: number;
@@ -761,10 +773,13 @@ export class StellarClient {
   }
 
   private async refreshPythSecondaryOracle(): Promise<boolean> {
-    if (Date.now() - this.lastPythUpdateMs < 60_000) return true;
+    const now = Date.now();
+    if (shouldUseCachedPythSecondary(now, this.lastPythUpdateMs)) return true;
     if (this.pythUpdateInFlight) return this.pythUpdateInFlight;
-    if (Date.now() - this.lastPythAttemptMs < 10_000) return false;
-    this.lastPythAttemptMs = Date.now();
+    if (shouldThrottlePythAttempt(now, this.lastPythAttemptMs)) {
+      return isPythSecondaryFreshEnough(now, this.lastPythUpdateMs);
+    }
+    this.lastPythAttemptMs = now;
 
     const oracleId = config.pythSecondaryOracleId;
     const apiKey = config.pythApiKey;
@@ -778,41 +793,13 @@ export class StellarClient {
 
     this.pythUpdateInFlight = (async () => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
+      const timeout = setTimeout(() => controller.abort(), 25_000);
       try {
-        const response = await fetch(
-          "https://pyth-lazer.dourolabs.app/v1/latest_price",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              channel: "fixed_rate@200ms",
-              formats: ["leEcdsa"],
-              priceFeedIds: [1, 2, 6],
-              properties: ["price", "exponent", "feedUpdateTimestamp"],
-              jsonBinaryEncoding: "hex",
-            }),
-            signal: controller.signal,
-          },
-        );
-        if (!response.ok) {
-          console.error(`[stellar] Pyth signed update request failed (HTTP ${response.status})`);
-          return false;
-        }
-        const result = (await response.json()) as {
-          leEcdsa?: { data?: string; encoding?: string };
-        };
-        const payloadHex = result.leEcdsa?.data;
-        if (
-          !payloadHex ||
-          payloadHex.length % 2 !== 0 ||
-          !/^[0-9a-f]+$/i.test(payloadHex)
-        ) {
-          console.error("[stellar] Pyth response did not contain a hex leEcdsa payload");
-          return false;
+        const payloadHex = await fetchPythSignedUpdateHex(apiKey, {
+          signal: controller.signal,
+        });
+        if (!payloadHex) {
+          return isPythSecondaryFreshEnough(Date.now(), this.lastPythUpdateMs);
         }
         const confirmed = await this.invokeContract({
           contractId: oracleId,
@@ -820,7 +807,9 @@ export class StellarClient {
           args: [nativeToScVal(Buffer.from(payloadHex, "hex"), { type: "bytes" })],
           signer,
         });
-        if (!confirmed) return false;
+        if (!confirmed) {
+          return isPythSecondaryFreshEnough(Date.now(), this.lastPythUpdateMs);
+        }
         this.lastPythUpdateMs = Date.now();
         return true;
       } catch (err) {
@@ -828,7 +817,7 @@ export class StellarClient {
           "[stellar] Pyth secondary refresh failed:",
           (err as Error).name === "AbortError" ? "request timed out" : (err as Error).message,
         );
-        return false;
+        return isPythSecondaryFreshEnough(Date.now(), this.lastPythUpdateMs);
       } finally {
         clearTimeout(timeout);
       }

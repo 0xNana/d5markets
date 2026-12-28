@@ -55,7 +55,8 @@ export function isSettlementAuthorizationError(err: unknown): boolean {
   return (
     message.includes("settlement authorization") ||
     message.includes("trading session is not ready") ||
-    message.includes("has not authorized d5 settlement")
+    message.includes("has not authorized d5 settlement") ||
+    message.includes("d5 settlement session rule")
   );
 }
 
@@ -88,7 +89,13 @@ export async function runTradeWithTradingAuthorization<T>(params: {
   trade: () => Promise<T>;
   ensureReady: () => Promise<void>;
   onPrompt?: (message: string) => void;
+  isReady?: () => boolean;
 }): Promise<T> {
+  if (params.isReady && !params.isReady()) {
+    params.onPrompt?.(INSTANT_TRADING_TRADE_PROMPT);
+    await params.ensureReady();
+    return params.trade();
+  }
   try {
     return await params.trade();
   } catch (err) {
