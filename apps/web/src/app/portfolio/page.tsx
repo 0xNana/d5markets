@@ -28,6 +28,12 @@ export default function PortfolioPage() {
     enabled: Boolean(token),
   });
 
+  const { data: curvePosData } = useQuery({
+    queryKey: ["curve-positions", token],
+    queryFn: () => d5Api.getCurvePositions(token!),
+    enabled: Boolean(token),
+  });
+
   const { data: fillsData } = useQuery({
     queryKey: ["portfolio-fills", token],
     queryFn: () => d5Api.getFills(token!),
@@ -293,7 +299,47 @@ export default function PortfolioPage() {
               </p>
             )}
           </div>
-          {(posData?.positions ?? []).length === 0 ? (
+          {(curvePosData?.positions ?? []).length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ph-dim)]">
+                Curve positions
+              </div>
+              {(curvePosData?.positions ?? []).map((p) => (
+                <div
+                  key={p.position_id}
+                  className="rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] p-3 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <div className="font-semibold">{p.market_ticker}</div>
+                    <div className="text-[var(--ph-dim)]">
+                      Target ${Number(p.mean).toFixed(2)} · ±{p.confidence_band_pct}% · {p.multiplier}x
+                    </div>
+                    {p.settlement_price && (
+                      <div className="text-[var(--ph-dim)]">
+                        OracleGuard close ${p.settlement_price}
+                        {p.settlement_source === "oracle-guard" ? " · OracleGuard" : ""}
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="font-semibold">
+                      {p.status === "settled" ? `Paid $${p.payout}` : `Open · $${p.stake}`}
+                    </div>
+                    {p.realized_pnl && (
+                      <div
+                        className={
+                          Number(p.realized_pnl) >= 0 ? "text-[var(--ph-profit)]" : "text-[var(--ph-down)]"
+                        }
+                      >
+                        P&amp;L ${p.realized_pnl}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {(posData?.positions ?? []).length === 0 && (curvePosData?.positions ?? []).length === 0 ? (
             <p className="text-xs text-[var(--ph-dim)] py-4">No positions yet. Fills from the terminal appear here.</p>
           ) : (
             <div className="space-y-2">

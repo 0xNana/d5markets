@@ -4,6 +4,7 @@ import type { MatchingEngine } from "./matching-engine.js";
 import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
 import type { OnchainSettlementService } from "./onchain-settlement.js";
+import type { CurveMarketService } from "./curve-market.js";
 import {
   ORACLE_GUARD_PRICE_DECIMALS,
   formatOraclePrice,
@@ -48,6 +49,7 @@ export class WindowScheduler {
     private readonly stellar: StellarClient,
     private readonly wsHub: WsHub,
     private readonly onchain?: OnchainSettlementService,
+    private readonly curves?: CurveMarketService,
   ) {}
 
   async start(): Promise<void> {
@@ -170,6 +172,11 @@ export class WindowScheduler {
   private async reconcileWindowsOnce(): Promise<void> {
     const nowMs = Date.now();
 
+    // Release reserved cash/vault collateral as soon as a window is no longer
+    // tradable. OracleGuard settlement can lag the close boundary, and mm-bot
+    // must be able to quote the next window with the same D5Vault balance.
+    this.engine.releaseUntradableOrderHolds(nowMs);
+
     // 1. Settle any open windows that have reached close_ts_ms
     for (const win of Array.from(this.engine.windows.values())) {
       if ((win.status === "open" || win.status === "settling") && nowMs >= win.close_ts_ms) {
@@ -235,6 +242,7 @@ export class WindowScheduler {
               settlementSource,
               chainWindow.outcome === "Up" ? "up" : "down",
             );
+            this.curves?.settleWindow(win.ticker, finalPriceStr, settlementSource);
             this.lastFinalBySeries.set(win.series_ticker, {
               price: finalPriceStr,
               source: settlementSource,
@@ -246,6 +254,7 @@ export class WindowScheduler {
           // Windows without a confirmed Soroban open remain demo-only.
           const finalPriceStr = resolved.price.toFixed(dec);
           this.engine.settleWindow(win.ticker, finalPriceStr, resolved.source);
+          this.curves?.settleWindow(win.ticker, finalPriceStr, resolved.source);
           this.lastFinalBySeries.set(win.series_ticker, {
             price: finalPriceStr,
             source: resolved.source,
@@ -253,6 +262,7 @@ export class WindowScheduler {
         } else {
           const finalPriceStr = Number(this.stellar.getTwap60s(win.symbol)).toFixed(dec);
           this.engine.settleWindow(win.ticker, finalPriceStr, "local-twap-fallback");
+          this.curves?.settleWindow(win.ticker, finalPriceStr, "local-twap-fallback");
           this.lastFinalBySeries.set(win.series_ticker, {
             price: finalPriceStr,
             source: "local-twap-fallback",
@@ -354,6 +364,7 @@ export class WindowScheduler {
     };
 
     this.engine.upsertWindow(win);
+    this.curves?.ensurePool(win);
     await this.seedInitialLiquidity(win);
 
     this.wsHub.broadcastMarketEvent("window_lifecycle", "window_lifecycle", ticker, series.series_ticker, {

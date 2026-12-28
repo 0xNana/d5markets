@@ -407,6 +407,8 @@ export class MatchingEngine {
   private persistHook: (() => void) | null = null;
   private hydrating = false;
   private fillHook: FillHook | null = null;
+  private vaultReserveHook: ((userId: string) => bigint) | null = null;
+  private vaultLedgerHook: ((userId: string) => bigint) | null = null;
   private orderQueue: Promise<void> = Promise.resolve();
   private readonly pendingFillOrders = new Set<string>();
 
@@ -648,13 +650,52 @@ export class MatchingEngine {
 
   getAvailableVaultBuyingPowerStroops(user: UserAccount): bigint {
     let reserved = 0n;
+    const nowMs = Date.now();
     for (const order of this.orders.values()) {
-      if (order.userId === user.userId && order.status === "resting") {
-        reserved += order.heldVaultStroops;
-      }
+      if (order.userId !== user.userId || order.status !== "resting") continue;
+      if (!this.isOrderWindowTradable(order, nowMs)) continue;
+      reserved += order.heldVaultStroops;
     }
-    const available = user.vaultAvailableStroops - reserved;
+    reserved += this.vaultReserveHook?.(user.userId) ?? 0n;
+    const ledger = this.vaultLedgerHook?.(user.userId) ?? 0n;
+    const available = user.vaultAvailableStroops - reserved + ledger;
     return available > 0n ? available : 0n;
+  }
+
+  isWindowTradable(window: MarketWindow | undefined, nowMs = Date.now()): boolean {
+    return Boolean(window && window.status === "open" && nowMs < window.close_ts_ms);
+  }
+
+  /**
+   * Resting quotes on closed, settling, or settled windows cannot trade, so their
+   * cash and D5Vault holds must be released immediately. Settlement can lag the
+   * close boundary while OracleGuard confirms, and a restart can rehydrate stale
+   * resting orders after a window is already settled.
+   */
+  releaseUntradableOrderHolds(nowMs = Date.now()): number {
+    let released = 0;
+    const touchedWindows = new Set<string>();
+    for (const order of this.orders.values()) {
+      if (order.status !== "resting") continue;
+      if (this.pendingFillOrders.has(order.orderId)) continue;
+      if (this.isOrderWindowTradable(order, nowMs)) continue;
+      order.status = "canceled";
+      order.updatedTsMs = nowMs;
+      this.releaseOrderHolds(order);
+      this.wsHub.sendUserEvent(order.userId, "user_orders", "user_order", this.toOrderRecord(order));
+      this.discardTerminalMarketMakerOrder(order);
+      touchedWindows.add(order.marketTicker);
+      released += 1;
+    }
+    this.recomputeUserCashHolds();
+    for (const ticker of touchedWindows) {
+      const window = this.windows.get(ticker);
+      if (!window) continue;
+      this.refreshWindowBBO(ticker);
+      this.broadcastBookSnapshot(window);
+    }
+    if (released > 0) this.notifyPersist();
+    return released;
   }
 
   getUserTakerRate(user: UserAccount): number {
@@ -1365,8 +1406,10 @@ export class MatchingEngine {
         order.updatedTsMs = Date.now();
         this.releaseOrderHolds(order);
         this.wsHub.sendUserEvent(order.userId, "user_orders", "user_order", this.toOrderRecord(order));
+        this.discardTerminalMarketMakerOrder(order);
       }
     }
+    this.recomputeUserCashHolds();
 
     // 2. Settle binary positions ($1.00 per winning contract)
     for (const pos of this.positions.values()) {
@@ -1942,6 +1985,9 @@ export class MatchingEngine {
           series_ticker: window.series_ticker,
         },
       );
+      if (patch.status !== "open") {
+        this.cancelRestingOrdersOnWindow(ticker);
+      }
     }
     if (priceToBeatChanged && patch.price_to_beat !== undefined) {
       window.price_to_beat = patch.price_to_beat;
@@ -1976,6 +2022,14 @@ export class MatchingEngine {
 
   setFillHook(hook: FillHook | null): void {
     this.fillHook = hook;
+  }
+
+  setVaultAccountingHooks(hooks: {
+    reserved?: ((userId: string) => bigint) | null;
+    ledger?: ((userId: string) => bigint) | null;
+  }): void {
+    this.vaultReserveHook = hooks.reserved ?? null;
+    this.vaultLedgerHook = hooks.ledger ?? null;
   }
 
   bindSmartAccount(userId: string, contractId: string, credentialId?: string | null): UserAccount {
@@ -2176,6 +2230,8 @@ export class MatchingEngine {
       for (const win of this.windows.values()) {
         if (win.status === "open") this.refreshWindowBBO(win.ticker);
       }
+      this.releaseUntradableOrderHolds();
+      this.recomputeUserCashHolds();
     } finally {
       this.hydrating = false;
     }
@@ -2549,6 +2605,39 @@ export class MatchingEngine {
 
   private subtractFloorZero(value: bigint, amount: bigint): bigint {
     return value > amount ? value - amount : 0n;
+  }
+
+  private isOrderWindowTradable(order: InternalOrder, nowMs: number): boolean {
+    return this.isWindowTradable(this.windows.get(order.marketTicker), nowMs);
+  }
+
+  private cancelRestingOrdersOnWindow(ticker: string, nowMs = Date.now()): void {
+    for (const order of this.orders.values()) {
+      if (order.marketTicker !== ticker || order.status !== "resting") continue;
+      if (this.pendingFillOrders.has(order.orderId)) continue;
+      order.status = "canceled";
+      order.updatedTsMs = nowMs;
+      this.releaseOrderHolds(order);
+      this.wsHub.sendUserEvent(order.userId, "user_orders", "user_order", this.toOrderRecord(order));
+      this.discardTerminalMarketMakerOrder(order);
+    }
+    this.recomputeUserCashHolds();
+    const window = this.windows.get(ticker);
+    if (window) {
+      this.refreshWindowBBO(ticker);
+      this.broadcastBookSnapshot(window);
+    }
+  }
+
+  private recomputeUserCashHolds(): void {
+    const heldByUser = new Map<string, bigint>();
+    for (const order of this.orders.values()) {
+      if (order.status !== "resting" || order.heldStroops <= 0n) continue;
+      heldByUser.set(order.userId, (heldByUser.get(order.userId) ?? 0n) + order.heldStroops);
+    }
+    for (const user of this.users.values()) {
+      user.heldStroops = heldByUser.get(user.userId) ?? 0n;
+    }
   }
 
   private getRestingSellReserved(userId: string, ticker: string, outcome: Outcome): number {

@@ -6,6 +6,8 @@ import {
   BundleOrderSchema,
   CreateBoostSchema,
   CreateOrderSchema,
+  CurveQuoteRequestSchema,
+  CurveTradeRequestSchema,
   CopyTakeSchema,
   CreateTakeSchema,
   BotAuthSchema,
@@ -36,6 +38,7 @@ import {
   type MatchingEngine,
 } from "../services/matching-engine.js";
 import type { StellarClient } from "../services/stellar-client.js";
+import type { CurveMarketService } from "../services/curve-market.js";
 import { UnknownPasskeyCredentialError, WebAuthnService } from "../services/webauthn.js";
 import {
   encryptSecret,
@@ -55,6 +58,7 @@ export function createApiRouter(
   stellar: StellarClient,
   webauthn: WebAuthnService = new WebAuthnService(),
   rateLimitStore?: RateLimitStore,
+  curves?: CurveMarketService,
 ): Router {
   const router = express.Router();
   const passkeyOptionsLimiter = createRateLimiter({
@@ -258,6 +262,43 @@ export function createApiRouter(
         market.status === "settled",
       );
     res.json({ markets });
+  });
+
+  router.get("/curve-markets/:ticker", (req, res) => {
+    if (!curves) {
+      res.status(503).json({ code: "CURVE_UNAVAILABLE", message: "Curve markets are unavailable." });
+      return;
+    }
+    res.json({ market: curves.getMarket(String(req.params.ticker)) });
+  });
+
+  router.post("/curve-markets/:ticker/quote", (req, res) => {
+    if (!curves) {
+      res.status(503).json({ code: "CURVE_UNAVAILABLE", message: "Curve markets are unavailable." });
+      return;
+    }
+    const parsed = CurveQuoteRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_CURVE_QUOTE", message: parsed.error.message });
+      return;
+    }
+    res.json({ quote: curves.quote(String(req.params.ticker), parsed.data) });
+  });
+
+  router.post("/curve-markets/:ticker/trade", requireAuth("trade"), async (req: AuthedRequest, res) => {
+    if (!curves) {
+      res.status(503).json({ code: "CURVE_UNAVAILABLE", message: "Curve markets are unavailable." });
+      return;
+    }
+    const parsed = CurveTradeRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ code: "INVALID_CURVE_TRADE", message: parsed.error.message });
+      return;
+    }
+    const window = curves.resolveWindow(String(req.params.ticker));
+    await syncOnchainOrderCollateral(req.auth!.userId, window.ticker);
+    const position = curves.trade(req.auth!.userId, window.ticker, parsed.data);
+    res.status(201).json({ position });
   });
 
   router.get("/markets/:ticker", (req, res) => {
@@ -1227,6 +1268,14 @@ export function createApiRouter(
 
   router.get("/portfolio/positions", requireAuth("read"), (req: AuthedRequest, res) => {
     res.json({ positions: engine.getPositionsForUser(req.auth!.userId) });
+  });
+
+  router.get("/portfolio/curve-positions", requireAuth("read"), (req: AuthedRequest, res) => {
+    if (!curves) {
+      res.json({ positions: [] });
+      return;
+    }
+    res.json({ positions: curves.getPositionsForUser(req.auth!.userId) });
   });
 
   router.get("/portfolio/fills", requireAuth("read"), (req: AuthedRequest, res) => {

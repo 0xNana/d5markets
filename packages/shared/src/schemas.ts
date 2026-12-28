@@ -173,3 +173,13 @@ export const ConfirmVaultWithdrawalSchema = z.object({
 export const ConfirmSessionKeySchema = z.object({
   public_key: z.string().regex(/^[a-fA-F0-9]{64}$/, "public_key must be 32-byte hex"),
 });
+
+export const CurveQuoteRequestSchema = z.object({
+  mean: z.number().positive(),
+  sigma: z.number().positive(),
+  stake: z.union([z.string(), z.number()]),
+});
+
+export const CurveTradeRequestSchema = CurveQuoteRequestSchema.extend({
+  client_order_id: ClientOrderIdSchema,
+});

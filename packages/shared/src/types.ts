@@ -130,6 +130,76 @@ export interface PositionRecord {
   onchain_payout_tx: string | null;
 }
 
+export interface CurveBucketRecord {
+  index: number;
+  low: number | null;
+  high: number | null;
+  mid: number;
+  tail: "left" | "right" | null;
+}
+
+export interface CurveMarketSnapshot {
+  market_ticker: string;
+  series_ticker: string;
+  symbol: string;
+  status: WindowStatus;
+  open_price: string;
+  current_price: string | null;
+  close_ts_ms: number;
+  buckets: CurveBucketRecord[];
+  consensus_weights: number[];
+  liquidity_b: number;
+  strike_source: SettlementSource | null;
+  settlement_source: SettlementSource | null;
+  oracle_guard: {
+    settlement: "OracleGuard";
+    primary: "Reflector";
+    secondary: "Pyth deviation guard";
+    explorer_url: string;
+  };
+}
+
+export interface CurveQuoteRecord {
+  market_ticker: string;
+  series_ticker: string;
+  stake: string;
+  mean: string;
+  sigma: string;
+  confidence_band_pct: string;
+  breakeven_low: string;
+  breakeven_high: string;
+  max_payout: string;
+  multiplier: string;
+  cost: string;
+  user_weights: number[];
+  consensus_weights: number[];
+  payouts: number[];
+  buckets: CurveBucketRecord[];
+}
+
+export interface CurvePositionRecord {
+  position_id: string;
+  client_order_id: string;
+  user_id: string;
+  market_ticker: string;
+  series_ticker: string;
+  status: "open" | "settled";
+  stake: string;
+  mean: string;
+  sigma: string;
+  confidence_band_pct: string;
+  max_payout: string;
+  multiplier: string;
+  payout: string | null;
+  realized_pnl: string | null;
+  settlement_price: string | null;
+  settlement_source: SettlementSource | null;
+  winning_bucket: number | null;
+  vault_backed: boolean;
+  created_ts_ms: number;
+  close_ts_ms: number;
+}
+
 export interface BoostOrderRecord {
   boost_id: string;
   client_order_id: string;

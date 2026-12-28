@@ -1,5 +1,8 @@
 import type {
   BoostOrderRecord,
+  CurveMarketSnapshot,
+  CurvePositionRecord,
+  CurveQuoteRecord,
   FillRecord,
   LeaderboardRow,
   MarketWindow,
@@ -437,6 +440,38 @@ export const d5Api = {
     }>(
       "/trade-api/v1/portfolio/vault/withdraw/confirm",
       { method: "POST", body: JSON.stringify({ tx_hash }) },
+      token,
+    ),
+
+  getCurveMarket: (ticker: string) =>
+    apiFetch<{ market: CurveMarketSnapshot }>(
+      `/trade-api/v1/curve-markets/${encodeURIComponent(ticker)}`,
+    ),
+
+  quoteCurveMarket: (
+    ticker: string,
+    body: { mean: number; sigma: number; stake: number | string },
+  ) =>
+    apiFetch<{ quote: CurveQuoteRecord }>(
+      `/trade-api/v1/curve-markets/${encodeURIComponent(ticker)}/quote`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  placeCurveTrade: (
+    token: string,
+    ticker: string,
+    body: { mean: number; sigma: number; stake: number | string; client_order_id: string },
+  ) =>
+    apiFetch<{ position: CurvePositionRecord }>(
+      `/trade-api/v1/curve-markets/${encodeURIComponent(ticker)}/trade`,
+      { method: "POST", body: JSON.stringify(body) },
+      token,
+    ),
+
+  getCurvePositions: (token: string) =>
+    apiFetch<{ positions: CurvePositionRecord[] }>(
+      "/trade-api/v1/portfolio/curve-positions",
+      {},
       token,
     ),
 

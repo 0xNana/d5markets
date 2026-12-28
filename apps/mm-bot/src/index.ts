@@ -264,6 +264,14 @@ class D5MarketMakerBot {
 
       for (const ticker of this.openWindows.keys()) {
         if (!activeTickers.has(ticker)) {
+          try {
+            await this.session.fetch(
+              `/trade-api/v1/portfolio/orders?market_ticker=${encodeURIComponent(ticker)}`,
+              { method: "DELETE" },
+            );
+          } catch (err) {
+            console.warn(`[mm-bot] Failed to cancel leftover quotes on ${ticker}:`, (err as Error).message);
+          }
           this.openWindows.delete(ticker);
           this.quoteStates.delete(ticker);
         }
