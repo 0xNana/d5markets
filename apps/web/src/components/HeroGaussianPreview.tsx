@@ -88,18 +88,20 @@ export function HeroGaussianPreview({
   const plotH = HEIGHT - PAD.t - PAD.b;
   const peak = gaussianPdf(mean, mean, sigma);
   const maxY = Math.max(peak, 1e-12) * 1.16;
-  const xOf = (price: number) => PAD.l + ((price - xMin) / Math.max(xMax - xMin, 1e-9)) * plotW;
+  const drawMin = Math.min(xMin, mean - sigma * 3.4);
+  const drawMax = Math.max(xMax, mean + sigma * 3.4);
+  const xOf = (price: number) => PAD.l + ((price - drawMin) / Math.max(drawMax - drawMin, 1e-9)) * plotW;
   const yOf = (weight: number) => PAD.t + plotH - (weight / maxY) * plotH;
-  const priceOf = (x: number) => xMin + ((x - PAD.l) / plotW) * (xMax - xMin);
+  const priceOf = (x: number) => drawMin + ((x - PAD.l) / plotW) * (drawMax - drawMin);
 
   const curvePoints: string[] = [];
-  for (let i = 0; i <= 72; i++) {
-    const price = xMin + ((xMax - xMin) * i) / 72;
+  for (let i = 0; i <= 80; i++) {
+    const price = drawMin + ((drawMax - drawMin) * i) / 80;
     curvePoints.push(`${i === 0 ? "M" : "L"}${xOf(price).toFixed(2)},${yOf(gaussianPdf(price, mean, sigma)).toFixed(2)}`);
   }
   const curvePath = curvePoints.join(" ");
 
-  const areaPath = `${curvePath} L${xOf(xMax).toFixed(2)},${(PAD.t + plotH).toFixed(2)} L${xOf(xMin).toFixed(2)},${(PAD.t + plotH).toFixed(2)} Z`;
+  const areaPath = `${curvePath} L${xOf(drawMax).toFixed(2)},${(PAD.t + plotH).toFixed(2)} L${xOf(drawMin).toFixed(2)},${(PAD.t + plotH).toFixed(2)} Z`;
   const rangeLow = Number(quote.breakeven_low);
   const rangeHigh = Number(quote.breakeven_high);
 
