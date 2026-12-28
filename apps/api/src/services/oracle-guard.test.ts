@@ -11,13 +11,41 @@ import {
 describe("OracleGuard diagnostics", () => {
   it("honors a cleared on-chain secondary instead of configured fallback", () => {
     assert.equal(
-      resolveOracleGuardSecondaryOracle({ secondaryOracle: null }, "GSECONDARY"),
+      resolveOracleGuardSecondaryOracle(
+        { secondaryOracle: null },
+        "GSECONDARY",
+        false,
+      ),
       null,
     );
     assert.equal(
-      resolveOracleGuardSecondaryOracle(null, "GSECONDARY"),
+      resolveOracleGuardSecondaryOracle(
+        { secondaryOracle: null },
+        "GSECONDARY",
+        true,
+      ),
+      null,
+    );
+    assert.equal(
+      resolveOracleGuardSecondaryOracle(
+        { secondaryOracle: "GSECONDARY" },
+        "GOTHER",
+        true,
+      ),
       "GSECONDARY",
     );
+  });
+
+  it("falls back to configured secondary only when on-chain config is unavailable and Reflector-only is off", () => {
+    assert.equal(
+      resolveOracleGuardSecondaryOracle(null, "GSECONDARY", false),
+      "GSECONDARY",
+    );
+    assert.equal(
+      resolveOracleGuardSecondaryOracle(null, "GSECONDARY", true),
+      null,
+    );
+    assert.equal(resolveOracleGuardSecondaryOracle(null, null, false), null);
   });
 
   it("maps contract error #4 to PriceUnavailable", () => {

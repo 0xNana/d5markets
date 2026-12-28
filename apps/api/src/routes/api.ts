@@ -191,12 +191,13 @@ export function createApiRouter(
 
   router.get("/exchange/status", async (_req, res) => {
     const onchain = await stellar.readOracleGuardStatus();
+    const reflectorOnly = config.oracleReflectorOnly;
     const onchainSecondary = resolveOracleGuardSecondaryOracle(
       onchain.config,
       config.secondaryOracleId,
+      reflectorOnly,
     );
     const deviationGuardEnabled = Boolean(onchainSecondary);
-    const reflectorOnly = config.oracleReflectorOnly;
     const pythRefreshEnabled =
       !reflectorOnly && Boolean(config.secondaryOracleId);
     res.json({
