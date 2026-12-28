@@ -24,8 +24,8 @@ When a window opens at timestamp `T`:
 
 1. The API reads its rolling 60-second price history. Crypto spot is anchored to Coinbase and Reflector SEP-40 reads, then streamed at 1 Hz.
 2. If the previous round just settled, the new window's **Price to beat** inherits from the prior round's settlement price.
-3. The API uses a **60-second TWAP** for its local market calculation. On-chain OracleGuard snapshots the SEP-40 observation in its boundary window; Reflector Pulse publishes every five minutes on Testnet, so the current on-chain setting accepts one timestamp-aligned sample and cross-checks BTC, ETH, and SOL against Pyth.
-4. For BTC/ETH/SOL/XLM, the scheduler submits `MarketSettlement.open_window` / `settle_window`. When the on-chain open confirms, the app adopts the contract strike and waits for the contract's final price and outcome before resolving that market. The window shows `settling` while confirmation is pending, and new orders are blocked. At a live boundary, the API retries for up to 20 seconds while the aligned Reflector sample arrives; if history is still unavailable, it records an admin fallback price, which BTC/ETH/SOL must pass through the Pyth freshness and deviation checks.
+3. The API uses a **60-second TWAP** for its local market calculation. On-chain OracleGuard snapshots the SEP-40 observation in its boundary window; Reflector Pulse publishes every five minutes on Testnet, so the current on-chain setting accepts one timestamp-aligned sample. Live Testnet currently runs Reflector-only, so BTC, ETH, SOL, and XLM are single-source from Reflector SEP-40.
+4. For BTC/ETH/SOL/XLM, the scheduler submits `MarketSettlement.open_window` / `settle_window`. When the on-chain open confirms, the app adopts the contract strike and waits for the contract's final price and outcome before resolving that market. The window shows `settling` while confirmation is pending, and new orders are blocked. At a live boundary, the API retries for up to 20 seconds while the aligned Reflector sample arrives; if history is still unavailable, it records an admin fallback price.
 
 ## The `Up` Tie Rule
 
@@ -41,8 +41,9 @@ pub fn resolves_up(price_to_beat: i128, final_price: i128) -> bool {
 - **▼ Down wins** only when `final_price < price_to_beat`.
 
 <Callout type="info" title="OracleGuard on Testnet">
-  <code>OracleGuard</code> is deployed with staleness and deviation parameters. Live UI settlement
-  uses the confirmed contract result for crypto windows whose on-chain open succeeded. Windows that
-  never opened onchain remain demo-only and resolve from the API feed. Confirmed transaction hashes
-  are attached to crypto windows when those transactions succeed.
+  <code>OracleGuard</code> is deployed with staleness parameters and currently runs Reflector-only
+  on Testnet. Live UI settlement uses the confirmed contract result for crypto windows whose
+  on-chain open succeeded. Windows that never opened onchain remain demo-only and resolve from the
+  API feed. Confirmed transaction hashes are attached to crypto windows when those transactions
+  succeed.
 </Callout>

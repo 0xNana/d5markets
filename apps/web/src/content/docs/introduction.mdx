@@ -1,15 +1,16 @@
 ---
 title: Introduction to d5markets
-description: Fast 5- and 15-minute directional prediction markets on Stellar Testnet, with deployed Soroban contracts and @x402/stellar agent payments.
+description: The first Gaussian and directional prediction market on Stellar. Trade Gaussian Curve Markets or 5- and 15-minute Binary Up/Down windows on Stellar Testnet.
 section: Getting Started
 order: 1
 ---
 
-**d5markets** is a directional prediction terminal built for **Stellar Hacks: Full Orbit**.
+**d5markets** is **the first Gaussian and directional prediction market on Stellar**, built for **Stellar Hacks: Full Orbit**.
 
-Every market asks a single deterministic question across a fixed 5- or 15-minute clock window:
+Traders can take either of two live tickets on the same 5- or 15-minute clock window:
 
-> Will the underlying asset close **at or above** its opening Target Price (`▲ Up`) or strictly **below** (`▼ Down`)?
+- **Gaussian Curve Markets**: drag a live bell curve over where price lands. The ticket prices 21 buckets around the chosen mean and spread. Max loss equals the stake.
+- **Directional Binary markets**: call whether the underlying closes **at or above** its opening Target Price (`▲ Up`) or strictly **below** (`▼ Down`).
 
 Passkey smart accounts trade Stellar-confirmed crypto windows using Circle Testnet USDC deposited into D5Vault. Guest sessions use demo cash on the off-chain matching engine. Stellar Testnet tokens have no real-world value.
 
@@ -40,7 +41,8 @@ Passkey smart accounts trade Stellar-confirmed crypto windows using Circle Testn
 
 - **Passkey smart accounts**: The server verifies WebAuthn, then the browser deploys or reconnects a secp256r1 Soroban smart account (`C...`) via `smart-account-kit` when the factory, vault, and relayer are configured. Guest mode stays demo-only.
 - **Two clear funding modes**: Passkey accounts use D5Vault USDC for supported Stellar-confirmed crypto fills and payouts. Guest sessions use demo cash for off-chain fills, Boost, and payouts.
-- **Deployed Soroban contracts**: `D5Vault`, `OracleGuard`, and `MarketSettlement` are live on Stellar Testnet. Crypto windows are submitted with `open_window` / `settle_window` when operator confirmation succeeds.
+- **Gaussian Curve Markets and directional Binary books**: both tickets settle from the same OracleGuard window close.
+- **Deployed Soroban contracts**: `D5Vault`, `OracleGuard`, and `MarketSettlement` are live on Stellar Testnet. Crypto windows are submitted with `open_window` / `settle_window` when operator confirmation succeeds. Live Testnet OracleGuard currently runs in Reflector-only mode.
 - **x402 payments**: Agent signal and order endpoints charge real Testnet USDC over HTTP 402. Order execution still uses the off-chain demo book, bound to the verified payer.
 
 ## Deployed Testnet Contracts
@@ -53,7 +55,7 @@ Passkey smart accounts trade Stellar-confirmed crypto windows using Circle Testn
 
 <ContractCard
   name="OracleGuard"
-  role="SEP-40 boundary price and deviation guard"
+  role="Reflector SEP-40 window open and settle prices"
   address="CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7"
 />
 
@@ -61,4 +63,16 @@ Passkey smart accounts trade Stellar-confirmed crypto windows using Circle Testn
   name="MarketSettlement"
   role="Windows, Binary Pairs, Boost & Batch Payouts"
   address="CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6"
+/>
+
+<ContractCard
+  name="Circle Testnet USDC SAC"
+  role="Settlement asset for vault deposits and x402 payments"
+  address="CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+/>
+
+<ContractCard
+  name="Reflector SEP-40 Oracle"
+  role="Crypto price feed used by OracleGuard"
+  address="CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63"
 />
