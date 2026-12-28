@@ -1,30 +1,99 @@
-# d5markets — 5- and 15-minute prediction markets on Stellar
+# d5markets — The first Gaussian and directional prediction market on Stellar
 
-**d5markets** is a short-duration prediction market terminal on **Stellar Testnet**. Traders take **Up** or **Down** on 5- and 15-minute windows. Humans sign in with a **secp256r1 passkey smart account**. Autonomous agents pay per request over **x402** (`@x402/stellar`).
+**d5markets** is a short-duration prediction market on **Stellar Testnet**. Traders call **Up** or **Down** on 5-minute windows, or drag a live Gaussian bell curve over where price lands. Settlement is in **Circle Testnet USDC** on **Soroban**. Humans sign in with a **passkey smart account**. Autonomous agents pay per request over **x402** (`@x402/stellar`).
 
 Built for **Stellar Hacks: Full Orbit**.
 
-| Live surface | URL |
-| :--- | :--- |
-| Web app | [https://d5markets.xyz](https://d5markets.xyz) |
-| API process liveness | [https://api-production-a6e01595.up.railway.app/health](https://api-production-a6e01595.up.railway.app/health) |
-| Exchange status | [https://api-production-a6e01595.up.railway.app/trade-api/v1/exchange/status](https://api-production-a6e01595.up.railway.app/trade-api/v1/exchange/status) |
-| Trading terminal | [https://app.d5markets.xyz/trade](https://app.d5markets.xyz/trade) |
-| Product docs | [https://docs.d5markets.xyz](https://docs.d5markets.xyz) |
-| Vercel fallback | [https://d5markets.vercel.app](https://d5markets.vercel.app) |
+---
 
-Order matching still runs in the API, but crypto fills require contract settlement in production Testnet. A supported fill on a confirmed crypto window is recorded and broadcast only after `MarketSettlement` confirms `mint_pair` or `transfer_position`; a failed or unsupported chain operation creates no local fill. Set `ENABLE_ONCHAIN_FILL_MIRROR=false` for a deliberate rollback. Stock and AI markets remain demo-only because they have no deployed oracle-backed settlement path.
+## 60-Second Judge Verification
+
+| Check | Live URL or ID |
+| :--- | :--- |
+| Landing | [https://d5markets.xyz](https://d5markets.xyz) |
+| Trading app | [https://app.d5markets.xyz](https://app.d5markets.xyz) |
+| Docs | [https://docs.d5markets.xyz](https://docs.d5markets.xyz) |
+| Exchange status | [https://api-production-a6e01595.up.railway.app/trade-api/v1/exchange/status](https://api-production-a6e01595.up.railway.app/trade-api/v1/exchange/status) |
+| **MarketSettlement** | [`CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6`](https://stellar.expert/explorer/testnet/contract/CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6) |
+| **OracleGuard** | [`CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7`](https://stellar.expert/explorer/testnet/contract/CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7) |
+| **D5Vault** | [`CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6`](https://stellar.expert/explorer/testnet/contract/CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6) |
+| **Circle Testnet USDC SAC** | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+| **Reflector SEP-40 Oracle** | [`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) |
+
+On the landing page, drag the Gaussian preview: move the center price and spread, then watch the implied payout and target range update. Launch the app to trade the same 5-minute windows.
 
 ---
 
-## Why Stellar
+## Built with Stellar's 2026 Upgrades
 
-Short windows need cheap, frequent settlement proofs and wallets that do not interrupt a 5-minute clock. Stellar gives d5markets:
+- **Passkey smart accounts.** Traders sign in with Face ID / Touch ID through `smart-account-kit`. The browser deploys or reconnects a secp256r1 `C...` account. No seed phrase and no wallet extension.
+- **Delegated `ContextRule` session keys.** After the one-time passkey bind, the smart account installs scoped rules for D5Vault, USDC, and settlement. An Ed25519 session key then authorizes eligible contract calls, so a 5-minute trade is a **one-tap** action with zero extra wallet popups.
+- **Reflector SEP-40 on-chain settlement.** `OracleGuard` snapshots Reflector at each window boundary. `MarketSettlement` opens and settles the window on Soroban. Confirmed hashes are linked from the terminal and from Stellar Expert.
+- **Soroban ~5s finality.** Window open, fill confirmation, and payout batches land on Testnet in about one ledger close, which is short enough for a 5-minute clock.
+- **Circle USDC SAC.** Vault deposits, vault-backed fills, and x402 agent payments all use the Circle Testnet USDC Stellar Asset Contract.
 
-- **Soroban contracts** for vault escrow, oracle-guarded window prices, and window lifecycle.
-- **Reflector SEP-40** crypto prices on Testnet.
-- **Passkey smart accounts** (`smart-account-kit`) so a trader can authorize with Face ID / Touch ID instead of a seed phrase.
-- **x402 HTTP 402** so an AI agent can pay Testnet USDC and call a trading API without a custom checkout flow.
+---
+
+## What's Live vs. Roadmap
+
+**Live now on Stellar Testnet**
+
+- Directional Up/Down books and Gaussian curve tickets on BTC, ETH, SOL, and XLM windows.
+- Passkey smart accounts, D5Vault USDC collateral, and Reflector-only OracleGuard settlement.
+- Circle Testnet USDC SAC for deposits, confirmed crypto fills, and x402 payments.
+- Public landing, app, docs, and exchange-status endpoints listed above.
+
+**Honest limits**
+
+- This submission runs on **Stellar Testnet**, with **Reflector-only** settlement and **Circle Testnet USDC**.
+- Guest sessions stay on demo cash. Passkey accounts use D5Vault USDC for supported chain-confirmed crypto fills.
+- Order matching still runs in the API. Supported crypto fills are recorded only after `MarketSettlement` confirms `mint_pair` or `transfer_position`.
+
+**Roadmap**
+
+- **Mainnet launch next:** redeploy `D5Vault`, `OracleGuard`, and `MarketSettlement` against Circle USDC and Reflector on Pubnet.
+- Keep guest demo cash isolated as a sandbox after Mainnet collateral is live.
+- Add oracle redundancy on Pubnet after feed IDs, freshness, and deviation limits are verified.
+
+---
+
+## How to Run Locally
+
+### Prerequisites
+
+- Node.js `>= 22` and `pnpm` `>= 10`
+- Docker, for Postgres 16 and Redis 7
+- Rust and [`stellar-cli`](https://developers.stellar.org/docs/tools/cli) only if you change or redeploy contracts
+
+### Setup
+
+```bash
+cp .env.example .env
+docker compose up -d
+pnpm install
+pnpm --filter api prisma:generate
+```
+
+If `DATABASE_URL` is unset, the API keeps matching state in memory and logs a warning. `.env.example` already contains the live Testnet contract IDs.
+
+### Start the local demo
+
+From the repository root, the single start command is:
+
+```bash
+pnpm dev
+```
+
+This builds the shared package, then starts the API, market maker, and Next.js terminal together. Open [http://localhost:3000](http://localhost:3000).
+
+### Test and typecheck
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm contracts:test
+```
 
 ---
 
@@ -89,19 +158,19 @@ d5markets/
 | Contract | Testnet ID | Role |
 | :--- | :--- | :--- |
 | **D5Vault** | [`CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6`](https://stellar.expert/explorer/testnet/contract/CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6) | Holds Circle Testnet USDC, tracks available balances, locks window pools, routes fees and maker rebates |
-| **OracleGuard** | [`CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ`](https://stellar.expert/explorer/testnet/contract/CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ) | Reads Reflector SEP-40, computes 60s TWAP/median, enforces staleness. If configured, a secondary feed must be available and fresh before a window price is accepted |
-| **MarketSettlement** | [`CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW`](https://stellar.expert/explorer/testnet/contract/CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW) | Crypto series `BTC5M`, `BTC15M`, `ETH5M`, `SOL5M`, `XLM5M`; `open_window` / `settle_window`; `mint_pair`; Boost; batch payouts |
-| **D5 Pyth Secondary Oracle** | [`CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A`](https://stellar.expert/explorer/testnet/contract/CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A) | Verifies signed Pyth Lazer BTC, ETH, and SOL payloads onchain and exposes 8-decimal SEP-40 prices |
-| **Legacy RedStone multi-feed adapter** | [`CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) | Deployed, but not used by the active oracle router |
-| **D5 Secondary Oracle Router** | [`CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47`](https://stellar.expert/explorer/testnet/contract/CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47) | Routes BTC, ETH, and SOL to the Pyth adapter; routes XLM to Reflector |
+| **OracleGuard** | [`CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7`](https://stellar.expert/explorer/testnet/contract/CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7) | Reads Reflector SEP-40, computes the window boundary price, and enforces staleness. Live Testnet settlement is Reflector-only |
+| **MarketSettlement** | [`CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6`](https://stellar.expert/explorer/testnet/contract/CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6) | Crypto series `BTC5M`, `BTC15M`, `ETH5M`, `SOL5M`, `XLM5M`; `open_window` / `settle_window`; `mint_pair`; Boost; batch payouts |
 | **Circle Testnet USDC SAC** | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) | Settlement asset for vault deposits and x402 payments |
 | **Reflector CEX Oracle** | [`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) | SEP-40 crypto oracle used by OracleGuard |
+| **D5 Pyth Secondary Oracle** | [`CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A`](https://stellar.expert/explorer/testnet/contract/CDMEJYWWAPUZVAMZHF3LU6VL4XF7IB23TQU2MYQITG4CIFLFBFKYJD4A) | Deployed adapter, unused while live OracleGuard runs Reflector-only |
+| **Legacy RedStone multi-feed adapter** | [`CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`](https://stellar.expert/explorer/testnet/contract/CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3) | Deployed, unused by the live oracle path |
+| **D5 Secondary Oracle Router** | [`CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47`](https://stellar.expert/explorer/testnet/contract/CAA623V4VIQIJH3OV2LQ6JTDEOQ4RKS5CWDL5HD4V3XR7CTW446EZO47) | Deployed router, unused while live settlement is Reflector-only |
 
-OracleGuard reads Reflector SEP-40 history for each window boundary. Reflector Testnet `prices()` accepts at most 20 records, and Pulse samples land on a five-minute cadence, so the live guard must keep `lookback_records <= 20`, `window_secs = 300`, and `min_samples = 1`. If a secondary oracle is configured, Pyth's signed updates cover BTC, ETH, and SOL and are cross-checked against Reflector with a 300-second staleness limit and a 200-basis-point deviation limit. XLM is available on-chain from Reflector through both the primary and router paths, so it remains single-source and is not an independent cross-check. The API uses `PYTH_API_KEY`; no RedStone gateway credential is required. After a deploy, the admin can refresh those bounds with `scripts/update-oracle-guard-params.sh`.
+OracleGuard reads Reflector SEP-40 history for each window boundary. Reflector Testnet `prices()` accepts at most 20 records, and Pulse samples land on a five-minute cadence, so the live guard keeps `lookback_records <= 20`, `window_secs = 300`, and `min_samples = 1`. After a deploy, the admin can refresh those bounds with `scripts/update-oracle-guard-params.sh`.
 
 ### Verified OracleGuard windows (2026-12-25)
 
-The API reported these 5-minute windows as settled by OracleGuard. All four open and settlement hashes were confirmed directly through Stellar Testnet RPC.
+The API reported these 5-minute windows as settled by OracleGuard. Open and settlement hashes were confirmed through Stellar Testnet RPC.
 
 | Window | Outcome | Strike → final | Open transaction | Settlement transaction |
 | :--- | :--- | :--- | :--- | :--- |
@@ -130,9 +199,9 @@ Active series come from `DEFAULT_SERIES` in `apps/api/src/services/matching-engi
 | `sol-5m` | SOL | 5 min | Reflector last price, else Coinbase spot | Yes | `$1` |
 | `xlm-5m` | XLM | 5 min | Reflector last price, else Coinbase spot | Yes | `$0.01` |
 
-Equity and pre-IPO demo series are retired. Their existing open windows are blocked from trading and settle at their scheduled close; no new windows are opened. Settled history remains available.
-
 Each binary contract trades from `1¢` to `99¢`. A winning contract pays `$1.00` on the matching-engine cash ledger. An unchanged close (`final >= target`) resolves **Up**.
+
+Gaussian curve tickets price 21 buckets around the dragged mean and spread. Max loss equals the stake. Settlement uses the same OracleGuard close as the directional book.
 
 Boost stakes `$1–$100`, caps max payout at `100×` stake, and blocks new entries and cash-outs in the final 60 seconds.
 
@@ -161,7 +230,6 @@ Judges should treat these as separate rails.
 - Guest sessions (`Instant Demo Session`) stay demo-only. Guest addresses are synthetic `GD5DEMO...` labels, not funded Stellar accounts.
 - The demo faucet is guest-only and credits matching-engine cash. It does not mint USDC or deposit into `D5Vault`.
 - `ENABLE_ONCHAIN_FILL_MIRROR` is off by default in local development and on by default for production deployments using Stellar Testnet. Set it explicitly to `false` to turn it off. When enabled, supported crypto fills wait for Testnet contract confirmation before the API updates local order and position state; unsupported fills fail closed.
-- Retired equity and pre-IPO demo windows are hidden from the active catalog and blocked from trading while any already-open windows finish their scheduled closeout. Settled history remains available.
 - x402 agent orders bind to the **verified Stellar payer**, then execute on the off-chain book. New payer accounts start with `$0` demo cash unless that address is funded or `X402_AGENT_DEMO_SEED_DOLLARS` is set for local demos.
 - `/feed` seeds labeled **Demo** takes and fills (`MayaDemo`, `KenjiDemo`, `RioDemo`). Those rows are simulated, not organic users. Copy-trade still places a real `$5` matching-engine order for the signed-in trader.
 - The 7-day leaderboard ranks demo-cash ROI from settled windows.
@@ -192,52 +260,6 @@ X402_AGENT_SECRET_KEY=S... pnpm --filter x402-agent start
 
 ---
 
-## Local development
-
-### Prerequisites
-
-- Node.js `>= 22` and `pnpm` `>= 10`
-- Docker, for Postgres 16 and Redis 7 (`docker compose up -d`)
-- Rust and [`stellar-cli`](https://developers.stellar.org/docs/tools/cli) only if you change or redeploy contracts
-
-### Setup
-
-```bash
-cp .env.example .env
-docker compose up -d
-pnpm install
-pnpm --filter api prisma:generate
-# Optional: persist users, passkeys, windows, orders, and fills
-pnpm --filter api prisma:migrate
-```
-
-If `DATABASE_URL` is unset, the API keeps matching state in memory and logs a warning.
-
-`.env.example` already contains the live Testnet contract IDs. Run `pnpm deploy:testnet` only when you intend to deploy a fresh set.
-
-On boot the API seeds labeled demo takes and fills with stable IDs. Restarts do not duplicate those rows when Postgres is enabled.
-
-### Run
-
-```bash
-pnpm dev
-```
-
-From the repository root, this builds the shared package first, then starts the API, market maker, and Next.js terminal together through Turborepo. Open [http://localhost:3000](http://localhost:3000). Use `pnpm build` separately when you need production builds for all workspaces.
-
-### Test and typecheck
-
-```bash
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm contracts:test
-```
-
-`pnpm test` runs `@d5markets/shared` and `api` unit tests. Contract tests need a Rust toolchain.
-
----
-
 ## Environment variables
 
 Copy from `.env.example`. Never commit real secrets.
@@ -250,10 +272,6 @@ Copy from `.env.example`. Never commit real secrets.
 | `STELLAR_RPC_URL` / `STELLAR_HORIZON_URL` | Testnet RPC and Horizon |
 | `USDC_SAC_CONTRACT_ID` | Circle Testnet USDC SAC |
 | `REFLECTOR_CEX_ORACLE_ID` | Reflector SEP-40 crypto oracle |
-| `SECONDARY_ORACLE_ID` | SEP-40 router; BTC/ETH/SOL are cross-checked, while XLM remains Reflector-only |
-| `D5_PYTH_SECONDARY_ORACLE_CONTRACT_ID` | Signed Pyth BTC/ETH/SOL adapter refreshed by the API |
-| `PYTH_API_KEY` | API key for signed Pyth Lazer updates; used with `OPERATOR_SECRET_KEY` to refresh the BTC/ETH/SOL secondary oracle |
-| `D5_SECONDARY_ORACLE_ROUTER_CONTRACT_ID` | SEP-40 router for Pyth BTC/ETH/SOL and Reflector XLM |
 | `D5_VAULT_CONTRACT_ID` | Deployed `D5Vault` |
 | `D5_ORACLE_GUARD_CONTRACT_ID` | Deployed `OracleGuard` |
 | `D5_MARKET_SETTLEMENT_CONTRACT_ID` | Deployed `MarketSettlement` |
@@ -326,19 +344,6 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
   ```
 - To verify a live `mint_pair` fill, also fund a separate passkey smart account as the taker; self-trades are blocked. Copy its `C...` address from the app’s D5Vault modal, request Circle Testnet USDC to that address, then deposit about `$10` through the passkey modal before trading against the maker’s live quote. Circle’s `$20` limit is per address, so this second address does not need to wait for the maker wallet’s two-hour cooldown. Verify the fill is marked confirmed and open its Stellar Expert transaction.
 - `/health` keeps `ok` as process liveness and reports `quoteReady` separately, so a connected but unfunded market maker is not mistaken for active liquidity.
-
----
-
-## Mainnet and Stellar ecosystem grant roadmap
-
-This submission is a **Testnet** product. The grant path is to take the rails that already exist on Testnet and make them the live collateral and settlement path.
-
-1. **Mainnet Vault rollout.** Redeploy the Vault-backed passkey trading path against Circle USDC on Pubnet. Keep guest demo cash isolated as a sandbox.
-2. **Mainnet contracts.** Redeploy `D5Vault`, `OracleGuard`, and `MarketSettlement` against Circle USDC and Reflector on Pubnet. Repeat the current Testnet wiring: window lifecycle, vault deposits, `mint_pair`, and payout batches.
-3. **Mainnet oracle coverage.** Repeat the Testnet Pyth/Reflector cross-check on Pubnet after verifying feed IDs, access, freshness, and deviation limits. Testnet currently cross-checks BTC, ETH, and SOL; XLM remains Reflector-only because the current Pyth access does not include XLM.
-4. **Agent settlement.** Keep x402 USDC payments, and settle agent orders against the same vault ledger used by human smart accounts.
-5. **Listed-asset honesty.** Keep equity and pre-IPO markets unavailable until a licensed or oracle-backed price source is wired.
-6. **Ecosystem grant use.** Fund a Mainnet launch, independent contract review, oracle redundancy, and a public agent SDK around the current `/trade-api/v1/x402` routes.
 
 ---
 

@@ -17,35 +17,65 @@ import {
 import type { CadenceSeconds, MarketWindow } from "@d5markets/shared";
 import { API_BASE } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
+import { HeroGaussianPreview } from "@/components/HeroGaussianPreview";
+
+const LIVE_TESTNET_CONTRACTS = {
+  vault: "CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6",
+  oracleGuard: "CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7",
+  marketSettlement: "CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6",
+  usdcSac: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  reflector: "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+} as const;
+
+const STALE_TESTNET_CONTRACTS = new Set([
+  "CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ",
+  "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW",
+]);
+
+function resolveContractId(envValue: string | undefined, liveId: string): string {
+  if (envValue && !STALE_TESTNET_CONTRACTS.has(envValue)) return envValue;
+  return liveId;
+}
 
 const CONTRACTS = [
   {
     name: "D5Vault",
     role: "USDC collateral, deposits, and withdrawals",
-    id:
-      process.env.NEXT_PUBLIC_D5_VAULT_CONTRACT_ID ||
-      "CCSPWYSW4WNKRWNU3KEKXWEORQ4TGLC6IF65PULDA7E4JCOSZAVMN7I6",
+    key: "vault",
+    id: resolveContractId(process.env.NEXT_PUBLIC_D5_VAULT_CONTRACT_ID, LIVE_TESTNET_CONTRACTS.vault),
   },
   {
     name: "OracleGuard",
-    role: "Window open and settle prices on-chain",
-    id:
-      process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID ||
-      "CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ",
+    role: "Reflector SEP-40 window open and settle prices",
+    key: "oracle_guard",
+    id: resolveContractId(
+      process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID,
+      LIVE_TESTNET_CONTRACTS.oracleGuard,
+    ),
   },
   {
     name: "MarketSettlement",
     role: "Windows, binary books, and batch payouts",
-    id:
-      process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID ||
-      "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW",
+    key: "market_settlement",
+    id: resolveContractId(
+      process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID,
+      LIVE_TESTNET_CONTRACTS.marketSettlement,
+    ),
+  },
+  {
+    name: "Circle USDC SAC",
+    role: "Testnet settlement asset for vault deposits",
+    key: "usdc_sac",
+    id: resolveContractId(process.env.NEXT_PUBLIC_USDC_CONTRACT_ID, LIVE_TESTNET_CONTRACTS.usdcSac),
   },
   {
     name: "Reflector Oracle",
     role: "SEP-40 price feed for window boundaries",
-    id:
-      process.env.NEXT_PUBLIC_REFLECTOR_CEX_ORACLE_ID ||
-      "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    key: "reflector_oracle",
+    id: resolveContractId(
+      process.env.NEXT_PUBLIC_REFLECTOR_CEX_ORACLE_ID,
+      LIVE_TESTNET_CONTRACTS.reflector,
+    ),
   },
 ];
 
@@ -499,17 +529,21 @@ export function LandingPage() {
   });
 
   const onChainContracts = CONTRACTS.map((c) => {
-    const key =
-      c.name === "D5Vault"
-        ? "vault"
-        : c.name === "OracleGuard"
-          ? "oracle_guard"
-          : c.name === "MarketSettlement"
-            ? "market_settlement"
-            : "reflector_oracle";
-    const liveId = exchangeStatus?.contracts?.[key];
+    const liveId = exchangeStatus?.contracts?.[c.key];
     return { ...c, id: liveId || c.id };
   });
+
+  const heroMarket =
+    openMarkets.find((m) => m.series_ticker === "btc-5m") ??
+    previewOpenMarkets.find((m) => m.series_ticker === "btc-5m");
+  const heroOpen = Number(heroMarket?.price_to_beat ?? BASE_SPOT.BTC ?? 0);
+  const heroSpot = getSpotNum("BTC", heroMarket?.current_price);
+  const heroAsks = computeDynamicAskCents(
+    heroMarket?.up_ask ?? null,
+    heroMarket?.down_ask ?? null,
+    heroOpen,
+    heroSpot,
+  );
 
   const copyContract = (id: string) => {
     navigator.clipboard.writeText(id);
@@ -628,18 +662,13 @@ export function LandingPage() {
 
       <main className="flex-1 min-w-0">
         <section className="bg-[var(--ph-bg)]">
-          <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 sm:py-20 text-center lg:text-left lg:max-w-7xl lg:grid lg:grid-cols-12 lg:gap-10 lg:items-end">
-            <div className="lg:col-span-7 space-y-5">
-              <h1 className="text-[2.25rem] sm:text-5xl lg:text-[3.25rem] font-semibold tracking-[-0.03em] leading-[1.06] text-[var(--ph-text)]">
-                Trade the whole curve
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            <div className="lg:col-span-6 space-y-5 text-center lg:text-left">
+              <h1 className="text-[1.9rem] sm:text-4xl lg:text-[2.7rem] font-semibold tracking-[-0.03em] leading-[1.08] text-[var(--ph-text)]">
+                The first Gaussian and directional prediction market on Stellar
               </h1>
-              <p className="text-xl sm:text-2xl text-[var(--ph-muted)] font-medium tracking-tight">
-                Express where price lands—and how sure you are.
-              </p>
               <p className="text-[15px] sm:text-base text-[var(--ph-secondary)] max-w-xl mx-auto lg:mx-0 leading-relaxed">
-                On 5- and 15-minute BTC, ETH, SOL, and XLM windows, drag your target and conviction into one
-                ticket—or trade live Up/Down books with a single tap. Sign in with a passkey; every window
-                settles on Stellar automatically.
+                Call Up or Down on 5-minute windows, or drag a live bell curve over where price lands—settled in USDC on Soroban with one-tap passkey auth.
               </p>
               <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1">
                 <Link
@@ -655,20 +684,29 @@ export function LandingPage() {
                   <BookOpen className="h-4 w-4 text-[var(--ph-muted)]" /> Read Docs
                 </Link>
               </div>
-            </div>
-            <div className="hidden lg:block lg:col-span-5 text-right text-sm text-[var(--ph-dim)] tabular-nums">
-              <span
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--ph-border)] bg-[var(--ph-surface)] ${
-                  wsOnline || health?.ok ? "text-[var(--ph-secondary)]" : ""
-                }`}
-              >
+              <div className="flex justify-center lg:justify-start">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    wsOnline || health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--ph-border)] bg-[var(--ph-surface)] text-sm tabular-nums ${
+                    wsOnline || health?.ok ? "text-[var(--ph-secondary)]" : "text-[var(--ph-dim)]"
                   }`}
-                />
-                {health?.openWindows ?? openMarkets.length} windows live · Stellar Testnet
-              </span>
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      wsOnline || health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"
+                    }`}
+                  />
+                  {health?.openWindows ?? openMarkets.length} windows live · Stellar Testnet
+                </span>
+              </div>
+            </div>
+            <div className="lg:col-span-6">
+              <HeroGaussianPreview
+                openPrice={heroOpen}
+                livePrice={heroSpot}
+                upAskCents={heroAsks.upAskCents}
+                downAskCents={heroAsks.downAskCents}
+                tradeHref={heroMarket ? `/trade/${heroMarket.series_ticker}` : "/trade/btc-5m"}
+              />
             </div>
           </div>
 
@@ -941,7 +979,7 @@ export function LandingPage() {
               </p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {onChainContracts.map((c) => (
                 <div
                   key={c.name}
@@ -1114,7 +1152,7 @@ export function LandingPage() {
                 Protocol
               </div>
               <ul className="space-y-2 text-xs text-[var(--ph-muted)]">
-                {CONTRACTS.map((c) => (
+                {onChainContracts.map((c) => (
                   <li key={c.name}>
                     <a
                       href={`https://stellar.expert/explorer/testnet/contract/${c.id}`}
