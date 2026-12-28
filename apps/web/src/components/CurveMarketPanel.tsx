@@ -228,7 +228,7 @@ export function CurveMarketPanel({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start pb-24 lg:pb-0">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start pb-8 lg:pb-0 min-w-0">
       <div className="lg:col-span-8 space-y-3.5">
         <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 sm:p-5 space-y-3">
           <div>

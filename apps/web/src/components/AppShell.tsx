@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   Bell,
   Compass,
@@ -27,6 +27,7 @@ import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 import { DepositModal, PasskeyLoginModal, SearchMarketsModal } from "./Modals";
 import { formatShortAddress } from "@/lib/passkey";
+import { buildTradeHref, parseTradeMode } from "@/lib/trade-routing";
 
 type SideTab = "trade" | "watchlist" | "leaderboard" | "feed";
 
@@ -135,8 +136,10 @@ function SidebarSparkline({
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tradeMode = parseTradeMode(searchParams.get("mode"));
   const isStandalone = pathname === "/" || pathname.startsWith("/docs");
 
   const user = useD5Store((s) => s.user);
@@ -171,7 +174,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const setDepositModalOpen = useD5Store((s) => s.setDepositModalOpen);
 
   const [sideTab, setSideTab] = useState<SideTab>("trade");
-  const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(328);
   const [boardMode, setBoardMode] = useState<"pnl" | "elo">("pnl");
@@ -263,7 +265,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="flex items-start justify-between gap-2 mb-1.5">
           <Link
-            href={`/trade/${seriesTicker}`}
+            href={buildTradeHref(seriesTicker, tradeMode)}
             onClick={onNavigate}
             className="flex items-center gap-2.5 min-w-0 flex-1"
           >
@@ -280,7 +282,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-start gap-1.5 shrink-0">
             <Link
-              href={`/trade/${seriesTicker}`}
+              href={buildTradeHref(seriesTicker, tradeMode)}
               onClick={onNavigate}
               className="text-right tabular-nums"
             >
@@ -311,7 +313,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <Link href={`/trade/${seriesTicker}`} onClick={onNavigate} className="block">
+        <Link href={buildTradeHref(seriesTicker, tradeMode)} onClick={onNavigate} className="block">
           <SidebarSparkline
             symbol={symbol}
             points={pts}
@@ -415,7 +417,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {feedTakes.map((take) => (
               <Link
                 key={take.take_id}
-                href={`/trade/${take.series_ticker}`}
+                href={buildTradeHref(take.series_ticker, tradeMode)}
                 onClick={onNavigate}
                 className={`block p-2.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] border-l-2 ${
                   take.outcome === "up" ? "border-l-[var(--ph-up)]" : "border-l-[var(--ph-down)]"
@@ -461,7 +463,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               return (
                 <Link
                   key={t.trade_id}
-                  href={`/trade/${m?.series_ticker ?? "btc-5m"}`}
+                  href={buildTradeHref(m?.series_ticker ?? "btc-5m", tradeMode)}
                   onClick={onNavigate}
                   className={`block px-2.5 py-2 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] border-l-2 ${
                     t.outcome === "up" ? "border-l-[var(--ph-up)]" : "border-l-[var(--ph-down)]"
@@ -598,7 +600,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const toastOverlay = (
-    <div className="fixed bottom-12 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
+    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-12 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -645,15 +647,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Crisp 56px Top Header */}
       <header className="sticky top-0 z-40 h-14 border-b border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur px-3 lg:px-5 flex items-center justify-between gap-3 min-w-0">
         <div className="flex items-center gap-2.5 shrink-0 min-w-0">
-          <button
-            type="button"
-            onClick={() => setSidebarDrawerOpen(true)}
-            className="lg:hidden p-1.5 rounded-lg bg-[var(--ph-surface)] border border-[var(--ph-border)] text-[var(--ph-muted)] hover:text-[var(--ph-text)]"
-            aria-label="Open sidebar"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
-
           {sidebarCollapsed && (
             <button
               type="button"
@@ -666,7 +659,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           )}
 
-          <Link href="/trade" className="flex items-center gap-2 font-bold tracking-tight text-base">
+          <Link href={buildTradeHref("btc-5m", tradeMode)} className="flex items-center gap-2 font-bold tracking-tight text-base min-w-0">
             <span className="h-7 w-7 rounded-lg bg-[var(--ph-primary)] text-[var(--ph-on-primary)] flex items-center justify-center text-xs font-black">
               d5
             </span>
@@ -681,7 +674,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav className="hidden xl:flex items-center gap-1 text-[12px] font-medium">
           {(
             [
-              ["/trade", "Trade"],
+              [buildTradeHref("btc-5m", tradeMode), "Trade"],
               ["/feed", "Feed"],
               ["/leaderboard", "Boards"],
               ["/portfolio", "Portfolio"],
@@ -689,7 +682,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ] as const
           ).map(([href, label]) => {
             const active =
-              href === "/trade" ? pathname.startsWith("/trade") : pathname === href || pathname.startsWith(`${href}/`);
+              label === "Trade" ? pathname.startsWith("/trade") : pathname === href || pathname.startsWith(`${href}/`);
             return (
               <Link
                 key={href}
@@ -724,7 +717,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="p-2 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-[var(--ph-muted)] hover:text-[var(--ph-text)] transition"
+            className="hidden lg:inline-flex p-2 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-[var(--ph-muted)] hover:text-[var(--ph-text)] transition"
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             aria-label="Toggle theme"
           >
@@ -746,7 +739,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="tabular-nums font-medium">{user.reward_points} pts</span>
               </Link>
 
-              <div className="relative">
+              <div className="relative hidden lg:block">
                 <button
                   type="button"
                   onClick={() => {
@@ -859,7 +852,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Link>
               )}
 
-              <div className="relative">
+              <div className="relative hidden lg:block">
                 <button
                   type="button"
                   onClick={() => setAvatarOpen(!avatarOpen)}
@@ -915,16 +908,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setSearchModalOpen(true)}
-                className="md:hidden p-2 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)] text-[var(--ph-muted)]"
-                aria-label="Search"
-              >
-                <Search className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
                 onClick={() => setLoginModalOpen(true)}
-                className="px-4 py-1.5 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-semibold hover:opacity-90 transition"
+                className="min-h-11 px-4 py-1.5 rounded-xl bg-[var(--ph-primary)] text-[var(--ph-on-primary)] text-xs font-semibold hover:opacity-90 transition"
               >
                 Login
               </button>
@@ -935,30 +920,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Workspace Area: Floating Sidebar Shell + Main Terminal */}
       <div className="flex-1 flex min-w-0">
-        {sidebarDrawerOpen && (
-          <div
-            className="lg:hidden fixed inset-0 z-50 flex bg-black/60 backdrop-blur-xs p-2.5"
-            onClick={() => setSidebarDrawerOpen(false)}
-          >
-            <aside
-              className="w-80 max-w-[88vw] h-full flex flex-col rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] shadow-2xl overflow-hidden"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--ph-border)]">
-                <span className="text-xs font-bold">d5markets</span>
-                <button
-                  type="button"
-                  onClick={() => setSidebarDrawerOpen(false)}
-                  className="p-1 rounded-lg hover:bg-[var(--ph-hover)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              {renderSidebarBody(() => setSidebarDrawerOpen(false))}
-            </aside>
-          </div>
-        )}
-
         {/* Desktop Floating Sidebar Shell */}
         {!sidebarCollapsed && (
           <div className="hidden lg:flex shrink-0 pl-3 pt-3 pb-10">
@@ -982,11 +943,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         {/* Main Workspace */}
-        <main className="flex-1 min-w-0 pb-24 md:pb-12">{children}</main>
+        <main className="flex-1 min-w-0 overflow-x-hidden pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-12">{children}</main>
       </div>
 
       {/* Bottom Desktop Status Bar */}
-      <footer className="hidden md:flex fixed bottom-0 inset-x-0 z-30 h-8 border-t border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur px-4 items-center justify-between text-[11px] text-[var(--ph-dim)]">
+      <footer className="hidden lg:flex fixed bottom-0 inset-x-0 z-30 h-8 border-t border-[var(--ph-border)] bg-[var(--ph-bg)]/95 backdrop-blur px-4 items-center justify-between text-[11px] text-[var(--ph-dim)]">
         <div className="flex items-center gap-2 shrink-0 pr-4">
           <span
             className={`h-2 w-2 rounded-full ${
@@ -1004,7 +965,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               return (
                 <Link
                   key={`${sym}-${idx}`}
-                  href={`/trade/${s?.series_ticker ?? "btc-5m"}`}
+                  href={buildTradeHref(s?.series_ticker ?? "btc-5m", tradeMode)}
                   className="inline-flex items-center gap-1.5 hover:text-[var(--ph-text)] tabular-nums"
                 >
                   <span className="font-semibold text-[var(--ph-text)]">{sym}</span>
@@ -1034,25 +995,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </footer>
 
-      {/* Mobile Bottom Floating Tab Bar */}
-      <nav className="md:hidden fixed bottom-3 inset-x-3 z-40 rounded-2xl bg-[var(--ph-surface)]/95 backdrop-blur border border-[var(--ph-border-panel)] px-2 py-2 flex items-center justify-around shadow-2xl">
+      {/* Mobile Bottom Tab Bar — the only primary navigation below lg */}
+      <nav
+        data-mobile-tabbar
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--ph-border-panel)] bg-[var(--ph-surface)]/95 backdrop-blur px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-stretch justify-around"
+      >
         {(
           [
             ["/explore", "Explore", Home, pathname === "/explore"],
-            ["/trade", "Trade", Compass, pathname.startsWith("/trade")],
+            [buildTradeHref("btc-5m", tradeMode), "Trade", Compass, pathname.startsWith("/trade")],
             ["/feed", "Feed", Flame, pathname === "/feed"],
             ["/leaderboard", "Boards", Trophy, pathname === "/leaderboard"],
             ["/portfolio", "Wallet", Wallet, pathname === "/portfolio"],
           ] as const
         ).map(([href, label, Icon, active]) => (
           <Link
-            key={href}
+            key={label}
             href={href}
-            className={`flex flex-col items-center gap-0.5 text-[10px] min-w-0 px-1 ${
+            className={`flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] px-1 ${
               active ? "text-[var(--ph-text)] font-semibold" : "text-[var(--ph-dim)]"
             }`}
           >
-            <Icon className="h-4 w-4" />
+            <Icon className="h-5 w-5" />
             {label}
           </Link>
         ))}
@@ -1063,5 +1027,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SearchMarketsModal />
       <DepositModal />
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[var(--ph-bg)]" />}>
+      <AppShellInner>{children}</AppShellInner>
+    </Suspense>
   );
 }

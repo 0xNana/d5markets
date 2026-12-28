@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Layers, Trash2, X } from "lucide-react";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
+import { buildTradeHref, parseTradeMode } from "@/lib/trade-routing";
 
-export default function ExplorePage() {
+function ExplorePageInner() {
+  const searchParams = useSearchParams();
+  const tradeMode = parseTradeMode(searchParams.get("mode"));
   const markets = useD5Store((s) => s.markets);
   const token = useD5Store((s) => s.token);
   const user = useD5Store((s) => s.user);
@@ -170,7 +174,7 @@ export default function ExplorePage() {
                   key={m.ticker}
                   className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 flex flex-col justify-between gap-3 hover:border-[var(--ph-border-button)] transition"
                 >
-                  <Link href={`/trade/${m.series_ticker}`} className="block space-y-2.5">
+                  <Link href={buildTradeHref(m.series_ticker, tradeMode)} className="block space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-sm">
                         {m.symbol} · {m.cadence_secs / 60} min
@@ -249,13 +253,13 @@ export default function ExplorePage() {
                     ) : (
                       <>
                         <Link
-                          href={`/trade/${m.series_ticker}`}
+                          href={buildTradeHref(m.series_ticker, tradeMode)}
                           className="py-2 px-2.5 rounded-xl bg-[var(--ph-up)]/10 border border-[var(--ph-up)]/30 text-[var(--ph-profit)] text-xs font-semibold text-center hover:bg-[var(--ph-up)]/20"
                         >
                           ▲ Up {upCents ? `${upCents}¢` : "—"}
                         </Link>
                         <Link
-                          href={`/trade/${m.series_ticker}`}
+                          href={buildTradeHref(m.series_ticker, tradeMode)}
                           className="py-2 px-2.5 rounded-xl bg-[var(--ph-down)]/10 border border-[var(--ph-down)]/30 text-[var(--ph-down)] text-xs font-semibold text-center hover:bg-[var(--ph-down)]/20"
                         >
                           ▼ Down {downCents ? `${downCents}¢` : "—"}
@@ -404,5 +408,13 @@ export default function ExplorePage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function ExplorePage() {
+  return (
+    <Suspense fallback={null}>
+      <ExplorePageInner />
+    </Suspense>
   );
 }
