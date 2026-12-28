@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { AppShell } from "@/components/AppShell";
@@ -40,6 +40,12 @@ export const metadata: Metadata = {
       "Trade the whole curve, or the 5- and 15-minute binary CLOB. OracleGuard, D5Vault USDC, passkeys, and x402 on Stellar Testnet.",
     images: ["/og-image.png"],
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

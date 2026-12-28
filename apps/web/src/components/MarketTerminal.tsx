@@ -2,11 +2,18 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Flame, Info, ShieldCheck, X } from "lucide-react";
 import type { Outcome, PriceSource, SettlementSource } from "@d5markets/shared";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
+import {
+  buildTradeHref,
+  parseTradeMode,
+  resolveIntervalSwitch,
+  type TradeMode,
+} from "@/lib/trade-routing";
 import { PriceChart } from "./PriceChart";
 import { OrderTicket } from "./OrderTicket";
 import { CurveMarketPanel } from "./CurveMarketPanel";
@@ -267,7 +274,18 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     nonce: number;
   } | null>(null);
   const [mobileSheetOutcome, setMobileSheetOutcome] = useState<Outcome | null>(null);
-  const [tradeMode, setTradeMode] = useState<"curve" | "binary">("curve");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tradeMode = parseTradeMode(searchParams.get("mode"));
+  const modeFallbackNotice = searchParams.get("fallback") === "1";
+  const setTradeMode = (mode: TradeMode) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("mode", mode);
+    params.delete("fallback");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 500);
@@ -348,7 +366,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
 
   if (!currentSeries || !activeWindow) {
     return (
-      <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-28 lg:pb-3.5">
+      <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-[calc(8.5rem+env(safe-area-inset-bottom))] lg:pb-3.5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div className="lg:col-span-8 space-y-3.5">
             <div className="flex items-center gap-3">
@@ -460,10 +478,10 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
   const ticketKey = `${activeWindow.ticker}-${externalLimitPick?.nonce ?? 0}-${preferredOutcome.nonce}`;
 
   return (
-    <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-28 lg:pb-3.5">
+    <div className="max-w-[1380px] mx-auto px-3 sm:px-5 py-3.5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] lg:pb-3.5">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Center Column: Clean Header -> Interval Cards -> Performance Chart -> Quick Outcome -> Collapsible Order Book -> Details */}
-        <div className={`${tradeMode === "curve" ? "lg:col-span-12" : "lg:col-span-8"} space-y-3.5`}>
+        <div className={`${tradeMode === "curve" ? "lg:col-span-12" : "lg:col-span-8"} space-y-3.5 min-w-0`}>
           {/* Market Header (clean, borderless updown.fast hierarchy) */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
             <div className="flex items-center gap-3.5">
@@ -558,7 +576,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             <button
               type="button"
               onClick={() => setTradeMode("curve")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`min-h-11 px-4 py-1.5 rounded-lg text-xs font-bold transition ${
                 tradeMode === "curve"
                   ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
                   : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
@@ -569,7 +587,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             <button
               type="button"
               onClick={() => setTradeMode("binary")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`min-h-11 px-4 py-1.5 rounded-lg text-xs font-bold transition ${
                 tradeMode === "binary"
                   ? "bg-[var(--ph-primary)] text-[var(--ph-on-primary)]"
                   : "text-[var(--ph-dim)] hover:text-[var(--ph-text)]"
@@ -579,16 +597,13 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             </button>
           </div>
 
-          {tradeMode === "curve" ? (
-            <CurveMarketPanel
-              market={activeWindow}
-              series={currentSeries}
-              livePrice={currentNum}
-              oracleExplorerUrl={exchangeStatus?.oracle_guard?.explorer_url}
-            />
-          ) : (
-          <>
-          {/* Interval Switcher Row (side-by-side equal cards with progress indicator) */}
+          {modeFallbackNotice && (
+            <p className="rounded-xl border border-[var(--ph-warn)]/35 bg-[var(--ph-warn)]/10 px-3 py-2 text-xs text-[var(--ph-warn)]">
+              This interval has no {tradeMode === "curve" ? "Binary" : "Curve"} market, so {tradeMode === "curve" ? "Curve" : "Binary"} is shown.
+            </p>
+          )}
+
+          {/* Interval Switcher Row — visible in both Curve and Binary so cadence changes keep the active mode */}
           {sameAssetSeries.length > 1 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {sameAssetSeries.map((s) => {
@@ -599,21 +614,32 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                 const uC = openM?.up_ask ? Math.round(Number(openM.up_ask) * 100) : 52;
                 const dC = openM?.down_ask ? Math.round(Number(openM.down_ask) * 100) : 52;
                 const cardLeftMs = openM ? Math.max(0, openM.close_ts_ms - nowMs) : 0;
+                const resolved = resolveIntervalSwitch({
+                  seriesList,
+                  markets,
+                  currentSeriesTicker: seriesTicker,
+                  targetSeriesTicker: s.series_ticker,
+                  currentMode: tradeMode,
+                });
                 return (
                   <Link
                     key={s.series_ticker}
-                    href={`/trade/${s.series_ticker}`}
-                    className={`relative rounded-xl border px-3.5 py-2.5 overflow-hidden transition ${
+                    href={buildTradeHref(resolved.seriesTicker, resolved.mode, {
+                      fallback: resolved.fellBack,
+                    })}
+                    className={`relative min-h-11 rounded-xl border px-3.5 py-2.5 overflow-hidden transition ${
                       selected
                         ? "bg-[var(--ph-surface)] border-[var(--ph-border-button)]"
                         : "bg-[var(--ph-surface)]/55 border-[var(--ph-border)] hover:border-[var(--ph-border-panel)]"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                      <span className="font-semibold">{s.cadence_secs / 60} min</span>
-                      <span className="text-[var(--ph-dim)] font-mono">
-                        {openM ? formatCountdown(cardLeftMs) : "—"}
-                      </span>
+                    <div className="flex flex-col gap-1 text-xs tabular-nums min-w-0 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">{s.cadence_secs / 60} min</span>
+                        <span className="text-[var(--ph-dim)] font-mono">
+                          {openM ? formatCountdown(cardLeftMs) : "—"}
+                        </span>
+                      </div>
                       <span className="flex items-center gap-1.5 font-semibold">
                         <span className="text-[var(--ph-profit)]">▲ {uC}¢</span>
                         <span className="text-[var(--ph-loss)]">▼ {dC}¢</span>
@@ -632,6 +658,16 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               })}
             </div>
           )}
+
+          {tradeMode === "curve" ? (
+            <CurveMarketPanel
+              market={activeWindow}
+              series={currentSeries}
+              livePrice={currentNum}
+              oracleExplorerUrl={exchangeStatus?.oracle_guard?.explorer_url}
+            />
+          ) : (
+          <>
 
           {/* Performance Metrics Header + Price Chart Card */}
           <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 sm:p-5 space-y-4">
@@ -1179,7 +1215,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               {suggested.map((m) => (
                 <Link
                   key={m.ticker}
-                  href={`/trade/${m.series_ticker}`}
+                  href={buildTradeHref(m.series_ticker, tradeMode)}
                   className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] hover:border-[var(--ph-border-button)] text-xs transition"
                 >
                   <div>
@@ -1208,12 +1244,12 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
 
       {/* Mobile Docked Quick-Buy Bar */}
       {tradeMode === "binary" && activeWindow.status === "open" && (
-        <div className="lg:hidden fixed bottom-16 inset-x-4 z-30 grid grid-cols-2 gap-2">
+        <div className="lg:hidden fixed bottom-[calc(5.35rem+env(safe-area-inset-bottom))] inset-x-3 z-30 grid grid-cols-2 gap-2">
           <button
             type="button"
             disabled={upAskCents === null}
             onClick={() => setMobileSheetOutcome("up")}
-            className="py-2.5 px-3 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] font-bold text-xs shadow-lg disabled:opacity-50"
+            className="min-h-11 py-2.5 px-3 rounded-xl bg-[var(--ph-up)] text-[#0b0b11] font-bold text-xs shadow-lg disabled:opacity-50"
           >
             {upAskCents === null ? "▲ Up · no ask" : `▲ Buy Up ${upAskCents}¢`}
           </button>
@@ -1221,7 +1257,7 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
             type="button"
             disabled={downAskCents === null}
             onClick={() => setMobileSheetOutcome("down")}
-            className="py-2.5 px-3 rounded-xl bg-[var(--ph-down)] text-white font-bold text-xs shadow-lg disabled:opacity-50"
+            className="min-h-11 py-2.5 px-3 rounded-xl bg-[var(--ph-down)] text-white font-bold text-xs shadow-lg disabled:opacity-50"
           >
             {downAskCents === null ? "▼ Down · no ask" : `▼ Buy Down ${downAskCents}¢`}
           </button>
