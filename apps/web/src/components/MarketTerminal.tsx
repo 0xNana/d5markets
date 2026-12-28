@@ -86,6 +86,162 @@ function SourceBadge({
   );
 }
 
+function OracleGuardPanel({
+  status,
+  liveSource,
+  strikeSource,
+  settlementSource,
+  openTx,
+  settleTx,
+  openStatus,
+  settleStatus,
+}: {
+  status:
+    | {
+        contract_id?: string;
+        primary_oracle: string;
+        secondary_oracle: string | null;
+        max_staleness_secs?: number | null;
+        max_deviation_bps?: number | null;
+        window_secs?: number | null;
+        min_samples?: number | null;
+        lookback_records?: number | null;
+        health_ok?: boolean;
+        health_issues?: string[];
+        deviation_guard_enabled: boolean;
+        explorer_url?: string;
+        note: string;
+      }
+    | undefined;
+  liveSource: PriceSource | undefined;
+  strikeSource: SettlementSource | null | undefined;
+  settlementSource: SettlementSource | null | undefined;
+  openTx: string | null;
+  settleTx: string | null;
+  openStatus: string | undefined;
+  settleStatus: string | undefined;
+}) {
+  const healthOk = status?.health_ok === true;
+  const healthPending = status?.health_ok === undefined;
+  const liveLabel =
+    liveSource === "reflector"
+      ? "Reflector SEP-40"
+      : liveSource === "spot-feed"
+        ? "Coinbase spot fallback"
+        : "Feed pending";
+  const strikeLabel =
+    strikeSource === "oracle-guard"
+      ? "OracleGuard"
+      : strikeSource === "local-twap-fallback"
+        ? "Local TWAP fallback"
+        : "Pending";
+  const settleLabel =
+    settlementSource === "oracle-guard"
+      ? "OracleGuard"
+      : settlementSource === "local-twap-fallback"
+        ? "Local TWAP fallback"
+        : "Pending";
+
+  return (
+    <div className="rounded-xl border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] p-3 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-semibold text-[var(--ph-text)]">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          OracleGuard
+        </div>
+        <SourceBadge
+          label={
+            healthPending
+              ? "Guard status pending"
+              : healthOk
+                ? "Guard healthy"
+                : "Guard misconfigured"
+          }
+          title={status?.note ?? "Waiting for OracleGuard status."}
+          className={
+            healthPending
+              ? "border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-[var(--ph-dim)]"
+              : healthOk
+                ? "border-[var(--ph-profit)]/35 bg-[var(--ph-up)]/12 text-[var(--ph-profit)]"
+                : "border-[var(--ph-warn)]/35 bg-[var(--ph-warn)]/12 text-[var(--ph-warn)]"
+          }
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+        <span>Live mark</span>
+        <span className="text-[var(--ph-text)]">{liveLabel}</span>
+        <span>Strike source</span>
+        <span className="text-[var(--ph-text)]">{strikeLabel}</span>
+        <span>Settlement source</span>
+        <span className="text-[var(--ph-text)]">{settleLabel}</span>
+        <span>On-chain open</span>
+        <span className={openStatus === "failed" ? "text-[var(--ph-warn)]" : "text-[var(--ph-text)]"}>
+          {openStatus ?? "pending"}
+        </span>
+        <span>On-chain settle</span>
+        <span className={settleStatus === "failed" ? "text-[var(--ph-warn)]" : "text-[var(--ph-text)]"}>
+          {settleStatus ?? "pending"}
+        </span>
+        <span>Staleness bound</span>
+        <span className="text-[var(--ph-text)]">
+          {status?.max_staleness_secs != null ? `${status.max_staleness_secs}s` : "—"}
+        </span>
+        <span>Deviation bound</span>
+        <span className="text-[var(--ph-text)]">
+          {status?.max_deviation_bps != null ? `${status.max_deviation_bps} bps` : "—"}
+        </span>
+        <span>Window / samples</span>
+        <span className="text-[var(--ph-text)]">
+          {status?.window_secs != null
+            ? `${status.window_secs}s · min ${status.min_samples ?? "—"} · lookback ${status.lookback_records ?? "—"}`
+            : "—"}
+        </span>
+        <span>Secondary check</span>
+        <span className="text-[var(--ph-text)]">
+          {status?.deviation_guard_enabled
+            ? "Reflector + secondary validation"
+            : "Reflector only"}
+        </span>
+      </div>
+      {status?.health_issues && status.health_issues.length > 0 && (
+        <p className="text-[11px] text-[var(--ph-warn)]">{status.health_issues.join(". ")}</p>
+      )}
+      <div className="flex flex-col gap-1">
+        {status?.explorer_url && (
+          <a
+            className="text-[var(--ph-accent)] hover:underline"
+            href={status.explorer_url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            OracleGuard contract
+          </a>
+        )}
+        {openTx && (
+          <a
+            className="text-[var(--ph-accent)] hover:underline"
+            href={`https://stellar.expert/explorer/testnet/tx/${openTx}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            On-chain open tx
+          </a>
+        )}
+        {settleTx && (
+          <a
+            className="text-[var(--ph-accent)] hover:underline"
+            href={`https://stellar.expert/explorer/testnet/tx/${settleTx}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            On-chain settle tx
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: string }) {
   const seriesList = useD5Store((s) => s.series);
   const markets = useD5Store((s) => s.markets);
@@ -157,6 +313,12 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
     queryFn: () => d5Api.getMarketTrades(activeWindow!.ticker, executionMode),
     enabled: Boolean(activeWindow?.ticker),
     refetchInterval: 4_000,
+  });
+
+  const { data: exchangeStatus } = useQuery({
+    queryKey: ["exchange-status"],
+    queryFn: () => d5Api.getExchangeStatus(),
+    refetchInterval: 15_000,
   });
 
   useEffect(() => {
@@ -365,6 +527,26 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
               ) : strikeMeta ? (
                 <SourceBadge {...strikeMeta} />
               ) : null}
+              <SourceBadge
+                label={
+                  exchangeStatus?.oracle_guard?.health_ok === true
+                    ? "OracleGuard healthy"
+                    : exchangeStatus?.oracle_guard?.health_ok === false
+                      ? "OracleGuard misconfigured"
+                      : "OracleGuard pending"
+                }
+                title={
+                  exchangeStatus?.oracle_guard?.note ??
+                  "Waiting for live OracleGuard status from the API."
+                }
+                className={
+                  exchangeStatus?.oracle_guard?.health_ok === true
+                    ? "border-[var(--ph-profit)]/35 bg-[var(--ph-up)]/12 text-[var(--ph-profit)]"
+                    : exchangeStatus?.oracle_guard?.health_ok === false
+                      ? "border-[var(--ph-warn)]/35 bg-[var(--ph-warn)]/12 text-[var(--ph-warn)]"
+                      : "border-[var(--ph-border-panel)] bg-[var(--ph-surface)] text-[var(--ph-dim)]"
+                }
+              />
             </div>
           </div>
 
@@ -808,6 +990,16 @@ export function MarketTerminal({ seriesTicker = "btc-5m" }: { seriesTicker?: str
                     .
                     Crypto strikes and closes use OracleGuard, and confirmed windows settle on Stellar Testnet.
                   </p>
+                  <OracleGuardPanel
+                    status={exchangeStatus?.oracle_guard}
+                    liveSource={tick?.source}
+                    strikeSource={activeWindow.strike_source}
+                    settlementSource={activeWindow.settlement_source}
+                    openTx={activeWindow.onchain_open_tx}
+                    settleTx={activeWindow.onchain_settle_tx}
+                    openStatus={activeWindow.onchain_open_status}
+                    settleStatus={activeWindow.onchain_settle_status}
+                  />
                   {(strikeMeta || settleMeta) && (
                     <p className="flex flex-wrap items-center gap-1.5">
                       {strikeMeta && (
