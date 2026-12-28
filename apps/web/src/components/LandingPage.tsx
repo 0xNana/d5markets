@@ -46,27 +46,17 @@ const CONTRACTS = [
   },
   {
     name: "OracleGuard",
-    role: "Reflector SEP-40 window open and settle prices",
-    key: "oracle_guard",
-    id: resolveContractId(
-      process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID,
-      LIVE_TESTNET_CONTRACTS.oracleGuard,
-    ),
+    role: "Window open and settle prices on-chain",
+    id:
+      process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID ||
+      "CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7",
   },
   {
     name: "MarketSettlement",
     role: "Windows, binary books, and batch payouts",
-    key: "market_settlement",
-    id: resolveContractId(
-      process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID,
-      LIVE_TESTNET_CONTRACTS.marketSettlement,
-    ),
-  },
-  {
-    name: "Circle USDC SAC",
-    role: "Testnet settlement asset for vault deposits",
-    key: "usdc_sac",
-    id: resolveContractId(process.env.NEXT_PUBLIC_USDC_CONTRACT_ID, LIVE_TESTNET_CONTRACTS.usdcSac),
+    id:
+      process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID ||
+      "CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6",
   },
   {
     name: "Reflector Oracle",

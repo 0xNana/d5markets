@@ -145,4 +145,53 @@ describe("trading terminal authorization UX", () => {
       true,
     );
   });
+
+  it("does not place a trade or swallow the error when the settlement rule install fails", async () => {
+    let trades = 0;
+    const installError = new ApiRequestError(
+      409,
+      "The D5 settlement session rule is not installed yet.",
+      "SESSION_KEY_RULES_INCOMPLETE",
+    );
+    await assert.rejects(
+      () =>
+        runTradeWithTradingAuthorization({
+          trade: async () => {
+            trades += 1;
+            return "filled";
+          },
+          isReady: () => false,
+          ensureReady: async () => {
+            throw installError;
+          },
+        }),
+      (err: unknown) => err === installError,
+    );
+    assert.equal(trades, 0);
+  });
+
+  it("surfaces a failed retry install instead of submitting the trade again", async () => {
+    let trades = 0;
+    const retryError = new Error(
+      "Instant trading was not enabled for MarketSettlement CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6. The D5 settlement session rule is not installed yet.",
+    );
+    await assert.rejects(
+      () =>
+        runTradeWithTradingAuthorization({
+          trade: async () => {
+            trades += 1;
+            throw new ApiRequestError(
+              409,
+              "Confirm passkey once to enable instant trading, then retry.",
+              "SETTLEMENT_AUTHORIZATION_NOT_READY",
+            );
+          },
+          ensureReady: async () => {
+            throw retryError;
+          },
+        }),
+      (err: unknown) => err === retryError,
+    );
+    assert.equal(trades, 1);
+  });
 });
