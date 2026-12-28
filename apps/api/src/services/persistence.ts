@@ -7,6 +7,7 @@ import {
   type CurveMarketService,
 } from "./curve-market.js";
 import type { StoredPasskey, WebAuthnService } from "./webauthn.js";
+import { curvePoolsForPersist } from "./persistence-curve.js";
 
 export class PersistenceService {
   private flushTimer: NodeJS.Timeout | null = null;
@@ -294,10 +295,22 @@ export class PersistenceService {
     };
 
     engine.loadSnapshot(snapshot);
+    const knownWindowTickers = new Set(windows.map((window) => window.ticker));
+    const hydratedPools = curvePools.filter((pool) =>
+      knownWindowTickers.has(pool.marketTicker),
+    );
+    const skippedOrphanPools = curvePools.length - hydratedPools.length;
+    if (skippedOrphanPools > 0) {
+      console.warn(
+        `[db] Skipped ${skippedOrphanPools} curve pool(s) with no matching MarketWindow row`,
+      );
+    }
     this.curveMarket?.load(
       curveDumpFromPrisma({
-        pools: curvePools,
-        positions: curvePositions,
+        pools: hydratedPools,
+        positions: curvePositions.filter((position) =>
+          knownWindowTickers.has(position.marketTicker),
+        ),
       }),
     );
     const releasedHolds = engine.releaseUntradableOrderHolds();
@@ -741,7 +754,9 @@ export class PersistenceService {
 
         const curveDump = this.curveMarket?.dump();
         if (curveDump) {
-          for (const pool of curveDump.pools) {
+          const windowTickers = new Set(snapshot.windows.map((win) => win.ticker));
+          const pools = curvePoolsForPersist(curveDump.pools, windowTickers);
+          for (const pool of pools) {
             await tx.curvePool.upsert({
               where: { marketTicker: pool.marketTicker },
               create: {

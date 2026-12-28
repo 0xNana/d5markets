@@ -43,6 +43,7 @@ export class WindowScheduler {
   private runningTick = false;
   private runningReconcile = false;
   private reconcileQueued = false;
+  private lastPythPrewarmMs = 0;
 
   constructor(
     private readonly engine: MatchingEngine,
@@ -105,6 +106,15 @@ export class WindowScheduler {
           .filter((series) => series.status === "active")
           .map((series) => series.symbol),
       );
+      const now = Date.now();
+      if (
+        config.secondaryOracleId &&
+        now - this.lastPythPrewarmMs >= 45_000
+      ) {
+        this.lastPythPrewarmMs = now;
+        void this.stellar.prewarmPythSecondaryOracle();
+      }
+
       const results = await Promise.all(symbols.map((sym) => this.stellar.fetchSpotPrice(sym)));
 
       for (const res of results) {
@@ -450,7 +460,9 @@ export class WindowScheduler {
     });
     if (!oracleReady) {
       console.error(`[scheduler] OracleGuard boundary unavailable for ${contractWinId} open`);
-      this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
+      if (Date.now() - win.open_ts_ms > RECENT_BOUNDARY_GRACE_MS) {
+        this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
+      }
       return;
     }
     const strikeSource = await this.readOracleBoundarySource(
@@ -472,7 +484,9 @@ export class WindowScheduler {
         return;
       }
       console.error(`[scheduler] on-chain open_window failed for ${contractWinId}`);
-      this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
+      if (Date.now() - win.open_ts_ms > RECENT_BOUNDARY_GRACE_MS) {
+        this.engine.recordWindowOnchain(win.ticker, { onchain_open_status: "failed" });
+      }
       return;
     }
     const latest = await this.stellar.readMarketWindow(contractWinId);

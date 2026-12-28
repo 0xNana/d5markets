@@ -11,7 +11,7 @@ import {
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
 import {
-  INSTANT_TRADING_TRADE_PROMPT,
+  isTradingAuthorizationReady,
   runTradeWithTradingAuthorization,
 } from "@/lib/trading-authorization";
 
@@ -70,6 +70,13 @@ export function CurveMarketPanel({
     setMean(openPrice);
     setSigma(defaultCurveSigma(openPrice, series.series_ticker, series.cadence_secs));
   }, [market.ticker, openPrice, series.cadence_secs, series.series_ticker]);
+
+  const { data: vaultInfo } = useQuery({
+    queryKey: ["vault", user?.user_id],
+    queryFn: () => d5Api.getVault(token!),
+    enabled: Boolean(token && hasSmartAccount),
+    staleTime: 5_000,
+  });
 
   const { data: curveData } = useQuery({
     queryKey: ["curve-market", market.ticker],
@@ -222,14 +229,16 @@ export function CurveMarketPanel({
             onPrompt: (message) =>
               pushToast({
                 title: message,
-                detail: INSTANT_TRADING_TRADE_PROMPT,
                 tone: "info",
               }),
+            isReady: () =>
+              Boolean(vaultInfo && isTradingAuthorizationReady(vaultInfo)),
             ensureReady: async () => {
               const { ensurePasskeyTradingAuthorization } = await import(
                 "@/lib/trading-authorization-client"
               );
               await ensurePasskeyTradingAuthorization(token);
+              await queryClient.invalidateQueries({ queryKey: ["vault", user?.user_id] });
             },
           })
         : await place();
