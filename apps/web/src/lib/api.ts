@@ -52,6 +52,16 @@ export interface ApiKeyInfo {
   createdTsMs: number;
 }
 
+export class ApiRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+  }
+}
+
 async function apiFetch<T>(
   path: string,
   opts: RequestInit = {},
@@ -71,7 +81,10 @@ async function apiFetch<T>(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { message?: string }).message ?? `HTTP ${res.status}`);
+    throw new ApiRequestError(
+      res.status,
+      (data as { message?: string }).message ?? `HTTP ${res.status}`,
+    );
   }
   return data as T;
 }

@@ -140,6 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isStandalone = pathname === "/" || pathname.startsWith("/docs");
 
   const user = useD5Store((s) => s.user);
+  const authReady = useD5Store((s) => s.authReady);
   const isLivePasskeyAccount =
     user?.account_kind === "passkey" ||
     user?.account_kind === "smart-account" ||
@@ -731,7 +732,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
 
-          {user ? (
+          {!authReady ? (
+            <div
+              className="h-8 w-24 rounded-xl bg-[var(--ph-surface)] border border-[var(--ph-border)]"
+              aria-hidden="true"
+            />
+          ) : user ? (
             <>
               <Link
                 href="/portfolio"

@@ -11,6 +11,7 @@ import { PnlChart } from "@/components/PnlChart";
 export default function PortfolioPage() {
   const token = useD5Store((s) => s.token);
   const user = useD5Store((s) => s.user);
+  const authReady = useD5Store((s) => s.authReady);
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
   const setAuth = useD5Store((s) => s.setAuth);
   const pushToast = useD5Store((s) => s.pushToast);
@@ -62,6 +63,16 @@ export default function PortfolioPage() {
     staleTime: 5_000,
     refetchInterval: 15_000,
   });
+
+  if (!authReady) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
+        <Wallet className="h-10 w-10 mx-auto text-[var(--ph-up)]" />
+        <h1 className="text-xl font-bold">Restoring your session</h1>
+        <p className="text-xs text-[var(--ph-dim)]">Checking the saved sign-in for this browser.</p>
+      </div>
+    );
+  }
 
   if (!user || !token) {
     return (
