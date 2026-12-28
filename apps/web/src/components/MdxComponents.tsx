@@ -221,8 +221,13 @@ export const mdxComponents = {
     if (isBlock) {
       return <code className="font-mono text-xs leading-6">{children}</code>;
     }
+    const longToken = extractText(children).length >= 40;
     return (
-      <code className="px-1.5 py-0.5 rounded-md bg-[var(--ph-raised)] border border-[var(--ph-border)] font-mono text-[12px] text-[var(--ph-text)]">
+      <code
+        className={`px-1.5 py-0.5 rounded-md bg-[var(--ph-raised)] border border-[var(--ph-border)] font-mono text-[12px] text-[var(--ph-text)] ${
+          longToken ? "break-all" : ""
+        }`}
+      >
         {children}
       </code>
     );
