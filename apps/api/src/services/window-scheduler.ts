@@ -1,5 +1,6 @@
 import type { MarketWindow, SeriesConfig, SettlementSource } from "@d5markets/shared";
 import { config } from "../config.js";
+import { shouldPrewarmPythSecondary } from "./oracle-reflector-only.js";
 import type { MatchingEngine } from "./matching-engine.js";
 import type { StellarClient } from "./stellar-client.js";
 import type { WsHub } from "./ws-hub.js";
@@ -108,7 +109,12 @@ export class WindowScheduler {
       );
       const now = Date.now();
       if (
-        config.secondaryOracleId &&
+        shouldPrewarmPythSecondary({
+          reflectorOnly: config.oracleReflectorOnly,
+          secondaryOracleId: config.secondaryOracleId,
+          pythSecondaryOracleId: config.pythSecondaryOracleId,
+          pythApiKey: config.pythApiKey,
+        }) &&
         now - this.lastPythPrewarmMs >= 45_000
       ) {
         this.lastPythPrewarmMs = now;
