@@ -6,11 +6,12 @@ Built for **Stellar Hacks: Full Orbit**.
 
 | Live surface | URL |
 | :--- | :--- |
-| Web app | [https://d5markets.vercel.app](https://d5markets.vercel.app) |
+| Web app | [https://d5markets.xyz](https://d5markets.xyz) |
 | API process liveness | [https://api-production-a6e01595.up.railway.app/health](https://api-production-a6e01595.up.railway.app/health) |
 | Exchange status | [https://api-production-a6e01595.up.railway.app/trade-api/v1/exchange/status](https://api-production-a6e01595.up.railway.app/trade-api/v1/exchange/status) |
-| Trading terminal | [https://d5markets.vercel.app/trade](https://d5markets.vercel.app/trade) |
-| Product docs | [https://d5markets.vercel.app/docs](https://d5markets.vercel.app/docs) |
+| Trading terminal | [https://app.d5markets.xyz/trade](https://app.d5markets.xyz/trade) |
+| Product docs | [https://docs.d5markets.xyz](https://docs.d5markets.xyz) |
+| Vercel fallback | [https://d5markets.vercel.app](https://d5markets.vercel.app) |
 
 Order matching still runs in the API, but crypto fills require contract settlement in production Testnet. A supported fill on a confirmed crypto window is recorded and broadcast only after `MarketSettlement` confirms `mint_pair` or `transfer_position`; a failed or unsupported chain operation creates no local fill. Set `ENABLE_ONCHAIN_FILL_MIRROR=false` for a deliberate rollback. Stock and AI markets remain demo-only because they have no deployed oracle-backed settlement path.
 
@@ -271,13 +272,13 @@ Copy from `.env.example`. Never commit real secrets.
 | Variable | Purpose |
 | :--- | :--- |
 | `PORT` | API port, default `4000` |
-| `CORS_ORIGIN` | Allowed web origin |
+| `CORS_ORIGIN` | Allowed web origins; comma-separated list supported |
 | `TRUST_PROXY_HOPS` | Number of trusted edge proxies used for client-IP rate limits. Set the exact trusted hop count, or `0` for direct exposure. |
 | `RELAYER_MAX_FEE_STROOPS` | Highest Soroban transaction fee the API will sponsor, default `10000000` stroops (1 XLM) |
 | `DATABASE_URL` | Postgres URL; omit for in-memory mode |
 | `REDIS_URL` | Redis URL |
 | `JWT_SECRET` | Encrypts stored session-key secrets |
-| `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN` / `WEBAUTHN_RP_NAME` | Passkey relying-party config |
+| `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGIN` / `WEBAUTHN_RP_NAME` | Passkey relying-party config. `WEBAUTHN_ORIGIN` accepts a comma-separated origin list. Production custom domain uses `WEBAUTHN_RP_ID=d5markets.xyz`. |
 | `MM_BOT_AUTH_SECRET` | Shared secret for `/auth/bot` |
 | `X402_PAY_TO_ADDRESS` | x402 payment destination |
 | `X402_FACILITATOR_URL` | External facilitator URL when `X402_USE_EXTERNAL_FACILITATOR=true` |
@@ -294,6 +295,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 | `API_URL` / `WS_URL` | mm-bot targets |
 | `MM_BOT_SECRET_KEY` (API service) | Testnet classic signer for the on-chain market-maker account; fund this address in D5Vault before quoting |
 | `ENABLE_DEMO_TAKER` | Optional demo taker; off by default |
+| `NEXT_PUBLIC_SITE_URL` | Canonical site URL for metadata. Defaults to `https://d5markets.xyz`. |
 | `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` | Browser API and WS endpoints |
 | `NEXT_PUBLIC_*_CONTRACT_ID` | Public Testnet contract IDs |
 | `NEXT_PUBLIC_SMART_ACCOUNT_*` | Public smart-account factory config |
@@ -302,7 +304,7 @@ Production startup rejects weak auth secrets, missing Postgres, non-HTTPS origin
 
 ## Deploy
 
-**Web (`apps/web`)** deploys to Vercel with `apps/web/vercel.json`. Production: [https://d5markets.vercel.app](https://d5markets.vercel.app).
+**Web (`apps/web`)** deploys to Vercel with `apps/web/vercel.json`. Production hosts: [https://d5markets.xyz](https://d5markets.xyz) (landing), [https://app.d5markets.xyz](https://app.d5markets.xyz) (trading app), and [https://docs.d5markets.xyz](https://docs.d5markets.xyz) (docs). [https://d5markets.vercel.app](https://d5markets.vercel.app) remains a single-host fallback.
 
 **API (`apps/api`)** deploys to Railway from `apps/api/Dockerfile`. After attaching Railway Postgres, set `DATABASE_URL`. The start command runs `prisma migrate deploy` and hydrates the matching engine. A failed migration stops startup instead of applying an unreviewed `prisma db push`. The source config targets `/ready` for Postgres readiness; `/health` reports process liveness only.
 

@@ -14,6 +14,27 @@ if (fs.existsSync(apiEnvPath)) {
 }
 const isProduction = process.env.NODE_ENV === "production";
 
+export function parseOriginList(value: string | undefined | null): string[] {
+  if (!value) return [];
+  return value
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+const PRODUCTION_WEB_ORIGINS = [
+  "https://d5markets.xyz",
+  "https://app.d5markets.xyz",
+  "https://docs.d5markets.xyz",
+  "https://d5markets.vercel.app",
+].join(",");
+
+const PRODUCTION_WEBAUTHN_ORIGINS = [
+  "https://d5markets.xyz",
+  "https://app.d5markets.xyz",
+  "https://docs.d5markets.xyz",
+].join(",");
+
 export interface ProductionConfigValues {
   nodeEnv: string;
   stellarNetwork: "testnet" | "pubnet";
@@ -58,10 +79,7 @@ export function getProductionConfigIssues(
       "MM_BOT_AUTH_SECRET must contain at least 32 characters in production",
     );
   }
-  const corsOrigins = values.corsOrigin
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  const corsOrigins = parseOriginList(values.corsOrigin);
   const hasInvalidOrigin = (origin: string) => {
     try {
       const parsed = new URL(origin);
@@ -126,7 +144,11 @@ export const config = {
   ),
   corsOrigin:
     process.env.CORS_ORIGIN ??
-    (isProduction ? "https://d5markets.vercel.app" : "http://localhost:3000"),
+    (isProduction ? PRODUCTION_WEB_ORIGINS : "http://localhost:3000"),
+  corsOrigins: parseOriginList(
+    process.env.CORS_ORIGIN ??
+      (isProduction ? PRODUCTION_WEB_ORIGINS : "http://localhost:3000"),
+  ),
   databaseUrl: process.env.DATABASE_URL?.trim() || null,
   redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
   jwtSecret: process.env.JWT_SECRET ?? "d5markets-dev-secret-change-in-prod",
@@ -205,22 +227,48 @@ export const config = {
   relayerEnabled: process.env.ENABLE_SMART_ACCOUNT_RELAYER !== "false",
 
   webauthnRpName: process.env.WEBAUTHN_RP_NAME ?? "d5markets",
-  webauthnRpId:
-    process.env.WEBAUTHN_RP_ID ??
-    (process.env.NODE_ENV === "production" ||
-    (process.env.CORS_ORIGIN ?? "").includes("d5markets.vercel.app")
-      ? "d5markets.vercel.app"
-      : "localhost"),
-  webauthnOrigins: (
-    process.env.WEBAUTHN_ORIGIN ??
-    (isProduction
-      ? (process.env.CORS_ORIGIN ?? "https://d5markets.vercel.app")
-      : "http://localhost:3000,http://127.0.0.1:3000")
-  )
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  webauthnRpId: resolveDefaultWebauthnRpId(),
+  webauthnOrigins: parseOriginList(
+    process.env.WEBAUTHN_ORIGIN ?? defaultWebauthnOriginList(resolveDefaultWebauthnRpId()),
+  ),
 };
+
+function originMatchesRpId(origin: string, rpId: string): boolean {
+  try {
+    const hostname = new URL(origin).hostname.toLowerCase();
+    return hostname === rpId || hostname.endsWith(`.${rpId}`);
+  } catch {
+    return false;
+  }
+}
+
+function resolveDefaultWebauthnRpId(): string {
+  if (process.env.WEBAUTHN_RP_ID?.trim()) {
+    return process.env.WEBAUTHN_RP_ID.trim();
+  }
+  const cors = process.env.CORS_ORIGIN ?? "";
+  if (cors.includes("d5markets.xyz") || (isProduction && !cors.includes("d5markets.vercel.app"))) {
+    return "d5markets.xyz";
+  }
+  if (isProduction || cors.includes("d5markets.vercel.app")) {
+    return "d5markets.vercel.app";
+  }
+  return "localhost";
+}
+
+function defaultWebauthnOriginList(rpId: string): string {
+  if (!isProduction) {
+    return "http://localhost:3000,http://127.0.0.1:3000";
+  }
+  const corsOrigins = parseOriginList(process.env.CORS_ORIGIN);
+  const matchingCorsOrigins = corsOrigins.filter((origin) => originMatchesRpId(origin, rpId));
+  if (matchingCorsOrigins.length > 0) {
+    return matchingCorsOrigins.join(",");
+  }
+  return rpId === "d5markets.xyz"
+    ? PRODUCTION_WEBAUTHN_ORIGINS
+    : `https://${rpId}`;
+}
 
 export function assertProductionConfig(): void {
   const issues = getProductionConfigIssues({

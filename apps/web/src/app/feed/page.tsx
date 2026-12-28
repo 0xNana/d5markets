@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { SiteLink as Link } from "@/components/SiteLink";
 import { Copy, Flame, Heart } from "lucide-react";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
