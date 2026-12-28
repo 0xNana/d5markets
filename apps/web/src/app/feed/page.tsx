@@ -5,12 +5,14 @@ import Link from "next/link";
 import { Copy, Flame, Heart } from "lucide-react";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
+import { runTradeWithTradingAuthorization } from "@/lib/trading-authorization";
 
 export default function FeedPage() {
   const feedTakes = useD5Store((s) => s.feedTakes);
   const feedTrades = useD5Store((s) => s.feedTrades);
   const markets = useD5Store((s) => s.markets);
   const token = useD5Store((s) => s.token);
+  const user = useD5Store((s) => s.user);
   const setAuth = useD5Store((s) => s.setAuth);
   const passkeyMethod = useD5Store((s) => s.passkeyMethod);
   const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
@@ -24,7 +26,21 @@ export default function FeedPage() {
       return;
     }
     try {
-      const res = await d5Api.copyTake(token, takeId, 5);
+      const copy = () => d5Api.copyTake(token, takeId, 5);
+      const hasSmartAccount =
+        user?.account_kind === "smart-account" || Boolean(user?.stellar_address.startsWith("C"));
+      const res = hasSmartAccount
+        ? await runTradeWithTradingAuthorization({
+            trade: copy,
+            onPrompt: (message) => setCopyStatus(message),
+            ensureReady: async () => {
+              const { ensurePasskeyTradingAuthorization } = await import(
+                "@/lib/trading-authorization-client"
+              );
+              await ensurePasskeyTradingAuthorization(token);
+            },
+          })
+        : await copy();
       const acct = await d5Api.getAccount(token);
       setAuth(token, acct.account, passkeyMethod);
       const feed = await d5Api.getFeed();

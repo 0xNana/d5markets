@@ -899,6 +899,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                       type="button"
                       onClick={() => {
                         if (token) void d5Api.revokeSession(token).catch(() => undefined);
+                        void import("@/lib/smart-account")
+                          .then(({ disconnectSmartAccount }) => disconnectSmartAccount())
+                          .catch(() => undefined);
                         setAuth(null, null);
                         setAvatarOpen(false);
                       }}

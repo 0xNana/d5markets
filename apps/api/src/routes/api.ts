@@ -136,7 +136,7 @@ export function createApiRouter(
         throw new ApiError(
           409,
           "SETTLEMENT_SESSION_NOT_READY",
-          "Your smart-account trading session is not ready. Open your balance panel and set up D5 settlement authorization with your passkey, then retry.",
+          "Confirm passkey once to enable instant trading, then retry.",
         );
       }
       const settlementRuleReady = await stellar.hasSmartAccountContextSigners({
@@ -153,7 +153,7 @@ export function createApiRouter(
         throw new ApiError(
           409,
           "SETTLEMENT_AUTHORIZATION_NOT_READY",
-          "Your passkey account has not authorized D5 settlement yet. Open your balance panel and set up D5 settlement authorization with your passkey, then retry.",
+          "Confirm passkey once to enable instant trading, then retry.",
         );
       }
     }

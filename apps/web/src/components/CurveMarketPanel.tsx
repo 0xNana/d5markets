@@ -10,6 +10,10 @@ import {
 } from "@d5markets/shared";
 import { d5Api } from "@/lib/api";
 import { useD5Store } from "@/lib/store";
+import {
+  INSTANT_TRADING_TRADE_PROMPT,
+  runTradeWithTradingAuthorization,
+} from "@/lib/trading-authorization";
 
 interface CurveMarketPanelProps {
   market: MarketWindow;
@@ -45,6 +49,8 @@ export function CurveMarketPanel({
 }: CurveMarketPanelProps) {
   const token = useD5Store((s) => s.token);
   const user = useD5Store((s) => s.user);
+  const hasSmartAccount =
+    user?.account_kind === "smart-account" || Boolean(user?.stellar_address.startsWith("C"));
   const setLoginModalOpen = useD5Store((s) => s.setLoginModalOpen);
   const pushToast = useD5Store((s) => s.pushToast);
   const queryClient = useQueryClient();
@@ -203,12 +209,30 @@ export function CurveMarketPanel({
     }
     setPlacing(true);
     try {
-      const result = await d5Api.placeCurveTrade(token, market.ticker, {
-        mean,
-        sigma,
-        stake,
-        client_order_id: `curve-${market.ticker}-${Date.now()}`.slice(0, 64),
-      });
+      const place = () =>
+        d5Api.placeCurveTrade(token, market.ticker, {
+          mean,
+          sigma,
+          stake,
+          client_order_id: `curve-${market.ticker}-${Date.now()}`.slice(0, 64),
+        });
+      const result = hasSmartAccount
+        ? await runTradeWithTradingAuthorization({
+            trade: place,
+            onPrompt: (message) =>
+              pushToast({
+                title: message,
+                detail: INSTANT_TRADING_TRADE_PROMPT,
+                tone: "info",
+              }),
+            ensureReady: async () => {
+              const { ensurePasskeyTradingAuthorization } = await import(
+                "@/lib/trading-authorization-client"
+              );
+              await ensurePasskeyTradingAuthorization(token);
+            },
+          })
+        : await place();
       pushToast({
         title: "Curve trade placed",
         detail: `${series.symbol} μ $${formatPx(mean, series.price_decimals)} · ${result.position.multiplier}x`,
