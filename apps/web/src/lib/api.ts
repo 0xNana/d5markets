@@ -398,7 +398,15 @@ export const d5Api = {
     ),
 
   prepareSessionKey: (token: string) =>
-    apiFetch<{ public_key: string; verifier: string; note: string }>(
+    apiFetch<{
+      public_key: string;
+      verifier: string;
+      note: string;
+      vault_contract_id?: string;
+      market_settlement_contract_id?: string;
+      usdc_contract_id?: string;
+      settlement_rule_name?: string;
+    }>(
       "/trade-api/v1/auth/session-key/prepare",
       { method: "POST", body: "{}" },
       token,

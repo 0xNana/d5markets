@@ -2,6 +2,7 @@ export interface ContextRuleLike {
   id?: number;
   context_type?: unknown;
   signers?: unknown;
+  policies?: unknown;
 }
 
 export interface ExternalSignerLike {

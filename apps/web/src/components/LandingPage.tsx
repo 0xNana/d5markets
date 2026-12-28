@@ -31,14 +31,14 @@ const CONTRACTS = [
     role: "Window open and settle prices on-chain",
     id:
       process.env.NEXT_PUBLIC_D5_ORACLE_GUARD_CONTRACT_ID ||
-      "CBVI4CSQNFP3ARJ6V6RJ7KEIIKJTIMDVYPQHUQ34R5GSKHNI7NAL6KPJ",
+      "CA4B7J6DV3XE6O3XI26HHTHY25QJMLXGMBX52BQJQB5GP76I5CINVHX7",
   },
   {
     name: "MarketSettlement",
     role: "Windows, binary books, and batch payouts",
     id:
       process.env.NEXT_PUBLIC_D5_MARKET_SETTLEMENT_CONTRACT_ID ||
-      "CAVK3Q3IZOIONZCL3VHXP75XBKNW6O6NIKEUP3ICIKFBHKOPZCO3HVGW",
+      "CDTH3LISCHWXL2IXWTP5XTZNRNREVVE4DMICTDRLFUOPL433WHTRBYE6",
   },
   {
     name: "Reflector Oracle",
