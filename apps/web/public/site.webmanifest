@@ -1,7 +1,7 @@
 {
   "name": "d5markets",
   "short_name": "d5markets",
-  "description": "Fast 5-minute directional prediction markets on Stellar Soroban with Reflector SEP-40 TWAP and x402 AI agent rails.",
+  "description": "Curve Markets and 5- and 15-minute binary CLOB on Stellar Testnet, with OracleGuard settlement, D5Vault USDC, passkeys, and x402.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#090a0f",

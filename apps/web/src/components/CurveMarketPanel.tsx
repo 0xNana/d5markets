@@ -232,7 +232,7 @@ export function CurveMarketPanel({
       <div className="lg:col-span-8 space-y-3.5">
         <div className="rounded-2xl bg-[var(--ph-surface)] border border-[var(--ph-border-panel)] p-4 sm:p-5 space-y-3">
           <div>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Trade the whole curve, not one strike.</h2>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Trade the whole curve</h2>
             <p className="mt-1 text-sm text-[var(--ph-muted)]">
               Drag a simple curve to predict where a price number will land, and how confident you are, all in one trade.
             </p>

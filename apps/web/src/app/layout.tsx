@@ -5,9 +5,9 @@ import { AppShell } from "@/components/AppShell";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"),
-  title: "d5markets | Fast 5-Min Prediction Markets on Stellar",
+  title: "d5markets | Curve Markets and Binary CLOB on Stellar",
   description:
-    "Trade 5- and 15-minute Up/Down interval markets, Boost spreads, and x402 AI agent rails on Stellar Testnet.",
+    "Trade the whole curve on BTC, ETH, SOL, and XLM, or the 5- and 15-minute binary CLOB. OracleGuard settlement, D5Vault USDC, passkeys, and x402 on Stellar Testnet.",
   manifest: "/site.webmanifest",
   icons: {
     icon: [
@@ -19,9 +19,9 @@ export const metadata: Metadata = {
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
-    title: "d5markets | Fast 5-Min Prediction Markets on Stellar",
+    title: "d5markets | Curve Markets and Binary CLOB on Stellar",
     description:
-      "Trade $1.00 USDC Up/Down interval markets, 100x Boost spreads, and @x402/stellar AI agent rails on Stellar Soroban.",
+      "Trade the whole curve, or the 5- and 15-minute binary CLOB. OracleGuard, D5Vault USDC, passkeys, and x402 on Stellar Testnet.",
     type: "website",
     siteName: "d5markets",
     images: [
@@ -29,15 +29,15 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "d5markets — 5-Minute Directional Markets on Stellar Soroban",
+        alt: "d5markets — Curve Markets and binary CLOB on Stellar",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "d5markets | Fast 5-Min Prediction Markets on Stellar",
+    title: "d5markets | Curve Markets and Binary CLOB on Stellar",
     description:
-      "Trade $1.00 USDC Up/Down interval markets, 100x Boost spreads, and @x402/stellar AI agent rails on Stellar Soroban.",
+      "Trade the whole curve, or the 5- and 15-minute binary CLOB. OracleGuard, D5Vault USDC, passkeys, and x402 on Stellar Testnet.",
     images: ["/og-image.png"],
   },
 };
