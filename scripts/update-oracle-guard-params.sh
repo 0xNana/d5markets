@@ -35,8 +35,11 @@ args=(
   --min_samples 1
   --lookback_records 20
 )
-if [ -n "${SECONDARY_ORACLE_ID:-}" ]; then
+ORACLE_REFLECTOR_ONLY="${ORACLE_REFLECTOR_ONLY:-1}"
+if [ "$ORACLE_REFLECTOR_ONLY" != "1" ] && [ -n "${SECONDARY_ORACLE_ID:-}" ]; then
   args+=(--secondary_oracle "$SECONDARY_ORACLE_ID")
+elif [ "$ORACLE_REFLECTOR_ONLY" = "1" ]; then
+  args+=(--secondary_oracle null)
 fi
 
 stellar contract invoke \

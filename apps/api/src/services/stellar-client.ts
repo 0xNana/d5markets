@@ -38,6 +38,10 @@ import {
   type OracleGuardOnchainConfig,
 } from "./oracle-guard.js";
 import {
+  shouldRefreshPythBeforeBoundary,
+  shouldPrewarmPythSecondary,
+} from "./oracle-reflector-only.js";
+import {
   fetchPythSignedUpdateHex,
   isPythSecondaryFreshEnough,
   shouldThrottlePythAttempt,
@@ -711,7 +715,16 @@ export class StellarClient {
 
   /** Refreshes BTC/ETH/SOL Pyth Lazer prices ahead of window boundaries. */
   async prewarmPythSecondaryOracle(): Promise<void> {
-    if (!config.pythSecondaryOracleId || !config.pythApiKey) return;
+    if (
+      !shouldPrewarmPythSecondary({
+        reflectorOnly: config.oracleReflectorOnly,
+        secondaryOracleId: config.secondaryOracleId,
+        pythSecondaryOracleId: config.pythSecondaryOracleId,
+        pythApiKey: config.pythApiKey,
+      })
+    ) {
+      return;
+    }
     await this.refreshPythSecondaryOracle();
   }
 
@@ -720,11 +733,14 @@ export class StellarClient {
     boundaryTs: number;
     fallbackPrice: number;
   }): Promise<boolean> {
-    if (config.secondaryOracleId) {
-      const secondaryReady =
-        ["BTC", "ETH", "SOL"].includes(params.symbol)
-          ? await this.refreshPythSecondaryOracle()
-          : params.symbol === "XLM";
+    if (
+      shouldRefreshPythBeforeBoundary({
+        reflectorOnly: config.oracleReflectorOnly,
+        secondaryOracleId: config.secondaryOracleId,
+        symbol: params.symbol,
+      })
+    ) {
+      const secondaryReady = await this.refreshPythSecondaryOracle();
       if (!secondaryReady) {
         console.error(
           `[stellar] secondary oracle update unavailable for ${params.symbol}@${params.boundaryTs}; refusing single-oracle boundary price`,

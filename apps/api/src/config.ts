@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { parseOracleReflectorOnlyEnv } from "./services/oracle-reflector-only.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiEnvPath = path.resolve(__dirname, "../.env");
@@ -169,6 +170,11 @@ export const config = {
   reflectorOracleId:
     process.env.REFLECTOR_CEX_ORACLE_ID ??
     "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+  /**
+   * Reflector-only boundaries (default). Set ORACLE_REFLECTOR_ONLY=0 to refresh Pyth
+   * before windows when SECONDARY_ORACLE_ID is configured.
+   */
+  oracleReflectorOnly: parseOracleReflectorOnlyEnv(process.env.ORACLE_REFLECTOR_ONLY),
   /** Optional SEP-40 secondary oracle. Empty/unset keeps single-oracle operation. */
   secondaryOracleId: process.env.SECONDARY_ORACLE_ID?.trim() || null,
   /** Pyth adapter refreshed before boundaries; the SEP-40 router may be the configured secondary. */
