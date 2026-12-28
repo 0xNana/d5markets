@@ -26,6 +26,13 @@ import {
   decodeOnchainMarketWindow,
   type OnchainMarketWindow,
 } from "./onchain-windows.js";
+import {
+  decodeOracleGuardInstance,
+  describeOracleGuardError,
+  evaluateOracleGuardHealth,
+  isPreflightQueueFull,
+  type OracleGuardOnchainConfig,
+} from "./oracle-guard.js";
 
 export interface ReflectorPriceResult {
   symbol: string;
@@ -42,9 +49,11 @@ export interface WindowPriceResult {
 
 const CRYPTO_SYMBOLS = new Set(["BTC", "ETH", "SOL", "XLM"]);
 const RETIRED_DEMO_SYMBOLS = new Set(["AAPL", "NVDA", "OPENAI"]);
-const ORACLE_BOUNDARY_RETRY_ATTEMPTS = 6;
+const ORACLE_BOUNDARY_RETRY_ATTEMPTS = 8;
 const ORACLE_BOUNDARY_RETRY_DELAY_MS = 4_000;
-const ORACLE_BOUNDARY_RETRY_GRACE_SECS = 60;
+const ORACLE_BOUNDARY_RETRY_GRACE_SECS = 90;
+const PREFLIGHT_RETRY_ATTEMPTS = 5;
+const PREFLIGHT_RETRY_DELAY_MS = 350;
 const SIMULATION_FALLBACK_ACCOUNT =
   "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 
@@ -81,6 +90,11 @@ export class StellarClient {
   >();
   private reflectorDecimals: number | null = null;
   private txQueue: Promise<unknown> = Promise.resolve();
+  private simQueue: Promise<unknown> = Promise.resolve();
+  private oracleGuardConfigCache: {
+    expiresAtMs: number;
+    value: OracleGuardOnchainConfig | null;
+  } | null = null;
   private lastPythUpdateMs = 0;
   private lastPythAttemptMs = 0;
   private pythUpdateInFlight: Promise<boolean> | null = null;
@@ -101,10 +115,11 @@ export class StellarClient {
       this.operatorKeypair = null;
     }
 
-    const adminSecret = config.adminSecretKey || config.operatorSecretKey;
-    if (adminSecret && adminSecret.startsWith("S")) {
+    // Admin-only OracleGuard calls must use ADMIN_SECRET_KEY. Falling back to the
+    // operator key submits record_fallback_price transactions that fail require_auth.
+    if (config.adminSecretKey && config.adminSecretKey.startsWith("S")) {
       try {
-        this.adminKeypair = Keypair.fromSecret(adminSecret);
+        this.adminKeypair = Keypair.fromSecret(config.adminSecretKey);
       } catch {
         this.adminKeypair = null;
       }
@@ -290,7 +305,7 @@ export class StellarClient {
         .addOperation(contract.call("decimals"))
         .setTimeout(15)
         .build();
-      const decSim = await this.rpc.simulateTransaction(decTx);
+      const decSim = await this.simulateTransaction(decTx);
       if (Api.isSimulationSuccess(decSim) && decSim.result?.retval) {
         this.reflectorDecimals =
           Number(scValToNative(decSim.result.retval)) || 14;
@@ -312,7 +327,7 @@ export class StellarClient {
       .setTimeout(15)
       .build();
 
-    const sim = await this.rpc.simulateTransaction(tx);
+    const sim = await this.simulateTransaction(tx);
     if (!Api.isSimulationSuccess(sim) || !sim.result?.retval) {
       return null;
     }
@@ -332,6 +347,47 @@ export class StellarClient {
     const next = this.txQueue.then(work, work);
     this.txQueue = next.catch(() => undefined);
     return next;
+  }
+
+  private enqueueSim<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.simQueue.then(work, work);
+    this.simQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async simulateTransaction(
+    tx: ReturnType<TransactionBuilder["build"]>,
+  ): Promise<Api.SimulateTransactionResponse> {
+    return this.enqueueSim(async () => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt < PREFLIGHT_RETRY_ATTEMPTS; attempt += 1) {
+        try {
+          const sim = await this.rpc.simulateTransaction(tx);
+          if (
+            !Api.isSimulationSuccess(sim) &&
+            isPreflightQueueFull(sim.error) &&
+            attempt + 1 < PREFLIGHT_RETRY_ATTEMPTS
+          ) {
+            await sleep(PREFLIGHT_RETRY_DELAY_MS * (attempt + 1));
+            continue;
+          }
+          return sim;
+        } catch (err) {
+          lastError = err;
+          if (
+            isPreflightQueueFull(err) &&
+            attempt + 1 < PREFLIGHT_RETRY_ATTEMPTS
+          ) {
+            await sleep(PREFLIGHT_RETRY_DELAY_MS * (attempt + 1));
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("preflight queue full; retry later");
+    });
   }
 
   private async invokeContract(params: {
@@ -453,11 +509,56 @@ export class StellarClient {
       if (logFailures) {
         console.warn(
           `[stellar] OracleGuard window price unavailable for ${upper}@${boundaryTs}:`,
-          (err as Error).message,
+          describeOracleGuardError(err),
         );
       }
       return null;
     }
+  }
+
+  async readOracleGuardConfig(): Promise<OracleGuardOnchainConfig | null> {
+    if (!config.oracleGuardContractId.startsWith("C")) return null;
+    const now = Date.now();
+    if (
+      this.oracleGuardConfigCache &&
+      this.oracleGuardConfigCache.expiresAtMs > now
+    ) {
+      return this.oracleGuardConfigCache.value;
+    }
+    try {
+      const instance = await this.rpc.getContractInstance(
+        config.oracleGuardContractId,
+      );
+      const decoded = decodeOracleGuardInstance(instance.storage);
+      this.oracleGuardConfigCache = {
+        expiresAtMs: now + 30_000,
+        value: decoded,
+      };
+      return decoded;
+    } catch (err) {
+      console.warn(
+        "[stellar] OracleGuard config unavailable:",
+        (err as Error).message,
+      );
+      this.oracleGuardConfigCache = {
+        expiresAtMs: now + 10_000,
+        value: null,
+      };
+      return null;
+    }
+  }
+
+  async readOracleGuardStatus(): Promise<{
+    contract_id: string;
+    config: OracleGuardOnchainConfig | null;
+    health: ReturnType<typeof evaluateOracleGuardHealth>;
+  }> {
+    const guardConfig = await this.readOracleGuardConfig();
+    return {
+      contract_id: config.oracleGuardContractId,
+      config: guardConfig,
+      health: evaluateOracleGuardHealth(guardConfig),
+    };
   }
 
   async resolveWindowPrice(
@@ -543,12 +644,14 @@ export class StellarClient {
       )
       .setTimeout(15)
       .build();
-    const sim = await this.rpc.simulateTransaction(tx);
+    const sim = await this.simulateTransaction(tx);
     if (!Api.isSimulationSuccess(sim)) {
       if (logFailures) {
+        const health = evaluateOracleGuardHealth(await this.readOracleGuardConfig());
         console.warn(
           `[stellar] OracleGuard ${method} simulation failed for ${symbol}@${boundaryTs}:`,
-          sim.error,
+          describeOracleGuardError(sim.error),
+          health.ok ? "" : `(${health.issues.join("; ")})`,
         );
       }
       return null;
@@ -569,9 +672,17 @@ export class StellarClient {
     boundaryTs: number;
     price: number;
   }): Promise<ConfirmedTx | null> {
-    if (!this.adminKeypair) {
+    const guardConfig = await this.readOracleGuardConfig();
+    const admin = guardConfig?.admin ?? null;
+    const signer =
+      this.adminKeypair && (!admin || this.adminKeypair.publicKey() === admin)
+        ? this.adminKeypair
+        : this.operatorKeypair && admin && this.operatorKeypair.publicKey() === admin
+          ? this.operatorKeypair
+          : null;
+    if (!signer) {
       console.error(
-        "[stellar] record_fallback_price skipped: ADMIN_SECRET_KEY or OPERATOR_SECRET_KEY is required",
+        "[stellar] record_fallback_price skipped: OracleGuard admin authorization is required. Set ADMIN_SECRET_KEY to the on-chain admin; OPERATOR_SECRET_KEY cannot satisfy only_admin.",
       );
       return null;
     }
@@ -579,7 +690,7 @@ export class StellarClient {
     return this.invokeContract({
       contractId: config.oracleGuardContractId,
       method: "record_fallback_price",
-      signer: this.adminKeypair,
+      signer,
       args: [
         nativeToScVal(params.symbol, { type: "symbol" }),
         nativeToScVal(BigInt(params.boundaryTs), { type: "u64" }),
@@ -627,6 +738,12 @@ export class StellarClient {
           setTimeout(resolve, ORACLE_BOUNDARY_RETRY_DELAY_MS),
         );
       }
+    }
+    const health = evaluateOracleGuardHealth(await this.readOracleGuardConfig());
+    if (!health.ok) {
+      console.error(
+        `[stellar] OracleGuard config cannot produce a guarded window price for ${params.symbol}@${params.boundaryTs}: ${health.issues.join("; ")}`,
+      );
     }
     console.warn(
       `[stellar] Guarded window price unavailable for ${params.symbol}@${params.boundaryTs}; attempting a secondary-validated OracleGuard fallback`,
@@ -1331,7 +1448,7 @@ export class StellarClient {
       .addOperation(contract.call(method, ...args))
       .setTimeout(15)
       .build();
-    const sim = await this.rpc.simulateTransaction(tx);
+    const sim = await this.simulateTransaction(tx);
     if (!Api.isSimulationSuccess(sim) || !sim.result?.retval) {
       return null;
     }
@@ -1370,7 +1487,7 @@ export class StellarClient {
           .setTimeout(45)
           .build();
 
-        const sim = await this.rpc.simulateTransaction(rawTx);
+        const sim = await this.simulateTransaction(rawTx);
         if (!Api.isSimulationSuccess(sim)) {
           console.error(`[stellar] ${params.method} simulation failed:`, sim);
           return null;
@@ -1463,6 +1580,10 @@ export interface AuthSigner {
   classicSecret?: string;
   sessionSecretEnc?: string | null;
   sessionPublicKey?: string | null;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function isOnchainAddress(value: string): boolean {

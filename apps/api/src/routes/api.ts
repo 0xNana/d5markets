@@ -184,7 +184,11 @@ export function createApiRouter(
 
   // --- Exchange & Public Market Data -----------------------------------------
 
-  router.get("/exchange/status", (_req, res) => {
+  router.get("/exchange/status", async (_req, res) => {
+    const onchain = await stellar.readOracleGuardStatus();
+    const secondaryOracle =
+      onchain.config?.secondaryOracle ?? config.secondaryOracleId;
+    const deviationGuardEnabled = Boolean(secondaryOracle);
     res.json({
       exchange_active: true,
       trading_active: true,
@@ -196,19 +200,32 @@ export function createApiRouter(
         market_settlement: config.marketSettlementContractId,
         usdc_sac: config.usdcSacContractId,
         reflector_oracle: config.reflectorOracleId,
-        secondary_oracle: config.secondaryOracleId,
+        secondary_oracle: secondaryOracle,
       },
       oracle_guard: {
-        primary_oracle: config.reflectorOracleId,
-        secondary_oracle: config.secondaryOracleId,
-        deviation_guard_enabled: Boolean(config.secondaryOracleId),
-        secondary_checked_symbols: config.secondaryOracleId
+        contract_id: config.oracleGuardContractId,
+        admin: onchain.config?.admin ?? null,
+        primary_oracle:
+          onchain.config?.primaryOracle ?? config.reflectorOracleId,
+        secondary_oracle: secondaryOracle,
+        max_staleness_secs: onchain.config?.maxStalenessSecs ?? null,
+        max_deviation_bps: onchain.config?.maxDeviationBps ?? null,
+        window_secs: onchain.config?.windowSecs ?? null,
+        min_samples: onchain.config?.minSamples ?? null,
+        lookback_records: onchain.config?.lookbackRecords ?? null,
+        health_ok: onchain.health.ok,
+        health_issues: onchain.health.issues,
+        deviation_guard_enabled: deviationGuardEnabled,
+        secondary_checked_symbols: deviationGuardEnabled
           ? ["BTC", "ETH", "SOL"]
           : [],
-        single_source_symbols: config.secondaryOracleId ? ["XLM"] : [],
-        note: config.secondaryOracleId
-          ? "Pyth is cross-checked against Reflector for BTC, ETH, and SOL. XLM remains Reflector-only because the current Pyth access does not include XLM."
-          : "SECONDARY_ORACLE_ID is unset. OracleGuard runs in single-oracle mode.",
+        single_source_symbols: deviationGuardEnabled ? ["XLM"] : ["BTC", "ETH", "SOL", "XLM"],
+        explorer_url: `https://stellar.expert/explorer/testnet/contract/${config.oracleGuardContractId}`,
+        note: !onchain.health.ok
+          ? onchain.health.issues.join(" ")
+          : deviationGuardEnabled
+            ? "Pyth is cross-checked against Reflector for BTC, ETH, and SOL. XLM remains Reflector-only because the current Pyth access does not include XLM."
+            : "OracleGuard is reading Reflector SEP-40 in single-oracle mode.",
       },
       ts_ms: Date.now(),
     });

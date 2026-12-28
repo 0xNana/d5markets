@@ -81,9 +81,21 @@ export const d5Api = {
       onchain_fill_mirror_enabled: boolean;
       contracts: Record<string, string | null>;
       oracle_guard?: {
+        contract_id?: string;
+        admin?: string | null;
         primary_oracle: string;
         secondary_oracle: string | null;
+        max_staleness_secs?: number | null;
+        max_deviation_bps?: number | null;
+        window_secs?: number | null;
+        min_samples?: number | null;
+        lookback_records?: number | null;
+        health_ok?: boolean;
+        health_issues?: string[];
         deviation_guard_enabled: boolean;
+        secondary_checked_symbols?: string[];
+        single_source_symbols?: string[];
+        explorer_url?: string;
         note: string;
       };
     }>("/trade-api/v1/exchange/status"),
