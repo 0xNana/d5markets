@@ -8,7 +8,10 @@ import {
   createCallContractContext,
   createWebAuthnSigner,
 } from "smart-account-kit";
-import type { WalletBirthProvenance } from "@d5markets/shared";
+import {
+  SMART_ACCOUNT_CONTEXT_RULE_NAMES,
+  type WalletBirthProvenance,
+} from "@d5markets/shared";
 import { API_BASE, d5Api } from "./api";
 import { hexToBytes } from "./webauthn-pubkey";
 
@@ -293,17 +296,17 @@ export async function enableSmartAccountSessionKey(token: string): Promise<void>
   const ruleSpecs = [
     {
       target: VAULT_ID,
-      name: "D5 Vault passkey",
+      name: SMART_ACCOUNT_CONTEXT_RULE_NAMES.vaultPasskey,
       signers: [passkeySigner],
     },
     {
       target: USDC_ID,
-      name: "D5 USDC passkey",
+      name: SMART_ACCOUNT_CONTEXT_RULE_NAMES.usdcPasskey,
       signers: [passkeySigner],
     },
     {
       target: MARKET_SETTLEMENT_ID,
-      name: "D5 settlement session",
+      name: SMART_ACCOUNT_CONTEXT_RULE_NAMES.settlementSession,
       signers: [signer],
     },
   ];

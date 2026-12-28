@@ -11,6 +11,7 @@ import type {
   SocialTakeRecord,
 } from "@d5markets/shared";
 import type { UserSummary } from "./api";
+import { persistAuthState } from "./session";
 
 export interface BundlePick {
   market_ticker: string;
@@ -42,6 +43,7 @@ interface D5Store {
   token: string | null;
   user: UserSummary | null;
   passkeyMethod: "webauthn-passkey" | "delegated-session" | null;
+  authReady: boolean;
   theme: "dark" | "light";
   wsOnline: boolean;
 
@@ -70,6 +72,7 @@ interface D5Store {
     user: UserSummary | null,
     method?: "webauthn-passkey" | "delegated-session" | null,
   ) => void;
+  setAuthReady: (ready: boolean) => void;
   setTheme: (theme: "dark" | "light") => void;
   setWsOnline: (online: boolean) => void;
   setSeries: (series: SeriesConfig[]) => void;
@@ -109,6 +112,7 @@ export const useD5Store = create<D5Store>((set) => ({
   token: null,
   user: null,
   passkeyMethod: null,
+  authReady: false,
   theme: "dark",
   wsOnline: false,
 
@@ -132,7 +136,11 @@ export const useD5Store = create<D5Store>((set) => ({
   searchModalOpen: false,
   depositModalOpen: false,
 
-  setAuth: (token, user, method = null) => set({ token, user, passkeyMethod: method }),
+  setAuth: (token, user, method = null) => {
+    persistAuthState(token, user, method);
+    set({ token, user, passkeyMethod: method });
+  },
+  setAuthReady: (authReady) => set({ authReady }),
 
   setTheme: (theme) => {
     if (typeof document !== "undefined") {
