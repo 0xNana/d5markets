@@ -198,8 +198,8 @@ export function HeroGaussianPreview({
         />
         {livePrice > 0 && (
           <line
-            x1={xOf(clamp(livePrice, xMin, xMax))}
-            x2={xOf(clamp(livePrice, xMin, xMax))}
+            x1={xOf(clamp(livePrice, drawMin, drawMax))}
+            x2={xOf(clamp(livePrice, drawMin, drawMax))}
             y1={PAD.t}
             y2={PAD.t + plotH}
             stroke="var(--ph-up)"
@@ -223,7 +223,7 @@ export function HeroGaussianPreview({
           }}
         />
         <circle
-          cx={xOf(clamp(mean - sigma, xMin, xMax))}
+          cx={xOf(mean - sigma)}
           cy={yOf(gaussianPdf(mean - sigma, mean, sigma))}
           r="7"
           fill="var(--ph-surface)"
@@ -236,7 +236,7 @@ export function HeroGaussianPreview({
           }}
         />
         <circle
-          cx={xOf(clamp(mean + sigma, xMin, xMax))}
+          cx={xOf(mean + sigma)}
           cy={yOf(gaussianPdf(mean + sigma, mean, sigma))}
           r="7"
           fill="var(--ph-surface)"
