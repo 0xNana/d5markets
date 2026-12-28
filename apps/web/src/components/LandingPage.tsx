@@ -565,7 +565,7 @@ export function LandingPage() {
               How it works
             </a>
             <a href="#agents" className="hover:text-[var(--ph-text)] transition">
-              x402
+              For agents
             </a>
             <Link href="/docs" className="hover:text-[var(--ph-text)] transition">
               Docs
@@ -615,21 +615,17 @@ export function LandingPage() {
         <section className="border-b border-[var(--ph-border)] bg-[var(--ph-bg)]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             <div className="lg:col-span-6 space-y-5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--ph-border-panel)] bg-[var(--ph-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ph-muted)]">
-                <span className={`h-1.5 w-1.5 rounded-full ${health?.ok ? "bg-[var(--ph-up)]" : "bg-[var(--ph-dim)]"}`} />
-                Curve Markets · 5m and 15m Binary CLOB
-              </div>
               <h1 className="text-[2.15rem] sm:text-5xl lg:text-[3.15rem] font-semibold tracking-[-0.03em] leading-[1.05] text-[var(--ph-text)]">
                 Trade the whole curve
-                <span className="block text-[var(--ph-muted)] font-medium">
-                  Binary books clear the same clock.
+                <span className="block text-[var(--ph-muted)] font-medium text-[1.65rem] sm:text-[2.35rem] lg:text-[2.45rem] mt-1">
+                  Express where price lands—and how sure you are.
                 </span>
               </h1>
 
               <p className="text-[15px] sm:text-base text-[var(--ph-secondary)] max-w-xl leading-relaxed">
-                Drag a Gaussian curve on BTC, ETH, SOL, or XLM. Price the close and your conviction in one ticket.
-                Or trade the two-sided CLOB. OracleGuard opens and settles on Stellar.
-                Passkeys fund D5Vault. Agents pay over x402.
+                On 5- and 15-minute BTC, ETH, SOL, and XLM windows, drag your target and conviction into one ticket—or
+                trade live Up/Down books with a single tap. Sign in with a passkey; every window settles on Stellar
+                automatically.
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -658,19 +654,19 @@ export function LandingPage() {
                   <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
                     21
                   </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">Curve buckets · LMSR</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Price levels per curve trade</div>
                 </div>
                 <div>
                   <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
                     5m / 15m
                   </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">Binary CLOB windows</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Fresh windows, nonstop</div>
                 </div>
                 <div>
                   <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
-                    OracleGuard
+                    On-chain
                   </div>
-                  <div className="text-[11px] text-[var(--ph-dim)]">On-chain window prices</div>
+                  <div className="text-[11px] text-[var(--ph-dim)]">Open &amp; settle prices</div>
                 </div>
                 <div>
                   <div className="text-lg font-semibold tabular-nums text-[var(--ph-text)]">
@@ -834,7 +830,7 @@ export function LandingPage() {
                   Verifiable on Stellar Testnet
                 </div>
                 <h2 className="text-lg sm:text-xl font-semibold tracking-tight mt-1">
-                  Three Soroban contracts. Six live product rails.
+                  On-chain settlement. Six ways to trade.
                 </h2>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -969,10 +965,11 @@ export function LandingPage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
-                  Live windows. Curve or book.
+                  Markets open now
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--ph-muted)] mt-1">
-                  BTC 5m/15m and ETH, SOL, XLM 5m. Open a window to trade the curve or the binary CLOB.
+                  BTC on 5- and 15-minute cadences; ETH, SOL, and XLM on 5 minutes. Curve tickets or Up/Down books—your
+                  pick.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1088,10 +1085,11 @@ export function LandingPage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 space-y-8">
             <div className="max-w-2xl">
               <h2 className="text-2xl sm:text-[1.75rem] font-semibold tracking-tight">
-                Window lifecycle
+                How each window works
               </h2>
               <p className="text-sm text-[var(--ph-muted)] mt-1">
-                Matching stays fast off-chain. Crypto windows also submit Soroban open and settle calls when confirmation succeeds.
+                Orders match in real time. When the clock hits zero, settlement runs on Stellar so payouts are automatic
+                and auditable.
               </p>
             </div>
 
@@ -1149,11 +1147,11 @@ export function LandingPage() {
                 <Fingerprint className="h-4 w-4 text-[var(--ph-text)]" /> Human Trading Terminal
               </div>
               <h3 className="text-xl font-bold">
-                Passkeys. D5Vault. No seed phrase.
+                Sign in with a passkey. Fund with USDC.
               </h3>
               <p className="text-xs sm:text-sm text-[var(--ph-muted)] leading-relaxed">
-                Sign in with a server-verified WebAuthn passkey. Fund D5Vault with Circle Testnet USDC, or start a guest demo.
-                An Ed25519 session key then authorizes eligible contract calls. Withdraw available vault USDC back to the passkey wallet.
+                No seed phrase—your browser unlocks a smart wallet. Deposit Circle Testnet USDC to trade for real, try a
+                guest demo first, and withdraw when you are done.
               </p>
               <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                 <div className="p-3.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)]">
@@ -1214,7 +1212,7 @@ export function LandingPage() {
                 Settlement rules
               </h2>
               <p className="text-xs sm:text-sm text-[var(--ph-muted)]">
-                Curve Markets, OracleGuard, demo cash versus D5Vault USDC, and x402.
+                Curve trades, settlement, demo vs real USDC, and programmatic access.
               </p>
             </div>
 
@@ -1296,9 +1294,8 @@ export function LandingPage() {
                 <span>d5markets</span>
               </Link>
               <p className="text-xs text-[var(--ph-muted)] leading-relaxed max-w-sm">
-                Curve Markets and a 5- and 15-minute binary CLOB on Stellar Testnet.
-                OracleGuard settlement, D5Vault USDC, passkey smart accounts, and{" "}
-                <code className="font-mono">@x402/stellar</code> agent payments.
+                Short-horizon crypto markets on Stellar Testnet—curve convictions and Up/Down books, passkey sign-in,
+                and USDC you can verify on-chain.
               </p>
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--ph-raised)] border border-[var(--ph-border)] text-[11px]">
                 <span

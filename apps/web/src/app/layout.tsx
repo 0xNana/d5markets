@@ -6,11 +6,11 @@ import { AppShell } from "@/components/AppShell";
 import { HostProvider } from "@/components/HostProvider";
 import { resolveSiteUrl } from "@/lib/host-routing";
 
-const SITE_TITLE = "d5markets | Curve Markets and Binary CLOB on Stellar";
+const SITE_TITLE = "d5markets | Trade the whole curve on Stellar";
 const SITE_DESCRIPTION =
-  "Trade the whole curve on BTC, ETH, SOL, and XLM, or the 5- and 15-minute binary CLOB. OracleGuard settlement, D5Vault USDC, passkeys, and x402 on Stellar Testnet.";
+  "5- and 15-minute BTC, ETH, SOL, and XLM markets. Express your price view with a curve ticket or trade live Up/Down books. Passkey sign-in and automatic on-chain settlement on Stellar Testnet.";
 const SOCIAL_DESCRIPTION =
-  "Trade the whole curve, or the 5- and 15-minute binary CLOB. OracleGuard, D5Vault USDC, passkeys, and x402 on Stellar Testnet.";
+  "Short-horizon crypto markets on Stellar Testnet. Curve convictions, Up/Down books, passkeys, and USDC settlement.";
 
 async function requestHost(): Promise<string> {
   const headerStore = await headers();
@@ -47,7 +47,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: "/og-image.png",
           width: 1200,
           height: 630,
-          alt: "d5markets — Curve Markets and binary CLOB on Stellar",
+          alt: "d5markets — short-horizon crypto markets on Stellar",
         },
       ],
     },
