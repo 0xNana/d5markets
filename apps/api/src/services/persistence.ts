@@ -6,6 +6,11 @@ import {
   curveDumpFromPrisma,
   type CurveMarketService,
 } from "./curve-market.js";
+import {
+  MAX_RECENT_FILLS,
+  MAX_RECENT_TRADES,
+  SYSTEM_BOT_USER_IDS,
+} from "./matching-engine.js";
 import type { StoredPasskey, WebAuthnService } from "./webauthn.js";
 import { curvePoolsForPersist } from "./persistence-curve.js";
 import { WriteTracker } from "./persistence-changes.js";
@@ -18,6 +23,9 @@ const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 // Postgres defaults to 1GB of WAL, more than the whole 500MB volume.
 const MAX_WAL_SIZE = "200MB";
 
+const HISTORY_PRUNE_INTERVAL_MS = 60_000;
+const SYSTEM_BOT_USER_ID_SET: ReadonlySet<string> = new Set(SYSTEM_BOT_USER_IDS);
+
 export class PersistenceService {
   private flushTimer: NodeJS.Timeout | null = null;
   private flushing = false;
@@ -27,6 +35,7 @@ export class PersistenceService {
   private readonly writes = new WriteTracker();
   private readonly expiredWindows = new Set<string>();
   private lastPruneMs = 0;
+  private lastHistoryPruneAt = 0;
 
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -64,14 +73,13 @@ export class PersistenceService {
     // Session bearer tokens are ephemeral and hash-only in memory. Revoke legacy
     // plaintext rows left by older versions before loading the remaining state.
     await this.prisma.session.deleteMany();
-    // Resting maker quotes are needed after restart; canceled and filled quote
-    // orders are already represented by Fill rows when a trade occurred.
-    // Discard the maker's churn history so it cannot grow without bound.
-    const removedMarketMakerOrders = await this.prisma.order.deleteMany({
-      where: { userId: "usr_mm_quoter", status: { not: "resting" } },
+    // Resting bot quotes are needed after restart. Terminal bot orders are
+    // synthetic churn and do not need durable history for the judge demo.
+    const removedSystemBotOrders = await this.prisma.order.deleteMany({
+      where: { userId: { in: [...SYSTEM_BOT_USER_IDS] }, status: { not: "resting" } },
     });
-    if (removedMarketMakerOrders.count > 0) {
-      console.log(`[db] Pruned ${removedMarketMakerOrders.count} terminal market-maker orders`);
+    if (removedSystemBotOrders.count > 0) {
+      console.log(`[db] Pruned ${removedSystemBotOrders.count} terminal system-bot orders`);
     }
     const [
       users,
@@ -94,8 +102,8 @@ export class PersistenceService {
       this.prisma.apiKey.findMany(),
       this.prisma.marketWindow.findMany(),
       this.prisma.order.findMany(),
-      this.prisma.fill.findMany({ orderBy: { tsMs: "desc" }, take: 2000 }),
-      this.prisma.trade.findMany({ orderBy: { tsMs: "desc" }, take: 1000 }),
+      this.prisma.fill.findMany({ orderBy: { tsMs: "desc" }, take: MAX_RECENT_FILLS }),
+      this.prisma.trade.findMany({ orderBy: { tsMs: "desc" }, take: MAX_RECENT_TRADES }),
       this.prisma.position.findMany(),
       this.prisma.boostPosition.findMany(),
       this.prisma.socialTake.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
@@ -400,6 +408,7 @@ export class PersistenceService {
       const writes = this.writes.begin();
       const snapshot = engine.dumpSnapshot();
       const credentials = webauthn.dumpCredentials();
+      const shouldPruneHistory = Date.now() - this.lastHistoryPruneAt >= HISTORY_PRUNE_INTERVAL_MS;
       await this.prisma.$transaction(async (tx) => {
         if (expired.length > 0) {
           const where = { marketTicker: { in: expired } };
@@ -509,12 +518,6 @@ export class PersistenceService {
         // cleans up any stale rows written by a previous application version.
         await tx.session.deleteMany();
 
-        // The maker replaces its resting ladder as prices move. Keep its live
-        // orders and all fills, but remove canceled/filled quote-order churn.
-        await tx.order.deleteMany({
-          where: { userId: "usr_mm_quoter", status: { not: "resting" } },
-        });
-
         for (const key of snapshot.apiKeys) {
           if (!writes.changed(`key:${key.keyId}`, key)) continue;
           await tx.apiKey.upsert({
@@ -589,10 +592,11 @@ export class PersistenceService {
           });
         }
 
-        const persistedOrders = snapshot.orders.filter(
-          (order) =>
-            (order.userId !== "usr_mm_quoter" || order.status === "resting") &&
-            writes.changed(`order:${order.orderId}`, order),
+        const durableOrders = snapshot.orders.filter(
+          (order) => !SYSTEM_BOT_USER_ID_SET.has(order.userId) || order.status === "resting",
+        );
+        const persistedOrders = durableOrders.filter((order) =>
+          writes.changed(`order:${order.orderId}`, order),
         );
         const orderBatchSize = 250;
         for (let start = 0; start < persistedOrders.length; start += orderBatchSize) {
@@ -625,7 +629,7 @@ export class PersistenceService {
             )`),
           );
           await tx.$executeRaw(Prisma.sql`
-            INSERT INTO "Order" (
+            INSERT INTO "Order" AS current_order (
               "id", "clientOrderId", "userId", "marketTicker", "outcome", "action",
               "priceCents", "timeInForce", "postOnly", "status", "countCenti", "fillCenti",
               "remainingCenti", "fillNotionalStroops", "feesPaidStroops", "heldStroops",
@@ -643,46 +647,88 @@ export class PersistenceService {
               "vaultBacked" = EXCLUDED."vaultBacked",
               "heldContractsCenti" = EXCLUDED."heldContractsCenti",
               "updatedAt" = EXCLUDED."updatedAt"
+            WHERE current_order."status" IS DISTINCT FROM EXCLUDED."status"
+              OR current_order."fillCenti" IS DISTINCT FROM EXCLUDED."fillCenti"
+              OR current_order."remainingCenti" IS DISTINCT FROM EXCLUDED."remainingCenti"
+              OR current_order."fillNotionalStroops" IS DISTINCT FROM EXCLUDED."fillNotionalStroops"
+              OR current_order."feesPaidStroops" IS DISTINCT FROM EXCLUDED."feesPaidStroops"
+              OR current_order."heldStroops" IS DISTINCT FROM EXCLUDED."heldStroops"
+              OR current_order."heldVaultStroops" IS DISTINCT FROM EXCLUDED."heldVaultStroops"
+              OR current_order."vaultBacked" IS DISTINCT FROM EXCLUDED."vaultBacked"
+              OR current_order."heldContractsCenti" IS DISTINCT FROM EXCLUDED."heldContractsCenti"
+              OR current_order."updatedAt" IS DISTINCT FROM EXCLUDED."updatedAt"
           `);
         }
 
-        for (const fill of snapshot.fills) {
-          const order = snapshot.orders.find((o) => o.orderId === fill.order_id);
-          if (!order) continue;
-          if (!writes.changed(`fill:${fill.fill_id}`, fill)) continue;
-          await tx.fill.upsert({
-            where: { id: fill.fill_id },
-            create: {
-              id: fill.fill_id,
-              orderId: fill.order_id,
-              userId: order.userId,
-              marketTicker: fill.market_ticker,
-              outcome: fill.outcome,
-              action: fill.action,
-              isTaker: fill.is_taker,
-              price: fill.price,
-              count: fill.count,
-              fee: fill.fee,
-              rebate: fill.rebate,
-              postPosition: fill.post_position,
-              tsMs: BigInt(fill.ts_ms),
-              onchainTx: fill.onchain_tx,
-              onchainStatus: fill.onchain_status,
-              onchainMethod: fill.onchain_method,
+        // Finished bot orders are never upserted, so remove the row saved while
+        // they were resting. Otherwise it stays "resting" and reloads on restart.
+        await tx.order.deleteMany({
+          where: {
+            userId: { in: [...SYSTEM_BOT_USER_IDS] },
+            id: {
+              notIn: durableOrders
+                .filter((order) => SYSTEM_BOT_USER_ID_SET.has(order.userId))
+                .map((order) => order.orderId),
             },
-            update: {
-              onchainTx: fill.onchain_tx,
-              onchainStatus: fill.onchain_status,
-              onchainMethod: fill.onchain_method,
-            },
-          });
+          },
+        });
+
+        const ordersById = new Map(snapshot.orders.map((order) => [order.orderId, order]));
+        const persistedOrderIds = new Set(durableOrders.map((order) => order.orderId));
+        const persistedFills = snapshot.fills.flatMap((fill) => {
+          const order = ordersById.get(fill.order_id);
+          return order &&
+            persistedOrderIds.has(order.orderId) &&
+            writes.changed(`fill:${fill.fill_id}`, fill)
+            ? [{ fill, userId: order.userId }]
+            : [];
+        });
+        const fillBatchSize = 100;
+        for (let start = 0; start < persistedFills.length; start += fillBatchSize) {
+          const batch = persistedFills.slice(start, start + fillBatchSize);
+          const values = Prisma.join(
+            batch.map(({ fill, userId }) => Prisma.sql`(
+              ${fill.fill_id},
+              ${fill.order_id},
+              ${userId},
+              ${fill.market_ticker},
+              ${fill.outcome},
+              ${fill.action},
+              ${fill.is_taker},
+              ${fill.price},
+              ${fill.count},
+              ${fill.fee},
+              ${fill.rebate},
+              ${fill.post_position},
+              ${BigInt(fill.ts_ms)},
+              ${fill.onchain_tx},
+              ${fill.onchain_status},
+              ${fill.onchain_method}
+            )`),
+          );
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO "Fill" AS current_fill (
+              "id", "orderId", "userId", "marketTicker", "outcome", "action", "isTaker",
+              "price", "count", "fee", "rebate", "postPosition", "tsMs", "onchainTx",
+              "onchainStatus", "onchainMethod"
+            ) VALUES ${values}
+            ON CONFLICT ("id") DO UPDATE SET
+              "onchainTx" = EXCLUDED."onchainTx",
+              "onchainStatus" = EXCLUDED."onchainStatus",
+              "onchainMethod" = EXCLUDED."onchainMethod"
+            WHERE current_fill."onchainTx" IS DISTINCT FROM EXCLUDED."onchainTx"
+              OR current_fill."onchainStatus" IS DISTINCT FROM EXCLUDED."onchainStatus"
+              OR current_fill."onchainMethod" IS DISTINCT FROM EXCLUDED."onchainMethod"
+          `);
         }
 
-        for (const trade of snapshot.trades) {
-          if (!writes.changed(`trade:${trade.trade_id}`, trade)) continue;
-          await tx.trade.upsert({
-            where: { id: trade.trade_id },
-            create: {
+        const newTrades = snapshot.trades.filter((trade) =>
+          writes.changed(`trade:${trade.trade_id}`, trade),
+        );
+        if (newTrades.length > 0) {
+          // Trade rows are immutable; skip duplicates instead of rewriting the full in-memory feed.
+          await tx.trade.createMany({
+            data: newTrades.map((trade) => ({
               id: trade.trade_id,
               marketTicker: trade.market_ticker,
               outcome: trade.outcome,
@@ -691,10 +737,8 @@ export class PersistenceService {
               takerSide: trade.taker_side,
               tsMs: BigInt(trade.ts_ms),
               isDemo: Boolean(trade.is_demo),
-            },
-            update: {
-              isDemo: Boolean(trade.is_demo),
-            },
+            })),
+            skipDuplicates: true,
           });
         }
 
@@ -874,9 +918,30 @@ export class PersistenceService {
             });
           }
         }
+
+        if (shouldPruneHistory) {
+          // Keep persisted history at the same bounds exposed by the matching engine.
+          await tx.$executeRaw(Prisma.sql`
+            DELETE FROM "Fill"
+            WHERE "id" IN (
+              SELECT "id" FROM "Fill"
+              ORDER BY "tsMs" DESC, "id" DESC
+              OFFSET ${MAX_RECENT_FILLS}
+            )
+          `);
+          await tx.$executeRaw(Prisma.sql`
+            DELETE FROM "Trade"
+            WHERE "id" IN (
+              SELECT "id" FROM "Trade"
+              ORDER BY "tsMs" DESC, "id" DESC
+              OFFSET ${MAX_RECENT_TRADES}
+            )
+          `);
+        }
       }, { maxWait: 10_000, timeout: 30_000 });
       writes.commit();
       for (const ticker of expired) this.expiredWindows.delete(ticker);
+      if (shouldPruneHistory) this.lastHistoryPruneAt = Date.now();
       this.flushRetryDelayMs = 0;
     } catch (err) {
       this.writes.reset();

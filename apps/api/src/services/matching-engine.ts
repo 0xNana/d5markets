@@ -42,6 +42,9 @@ import {
 import { config } from "../config.js";
 import type { WsHub } from "./ws-hub.js";
 
+export const MAX_RECENT_FILLS = 2_000;
+export const MAX_RECENT_TRADES = 1_000;
+
 export class ApiError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -1592,7 +1595,7 @@ export class MatchingEngine {
   insertSeededTrade(trade: PublicTradeRecord): void {
     if (this.hasTradeId(trade.trade_id)) return;
     this.trades.unshift({ ...trade, is_demo: true });
-    if (this.trades.length > 1000) this.trades.length = 1000;
+    if (this.trades.length > MAX_RECENT_TRADES) this.trades.length = MAX_RECENT_TRADES;
   }
 
   async copyTake(
@@ -2136,7 +2139,7 @@ export class MatchingEngine {
    * traded, holds, boosted or posted about. Returns their tickers.
    */
   pruneIdleWindows(cutoffMs: number, alsoKeep: ReadonlySet<string>): string[] {
-    const systemUsers = new Set(["usr_mm_bot", "usr_alpha_bot", "usr_mm_quoter"]);
+    const systemUsers = new Set<string>(SYSTEM_BOT_USER_IDS);
     const used = new Set(alsoKeep);
     for (const order of this.orders.values()) {
       if (!systemUsers.has(order.userId) || order.fillCenti > 0) used.add(order.marketTicker);
@@ -2530,7 +2533,7 @@ export class MatchingEngine {
     };
 
     this.fills.unshift(takerFill, makerFill);
-    if (this.fills.length > 2000) this.fills.length = 2000;
+    if (this.fills.length > MAX_RECENT_FILLS) this.fills.length = MAX_RECENT_FILLS;
 
     const pubTrade: PublicTradeRecord = {
       trade_id: `tr_${this.tradeSeq++}`,
@@ -2543,7 +2546,7 @@ export class MatchingEngine {
       is_demo: chainSeparatedPaperFill,
     };
     this.trades.unshift(pubTrade);
-    if (this.trades.length > 1000) this.trades.length = 1000;
+    if (this.trades.length > MAX_RECENT_TRADES) this.trades.length = MAX_RECENT_TRADES;
 
     this.wsHub.sendUserEvent(taker.userId, "fill", "fill", takerFill);
     this.wsHub.sendUserEvent(maker.userId, "fill", "fill", makerFill);
