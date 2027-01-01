@@ -2131,6 +2131,39 @@ export class MatchingEngine {
     this.notifyPersist();
   }
 
+  /**
+   * Forgets settled markets that closed before `cutoffMs` and that no one
+   * traded, holds, boosted or posted about. Returns their tickers.
+   */
+  pruneIdleWindows(cutoffMs: number, alsoKeep: ReadonlySet<string>): string[] {
+    const systemUsers = new Set(["usr_mm_bot", "usr_alpha_bot", "usr_mm_quoter"]);
+    const used = new Set(alsoKeep);
+    for (const order of this.orders.values()) {
+      if (!systemUsers.has(order.userId) || order.fillCenti > 0) used.add(order.marketTicker);
+    }
+    for (const fill of this.fills) used.add(fill.market_ticker);
+    for (const position of this.positions.values()) used.add(position.marketTicker);
+    for (const boost of this.boosts.values()) used.add(boost.marketTicker);
+    for (const take of this.takes) used.add(take.market_ticker);
+
+    const expired = new Set<string>();
+    for (const win of this.windows.values()) {
+      if (win.status === "settled" && win.close_ts_ms < cutoffMs && !used.has(win.ticker)) {
+        expired.add(win.ticker);
+      }
+    }
+    for (const ticker of expired) this.windows.delete(ticker);
+    for (const order of this.orders.values()) {
+      if (!expired.has(order.marketTicker)) continue;
+      this.orders.delete(order.orderId);
+      this.ordersByClientId.delete(`${order.userId}:${order.clientOrderId}`);
+    }
+    const trades = this.trades.filter((trade) => !expired.has(trade.market_ticker));
+    this.trades.length = 0;
+    this.trades.push(...trades);
+    return [...expired];
+  }
+
   dumpSnapshot(): EngineSnapshot {
     return {
       users: Array.from(this.users.values()).map((u) => ({ ...u })),

@@ -8,6 +8,15 @@ import {
 } from "./curve-market.js";
 import type { StoredPasskey, WebAuthnService } from "./webauthn.js";
 import { curvePoolsForPersist } from "./persistence-curve.js";
+import { WriteTracker } from "./persistence-changes.js";
+
+// Changes arriving within this window are written together.
+const FLUSH_DELAY_MS = 1_000;
+// Settled markets nobody used are deleted after this long.
+const IDLE_WINDOW_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+// Postgres defaults to 1GB of WAL, more than the whole 500MB volume.
+const MAX_WAL_SIZE = "200MB";
 
 export class PersistenceService {
   private flushTimer: NodeJS.Timeout | null = null;
@@ -15,6 +24,9 @@ export class PersistenceService {
   private pending = false;
   private closed = false;
   private flushRetryDelayMs = 0;
+  private readonly writes = new WriteTracker();
+  private readonly expiredWindows = new Set<string>();
+  private lastPruneMs = 0;
 
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -29,6 +41,13 @@ export class PersistenceService {
     const prisma = new PrismaClient({ adapter });
     await prisma.$connect();
     await prisma.$queryRaw`SELECT 1`;
+    try {
+      await prisma.$executeRawUnsafe(`ALTER SYSTEM SET max_wal_size = '${MAX_WAL_SIZE}'`);
+      await prisma.$executeRawUnsafe("SELECT pg_reload_conf()");
+    } catch (err) {
+      // Needs a superuser; the API still works without it.
+      console.warn("[db] Could not cap max_wal_size:", err);
+    }
     return new PersistenceService(prisma);
   }
 
@@ -356,7 +375,7 @@ export class PersistenceService {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flush(engine, webauthn);
-    }, Math.max(25, this.flushRetryDelayMs));
+    }, Math.max(FLUSH_DELAY_MS, this.flushRetryDelayMs));
   }
 
   async flush(engine: MatchingEngine, webauthn: WebAuthnService): Promise<void> {
@@ -368,10 +387,30 @@ export class PersistenceService {
     this.flushing = true;
     this.pending = false;
     try {
+      if (Date.now() - this.lastPruneMs >= PRUNE_INTERVAL_MS) {
+        this.lastPruneMs = Date.now();
+        const expired = engine.pruneIdleWindows(
+          Date.now() - IDLE_WINDOW_RETENTION_MS,
+          this.curveMarket?.windowsWithPositions() ?? new Set(),
+        );
+        this.curveMarket?.removePools(expired);
+        for (const ticker of expired) this.expiredWindows.add(ticker);
+      }
+      const expired = [...this.expiredWindows];
+      const writes = this.writes.begin();
       const snapshot = engine.dumpSnapshot();
       const credentials = webauthn.dumpCredentials();
       await this.prisma.$transaction(async (tx) => {
+        if (expired.length > 0) {
+          const where = { marketTicker: { in: expired } };
+          await tx.order.deleteMany({ where });
+          await tx.trade.deleteMany({ where });
+          await tx.curvePool.deleteMany({ where });
+          await tx.marketWindow.deleteMany({ where: { ticker: { in: expired } } });
+        }
+
         for (const user of snapshot.users) {
+          if (!writes.changed(`user:${user.userId}`, user)) continue;
           await tx.user.upsert({
             where: { id: user.userId },
             create: {
@@ -434,6 +473,10 @@ export class PersistenceService {
         }
 
         for (const cred of credentials) {
+          if (!writes.changed(`cred:${cred.credential.id}`, {
+            ...cred,
+            publicKey: Buffer.from(cred.credential.publicKey),
+          })) continue;
           await tx.webAuthnCredential.upsert({
             where: { credentialId: cred.credential.id },
             create: {
@@ -473,6 +516,7 @@ export class PersistenceService {
         });
 
         for (const key of snapshot.apiKeys) {
+          if (!writes.changed(`key:${key.keyId}`, key)) continue;
           await tx.apiKey.upsert({
             where: { id: key.keyId },
             create: {
@@ -496,6 +540,13 @@ export class PersistenceService {
         }
 
         for (const win of snapshot.windows) {
+          // Order book quotes are not stored, so they must not count as a change.
+          const {
+            up_bid, up_bid_size, up_ask, up_ask_size,
+            down_bid, down_bid_size, down_ask, down_ask_size,
+            ...stored
+          } = win;
+          if (!writes.changed(`window:${win.ticker}`, stored)) continue;
           await tx.marketWindow.upsert({
             where: { ticker: win.ticker },
             create: {
@@ -539,7 +590,9 @@ export class PersistenceService {
         }
 
         const persistedOrders = snapshot.orders.filter(
-          (order) => order.userId !== "usr_mm_quoter" || order.status === "resting",
+          (order) =>
+            (order.userId !== "usr_mm_quoter" || order.status === "resting") &&
+            writes.changed(`order:${order.orderId}`, order),
         );
         const orderBatchSize = 250;
         for (let start = 0; start < persistedOrders.length; start += orderBatchSize) {
@@ -596,6 +649,7 @@ export class PersistenceService {
         for (const fill of snapshot.fills) {
           const order = snapshot.orders.find((o) => o.orderId === fill.order_id);
           if (!order) continue;
+          if (!writes.changed(`fill:${fill.fill_id}`, fill)) continue;
           await tx.fill.upsert({
             where: { id: fill.fill_id },
             create: {
@@ -625,6 +679,7 @@ export class PersistenceService {
         }
 
         for (const trade of snapshot.trades) {
+          if (!writes.changed(`trade:${trade.trade_id}`, trade)) continue;
           await tx.trade.upsert({
             where: { id: trade.trade_id },
             create: {
@@ -644,6 +699,7 @@ export class PersistenceService {
         }
 
         for (const pos of snapshot.positions) {
+          if (!writes.changed(`position:${pos.userId}:${pos.marketTicker}`, pos)) continue;
           await tx.position.upsert({
             where: {
               userId_marketTicker: { userId: pos.userId, marketTicker: pos.marketTicker },
@@ -677,6 +733,7 @@ export class PersistenceService {
         }
 
         for (const boost of snapshot.boosts) {
+          if (!writes.changed(`boost:${boost.boostId}`, boost)) continue;
           await tx.boostPosition.upsert({
             where: { id: boost.boostId },
             create: {
@@ -706,6 +763,7 @@ export class PersistenceService {
         }
 
         for (const take of snapshot.takes) {
+          if (!writes.changed(`take:${take.take_id}`, take)) continue;
           await tx.socialTake.upsert({
             where: { id: take.take_id },
             create: {
@@ -735,6 +793,7 @@ export class PersistenceService {
         for (const like of snapshot.takeLikes) {
           const [takeId, userId] = like.split(":");
           if (!takeId || !userId) continue;
+          if (!writes.changed(`like:${like}`, like)) continue;
           await tx.takeLike.upsert({
             where: { takeId_userId: { takeId, userId } },
             create: { takeId, userId },
@@ -745,6 +804,7 @@ export class PersistenceService {
         for (const copy of snapshot.takeCopies ?? []) {
           const [takeId, userId] = copy.split(":");
           if (!takeId || !userId) continue;
+          if (!writes.changed(`copy:${copy}`, copy)) continue;
           await tx.takeCopy.upsert({
             where: { takeId_userId: { takeId, userId } },
             create: { takeId, userId },
@@ -757,6 +817,7 @@ export class PersistenceService {
           const windowTickers = new Set(snapshot.windows.map((win) => win.ticker));
           const pools = curvePoolsForPersist(curveDump.pools, windowTickers);
           for (const pool of pools) {
+            if (!writes.changed(`pool:${pool.marketTicker}`, pool)) continue;
             await tx.curvePool.upsert({
               where: { marketTicker: pool.marketTicker },
               create: {
@@ -776,6 +837,7 @@ export class PersistenceService {
             });
           }
           for (const position of curveDump.positions) {
+            if (!writes.changed(`curve:${position.positionId}`, position)) continue;
             await tx.curvePosition.upsert({
               where: { id: position.positionId },
               create: {
@@ -813,8 +875,11 @@ export class PersistenceService {
           }
         }
       }, { maxWait: 10_000, timeout: 30_000 });
+      writes.commit();
+      for (const ticker of expired) this.expiredWindows.delete(ticker);
       this.flushRetryDelayMs = 0;
     } catch (err) {
+      this.writes.reset();
       console.error("[db] Persist flush failed:", err);
       this.pending = true;
       this.flushRetryDelayMs = this.flushRetryDelayMs === 0
