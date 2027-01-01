@@ -96,6 +96,14 @@ export class CurveMarketService {
     this.persistHook = hook;
   }
 
+  windowsWithPositions(): Set<string> {
+    return new Set(Array.from(this.positions.values(), (position) => position.marketTicker));
+  }
+
+  removePools(tickers: string[]): void {
+    for (const ticker of tickers) this.pools.delete(ticker);
+  }
+
   dump(): CurveMarketDump {
     return {
       pools: Array.from(this.pools.values()).map((pool) => ({
