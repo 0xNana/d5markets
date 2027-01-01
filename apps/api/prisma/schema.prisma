@@ -169,6 +169,8 @@ model Fill {
   onchainTx     String?
   onchainStatus String   @default("skipped")
   onchainMethod String?
+
+  @@index([tsMs, id])
 }
 
 model Trade {
@@ -181,6 +183,8 @@ model Trade {
   takerSide     String
   tsMs          BigInt
   isDemo        Boolean  @default(false)
+
+  @@index([tsMs, id])
 }
 
 model Position {
